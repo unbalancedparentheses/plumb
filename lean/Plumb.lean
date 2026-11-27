@@ -2,6 +2,7 @@ import Plumb.Spec.ISA
 import Plumb.Spec.Codec
 import Plumb.Spec.Crossbar
 import Plumb.Spec.System
+import Plumb.Asm
 import Plumb.RTL.Crossbar
 import Plumb.RTL.Codec
 import Plumb.RTL.Lane

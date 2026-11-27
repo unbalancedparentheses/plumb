@@ -1,4 +1,5 @@
 import LambdaHDL
+import Plumb.Asm
 import Plumb.Proofs.CrossbarProofs
 import Plumb.Proofs.CodecProofs
 import Plumb.Proofs.LaneProofs
@@ -8,13 +9,20 @@ import Plumb.Proofs.SystemProofs
 /-!
 # Formal Axiom Audit (`Plumb.Proofs.AxiomAudit`)
 
-Prints the exact axiom footprint of every headline theorem in Plumb (26 theorems including
-`LambdaHDL.Proofs.eval_opt` and `plumbDesign_wf`) so CI mechanically verifies that
-ZERO theorems depend on `sorryAx` or custom axioms!
+Prints the exact axiom footprint of every headline theorem in Plumb (34 theorems including
+`LambdaHDL.Proofs.eval_opt`, `plumbDesign_wf`, certified ISA bijection `asm_decode_encode` /
+`asm_encode_decode`, IEEE 802.3 CRC-32 universal residue, and direct `PlumbCore` hardware
+safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 -/
 
 #print axioms LambdaHDL.Proofs.eval_opt
 #print axioms Plumb.Proofs.plumbDesign_wf
+#print axioms Plumb.Proofs.plumbCore_init_safe
+#print axioms Plumb.Proofs.plumbCore_hassert_always_holds
+#print axioms Plumb.Proofs.plumbCore_cfgMode_hiz
+#print axioms Plumb.Proofs.plumbCore_runMode_cfg_immutable
+#print axioms Plumb.Asm.asm_decode_encode
+#print axioms Plumb.Asm.asm_encode_decode
 #print axioms Plumb.Proofs.route16Expr_eq_spec
 #print axioms Plumb.Proofs.route16_identity
 #print axioms Plumb.Proofs.setSel64_readback

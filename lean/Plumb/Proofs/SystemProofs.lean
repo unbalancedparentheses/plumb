@@ -93,4 +93,66 @@ theorem plumbDesign_wf :
     LambdaHDL.Check.checkDesign Plumb.RTL.plumbDesign = .ok () :=
   rfl
 
+open LambdaHDL
+
+/-- **Direct LambdaHDL Hardware Reset Initialization Theorem (`plumbCore_init_safe`):**
+    Proves directly on `LambdaHDL.initDesignState Plumb.RTL.plumbDesign` that all 4 lanes
+    initialize to `0#72`, both 16×16 pin crossbars initialize to `identitySel64`, `lane_en`
+    initializes to `0#4`, and the 80-bit shared codec initializes to `initCodecBits`. -/
+theorem plumbCore_init_safe :
+    let st0 := initDesignState Plumb.RTL.plumbDesign
+    st0.regs.bvs 72 "lane0_st" = 0#72 ∧
+    st0.regs.bvs 72 "lane1_st" = 0#72 ∧
+    st0.regs.bvs 72 "lane2_st" = 0#72 ∧
+    st0.regs.bvs 72 "lane3_st" = 0#72 ∧
+    st0.regs.bvs 80 "codec_st" = Plumb.RTL.initCodecBits ∧
+    st0.regs.bvs 64 "in_sel64" = identitySel64 ∧
+    st0.regs.bvs 64 "out_sel64" = identitySel64 ∧
+    st0.regs.bvs 4  "lane_en" = 0#4 :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- **Direct LambdaHDL Hardware Assertion Soundness Theorem (`plumbCore_hassert_always_holds`):**
+    Proves for EVERY combinational environment `env : HEnv` that `PlumbCore`'s embedded
+    `HAssert` (`cfg_mode_hiz`) ALWAYS evaluates to `true` — the hardware `$fatal` assertion
+    is mathematically unreachable! -/
+theorem plumbCore_hassert_always_holds (env : HEnv) :
+    checkModuleAsserts Plumb.RTL.plumbCoreMod env = [] := by
+  simp only [checkModuleAsserts, Plumb.RTL.plumbCoreMod, List.filterMap,
+             Complement.complement, HOr.hOr, OrOp.or, HExpr.bitRef, HExpr.bvRef,
+             HExpr.eval, HEnv.lookup]
+  cases env.bits "cfg_mode" <;> simp
+
+/-- **Direct LambdaHDL Top-Level Output Safety Theorem (`plumbCore_cfgMode_hiz`):**
+    Proves directly on the `LambdaHDL` `PlumbCore` output assigner (which emits `src/PlumbCore.sv`)
+    that whenever `cfg_mode = true`, `uio_oe` is ALWAYS `0#8` for EVERY chip state! -/
+theorem plumbCore_cfgMode_hiz (readEnv : HEnv)
+    (hcfg : readEnv.bits "cfg_mode" = true) :
+    (Plumb.RTL.plumbCoreMod.outputs.foldl
+      (fun (env : HEnv) (o : OutAssign) => env.setVal (t := o.ty) o.name (o.expr.eval readEnv))
+      HEnv.empty).bvs 8 "uio_oe" = 0#8 := by
+  simp [Plumb.RTL.plumbCoreMod, List.foldl, HEnv.setVal, HEnv.setBV, HExpr.eval, HEnv.lookup, hcfg]
+
+/-- **Direct LambdaHDL Guarded-Rule Config Immutability Theorem (`plumbCore_runMode_cfg_immutable`):**
+    Proves directly on `PlumbCore`'s priority-ordered Guarded Atomic Rules (`HRule` list in
+    `src/PlumbCore.sv`) that whenever `cfg_mode = false` and `cfg_rising = false` and
+    `cfg_commit = false` and `soft_rst = false`, stepping ALL 10 rules preserves `in_sel64`,
+    `out_sel64`, and `lane_en` strictly unchanged! -/
+theorem plumbCore_runMode_cfg_immutable (readEnv stateEnv : HEnv)
+    (hcfg : readEnv.bits "cfg_mode" = false)
+    (hrise : readEnv.bits "cfg_rising" = false)
+    (hcom : readEnv.bits "cfg_commit" = false)
+    (hsrst : readEnv.bits "soft_rst" = false) :
+    let nextRegs := Plumb.RTL.plumbCoreMod.rules.foldl (stepRule readEnv) stateEnv
+    nextRegs.bvs 64 "in_sel64" = stateEnv.bvs 64 "in_sel64" ∧
+    nextRegs.bvs 64 "out_sel64" = stateEnv.bvs 64 "out_sel64" ∧
+    nextRegs.bvs 4  "lane_en" = stateEnv.bvs 4 "lane_en" := by
+  simp only [Plumb.RTL.plumbCoreMod, List.foldl, stepRule, RegUpdate.apply,
+             Complement.complement, HAnd.hAnd, HOr.hOr, AndOp.and, OrOp.or,
+             HExpr.bitRef, HExpr.bvRef, HExpr.eval, HEnv.lookup,
+             hcfg, hrise, hcom, hsrst,
+             Bool.not_false, Bool.false_and,
+             Bool.false_eq_true, ↓reduceIte,
+             HEnv.setVal, HEnv.setBV, HEnv.setBit]
+  simp
+
 end Plumb.Proofs
