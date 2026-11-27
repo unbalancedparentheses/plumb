@@ -1,0 +1,33 @@
+# Lean / Lake
+.lake/
+build/
+
+# Verilog / Simulation / Formal
+obj_dir/
+sim_build/
+sim_build_gate/
+plumb_formal/
+*.vcd
+*.fst
+*.gtkw
+*.vvp
+results.xml
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# FPGA / ASIC flow outputs
+*.json
+*.asc
+*.bit
+*.svf
+*.gds
+*.oas
+runs/
+
+# OS & Editors
+.DS_Store
+*.swp
+*~
+.vscode/
+.idea/

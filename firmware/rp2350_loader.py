@@ -1,0 +1,86 @@
+"""
+Plumb RP2350 (Raspberry Pi Pico 2 / Tiny Tapeout Demo Board) Host Program Loader
+
+Works both on MicroPython (RP2350 / RP2040 Tiny Tapeout carrier board) and in
+desktop Python for generating stimulus streams.
+
+Pin wiring (default Tiny Tapeout ui_in mapping):
+  - ui_in[7] = CFG_MODE (1 = host SPI config mode, 0 = run)
+  - ui_in[6] = CFG_SCLK (rising-edge sampled inside Plumb clk)
+  - ui_in[5] = CFG_MOSI (MSB-first 32-bit command frame)
+"""
+
+from typing import Iterable, List
+
+def make_imem_cmd(lane: int, addr: int, inst: int) -> int:
+    return (0x1 << 28) | ((lane & 0x3) << 24) | ((addr & 0x3F) << 16) | (inst & 0xFFFF)
+
+def make_lane_en_cmd(mask: int) -> int:
+    return (0x2 << 28) | (mask & 0xF)
+
+def make_out_xbar_cmd(phys_out: int, log_src: int) -> int:
+    return (0x3 << 28) | ((phys_out & 0xF) << 16) | (log_src & 0xF)
+
+def make_in_xbar_cmd(log_in: int, phys_src: int) -> int:
+    return (0x4 << 28) | ((log_in & 0xF) << 16) | (phys_src & 0xF)
+
+def make_host_rx_cmd(lane: int, byte: int) -> int:
+    return (0x5 << 28) | ((lane & 0x3) << 24) | (byte & 0xFF)
+
+def make_soft_reset_cmd() -> int:
+    return 0x6 << 28
+
+def make_readback_lane_cmd(lane: int) -> int:
+    return (0x7 << 28) | (lane & 0x3)
+
+
+def encode_spi_word_cycles(word: int) -> List[int]:
+    """
+    Generate the exact sequence of `ui_in` bytes to shift a 32-bit command word
+    into `tt_um_plumb` over `ui_in[7:5]` (2 clock cycles per bit = 64 cycles/word).
+    """
+    cycles: List[int] = []
+    for bit_idx in range(31, -1, -1):
+        mosi = (word >> bit_idx) & 1
+        # SCLK=0 setup cycle, then SCLK=1 rising-edge sample cycle (CFG_MODE=1)
+        cycles.append(0x80 | (mosi << 5))
+        cycles.append(0xC0 | (mosi << 5))
+    return cycles
+
+
+class RP2350PlumbLoader:
+    """
+    MicroPython driver for loading Plumb firmware from a Raspberry Pi Pico 2 / TT demo board.
+    Pass `machine.Pin` objects for `cfg_mode`, `cfg_sclk`, `cfg_mosi` (and optional `rst_n`).
+    """
+
+    def __init__(self, pin_cfg_mode, pin_cfg_sclk, pin_cfg_mosi, pin_rst_n=None):
+        self.cfg_mode = pin_cfg_mode
+        self.cfg_sclk = pin_cfg_sclk
+        self.cfg_mosi = pin_cfg_mosi
+        self.rst_n = pin_rst_n
+
+    def hard_reset(self) -> None:
+        if self.rst_n is not None:
+            self.rst_n.value(0)
+            self.cfg_mode.value(0)
+            self.cfg_sclk.value(0)
+            self.cfg_mosi.value(0)
+            self.rst_n.value(1)
+
+    def send_cmd(self, word: int) -> None:
+        self.cfg_mode.value(1)
+        self.cfg_sclk.value(0)
+        for bit_idx in range(31, -1, -1):
+            self.cfg_mosi.value((word >> bit_idx) & 1)
+            self.cfg_sclk.value(1)
+            self.cfg_sclk.value(0)
+
+    def load_program(self, lane: int, words: Iterable[int]) -> None:
+        for addr, inst in enumerate(words):
+            self.send_cmd(make_imem_cmd(lane, addr, inst))
+
+    def start_lanes(self, lane_mask: int) -> None:
+        self.send_cmd(make_soft_reset_cmd())
+        self.send_cmd(make_lane_en_cmd(lane_mask))
+        self.cfg_mode.value(0)

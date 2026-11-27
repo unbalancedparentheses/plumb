@@ -1,0 +1,139 @@
+# Plumb ISA v1 Specification
+
+**Status:** Frozen v1.0 (Week 1 spec)  
+**Source of truth:** `lean/Plumb/Spec/ISA.lean`
+
+Plumb is a 4-lane, cycle-exact, 16-bit protocol processor architecture designed so that:
+1. Every instruction has a **deterministic, provable cycle count** (`1` cycle unless explicit `delay` or `WAIT*` stall).
+2. All lane execution, pin routing, event signaling, and line-coding semantics are formalized in **Lean 4** and proven bit-exact against **Sparkle** RTL.
+3. Common and stretch protocols (UART, SPI, I2C, Low-Speed USB, 1-Wire, MitM/fault injection) fit comfortably within 64 instructions per lane.
+
+---
+
+## 1. Lane Architectural State (72 bits / lane)
+
+Each of the 4 lanes (`laneId ∈ 0..3`) maintains identical independent state, reset to `0` on `rst_n == 0` (or host soft-reset):
+
+| Field | Width | Bit Slice (Packed `BitVec 72`) | Description |
+| --- | --: | --- | --- |
+| `pc` | 6 | `[5:0]` | Program counter (`0..63`, wraps modulo 64) |
+| `r0` | 8 | `[13:6]` | General / shift / data register 0 |
+| `r1` | 8 | `[21:14]` | General / loop counter register 1 |
+| `r2` | 8 | `[29:22]` | General / baud/bit-period register 2 |
+| `r3` | 8 | `[37:30]` | General / status / codec / event register 3 |
+| `outPin` | 4 | `[41:38]` | Lane logical output pins `o[3:0]` |
+| `outOe` | 4 | `[45:42]` | Lane logical output enables `oe[3:0]` (`1` = drive, `0` = Hi-Z) |
+| `delay` | 8 | `[53:46]` | Post-instruction cycle countdown (`> 0` stalls and decrements by 1) |
+| `evtOut` | 4 | `[57:54]` | 1-cycle inter-lane event pulse (auto-cleared on next active cycle) |
+| `prevInPin` | 4 | `[61:58]` | Previous cycle's `inPin[3:0]` (for rising/falling edge detection) |
+| `carry` | 1 | `[62]` | Carry / borrow / sampled-bit / comparison / codec-bit flag |
+| `hostTx` | 8 | `[70:63]` | Lane-to-host 8-bit data/status register |
+| `hostTxVld` | 1 | `[71]` | Strobe/flag indicating `hostTx` updated |
+
+### Instruction Memory
+- **64 × 16-bit instructions per lane** (256 instructions total across 4 lanes).
+- Single-cycle combinational read from `imem[lane][pc]` — zero inter-lane fetch contention.
+- Loaded over the RP2350 32-bit SPI configuration interface when `cfg_mode = 1`.
+
+---
+
+## 2. Cycle Timing Semantics
+
+On every rising clock edge where the lane is enabled (`!cfg_mode && lane_en[i]`):
+1. `prevInPin` ALWAYS updates to the current `inPin[3:0]`.
+2. `evtOut` ALWAYS clears to `0` unless the instruction executed this cycle is `EVTOUT`.
+3. **If `delay != 0`:** `delay ← delay - 1`; all other architectural state (`pc`, `r0..r3`, `outPin`, `outOe`, `carry`, `hostTx`) is held unchanged.
+4. **If `delay == 0`:** Fetch `inst = imem[pc]` and execute it atomically in 1 clock cycle.
+
+> **Timing theorem property:** Any straight-line sequence of non-waiting instructions `I_0, I_1, ..., I_{k-1}` with inline delays `d_0, ..., d_{k-1}` executes in **exact** `∑ (1 + d_j)` clock cycles.
+
+---
+
+## 3. 16-Bit Instruction Format
+
+```text
+ 15  14  13  12 | 11  10 |  9   8 |  7   6   5   4   3   2   1   0
++---------------+--------+--------+-------------------------------+
+|    op [3:0]   | rd[1:0]| rs[1:0]|           imm [7:0]           |
++---------------+--------+--------+-------------------------------+
+```
+
+### Complete Opcode Table (16 Opcodes)
+
+| Op | Mnemonic | Fields | Semantics (`delay == 0`) |
+| :-: | --- | --- | --- |
+| `0x0` | `NOP` / `DELAY imm8` | `imm8` | `delay ← imm8`; `pc ← pc + 1`. (`imm8 = 0` is 1-cycle `NOP`.) |
+| `0x1` | `LDI rd, imm8` | `rd`, `imm8` | `reg[rd] ← imm8`; `pc ← pc + 1`. |
+| `0x2` | `ALU sub, rd, rs` | `rd`, `rs`, `sub = imm[3:0]` | ALU op on `reg[rd]` and `reg[rs]` (see §3.1); `pc ← pc + 1`. |
+| `0x3` | `ADDI rd, imm8` | `rd`, `imm8` | `{carry, reg[rd]} ← (0 ++ reg[rd]) + (0 ++ imm8)`; `pc ← pc + 1`. |
+| `0x4` | `SETPIN val4, mask4` | `val = imm[7:4]`, `mask = imm[3:0]` | `outPin ← (outPin & ~mask) \| (val & mask)`; `pc ← pc + 1`. |
+| `0x5` | `SETOE oe4, mask4` | `oe = imm[7:4]`, `mask = imm[3:0]` | `outOe ← (outOe & ~mask) \| (oe & mask)`; `pc ← pc + 1`. |
+| `0x6` | `OUTBIT rd, pin, mode` | `rd`, `pin=rs`, `dly=imm[7:2]`, `oeSel=imm[1]`, `msb=imm[0]` | Extracts bit `b = msb ? reg[rd][7] : reg[rd][0]`; shifts `reg[rd]` (`msb ? <<1 : >>1`); `carry ← b`; writes `b` to `oeSel ? outOe[pin] : outPin[pin]`; `delay ← dly`; `pc ← pc + 1`. |
+| `0x7` | `INBIT rd, pin, mode` | `rd`, `pin=rs`, `dly=imm[7:2]`, `peek=imm[1]`, `msb=imm[0]` | Samples `b = inPin[pin]`; `carry ← b`; if `!peek`, shifts `b` into `reg[rd]` (`msb ? {reg[rd][6:0], b} : {b, reg[rd][7:1]}`); `delay ← dly`; `pc ← pc + 1`. |
+| `0x8` | `WAITPIN cond, pin, dly` | `cond=rd`, `pin=rs`, `dly=imm8` | Condition on `inPin[pin]` vs `prevInPin[pin]`: `0`=low (`0`), `1`=high (`1`), `2`=rising (`0→1`), `3`=falling (`1→0`). If true: `delay ← dly`, `pc ← pc + 1`. Else: stall (`pc ← pc`). |
+| `0x9` | `JMP cond, rd, target6` | `cond=rd`? *(Note below)* | Encoding uses `rd = cond[1:0]`, `rs = regIdx[1:0]`, `target = imm[5:0]`: `cond=0` always, `cond=1` if `reg[rs] != 0`, `cond=2` if `reg[rs] == 0`, `cond=3` if `carry == 1`. Taken: `pc ← target`; else `pc ← pc + 1`. |
+| `0xA` | `DJNZ rd, target6` | `rd`, `target=imm[5:0]` | `next ← reg[rd] - 1`; `reg[rd] ← next`; if `next != 0` then `pc ← target` else `pc ← pc + 1`. |
+| `0xB` | `WAITR rd` | `rd` | `delay ← reg[rd]`; `pc ← pc + 1`. |
+| `0xC` | `EVTOUT mask4` | `mask = imm[3:0]` | `evtOut ← mask`; `pc ← pc + 1`. |
+| `0xD` | `WAITEVT mode, mask4` | `mode=rd`, `mask=imm[3:0]` | `mode=0`: wait until `(evtIn & mask) != 0`, then `pc ← pc + 1` (else stall). `mode=1`: `carry ← ((evtIn & mask) != 0)`, `pc ← pc + 1`. `mode=2`: `r3 ← {4'b0, evtIn}`, `pc ← pc + 1`. |
+| `0xE` | `CODEC cmd, rd` | `rd`, `cmd=imm[3:0]` | Issues command to shared CRC/LFSR/line-codec unit (see §4); `pc ← pc + 1`. |
+| `0xF` | `HOST_IO sub, rd` | `rd`, `sub=rs` | `sub=0`: `hostTx ← reg[rd]`, `hostTxVld ← 1`; `sub=1`: `reg[rd] ← hostRx`, `carry ← hostRxVld`; `sub=2`: `reg[rd] ← {4'b0, inPin}`; `sub=3`: `outPin ← reg[rd][3:0]`, `outOe ← reg[rd][7:4]`. `pc ← pc + 1`. |
+
+### 3.1 ALU Sub-Operations (`op = 0x2`, `sub = imm[3:0]`)
+
+| `sub` | Name | Operation |
+| :-: | --- | --- |
+| `0x0` | `MOV` | `reg[rd] ← reg[rs]` |
+| `0x1` | `ADD` | `{carry, reg[rd]} ← reg[rd] + reg[rs]` |
+| `0x2` | `SUB` | `carry ← (reg[rd] < reg[rs])`; `reg[rd] ← reg[rd] - reg[rs]` |
+| `0x3` | `AND` | `reg[rd] ← reg[rd] & reg[rs]` |
+| `0x4` | `OR` | `reg[rd] ← reg[rd] \| reg[rs]` |
+| `0x5` | `XOR` | `reg[rd] ← reg[rd] ^ reg[rs]` |
+| `0x6` | `INC` | `{carry, reg[rd]} ← reg[rd] + 1` |
+| `0x7` | `DEC` | `carry ← (reg[rd] == 0)`; `reg[rd] ← reg[rd] - 1` |
+| `0x8` | `SHL` | `carry ← reg[rd][7]`; `reg[rd] ← {reg[rd][6:0], 1'b0}` |
+| `0x9` | `SHR` | `carry ← reg[rd][0]`; `reg[rd] ← {1'b0, reg[rd][7:1]}` |
+| `0xA` | `SHLC` | `carry ← reg[rd][7]`; `reg[rd] ← {reg[rd][6:0], carry}` |
+| `0xB` | `SHRC` | `carry ← reg[rd][0]`; `reg[rd] ← {carry, reg[rd][7:1]}` |
+| `0xC` | `NOT` | `reg[rd] ← ~reg[rd]` |
+| `0xD` | `CMPEQ` | `carry ← (reg[rd] == reg[rs])` |
+| `0xE` | `CMPLT` | `carry ← (reg[rd] < reg[rs])` |
+| `0xF` | `SETC` | `carry ← imm[4]` (load constant 0 or 1 into `carry`) |
+
+---
+
+## 4. Shared CRC / LFSR / Line-Codec Unit (`op = 0xE`)
+
+One shared codec engine is accessible to any lane (lowest lane index wins on simultaneous same-cycle requests). State is packed in 48 bits:
+- `crc[15:0]`, `poly[15:0]`, `mode[3:0]`, `nrziState`, `onesCnt[2:0]`, `lastOut`, `stuffReq`, `rxNrzi`.
+
+| `cmd` | Name | Action |
+| :-: | --- | --- |
+| `0x0` | `CODEC_RESET` | `crc ← mode[0] ? 0xFFFF : 0x001F`; `nrziState ← 1` (USB J idle); `rxNrzi ← 1`; `onesCnt ← 0`; `stuffReq ← 0` |
+| `0x1` | `CODEC_POLY_LO` | `poly[7:0] ← reg[rd]` |
+| `0x2` | `CODEC_POLY_HI` | `poly[15:8] ← reg[rd]` |
+| `0x3` | `CODEC_MODE` | `mode ← reg[rd][3:0]` (`b0`: CRC16 vs CRC5, `b1`: NRZI en, `b2`: bit-stuff en, `b3`: Manchester) |
+| `0x4` | `CODEC_FEED` | Feeds `carry` bit into CRC shift register (MSB-xor or LSB-reflected per polynomial) + NRZI encoder (`0` toggles `nrziState`, `1` holds `nrziState`) + bit-stuff counter (`onesCnt` increments on `1`, resets on `0`; `stuffReq ← (onesCnt == 6)`). Lane receives `carry ← nrziOut` and `r3[0] ← stuffReq`. |
+| `0x5` | `CODEC_CRC_LO` | `reg[rd] ← crc[7:0]` |
+| `0x6` | `CODEC_CRC_HI` | `reg[rd] ← crc[15:8]` |
+| `0x7` | `CODEC_NRZI_DEC` | Decodes NRZI wire bit in `carry`: `decoded = (carry == rxNrzi) ? 1 : 0`; updates `rxNrzi ← carry`; returns `carry ← decoded`. |
+| `0x8` | `CODEC_STUFF_BIT` | Inserts stuffed `0` into NRZI encoder (`nrziState ← ~nrziState`, `onesCnt ← 0`, `stuffReq ← 0`) without touching CRC; returns `carry ← nrziState`. |
+| `0x9` | `CODEC_CRC_RAW` | Feeds `carry` into CRC only (without advancing NRZI/stuffing); `carry ← crc[0]`. |
+
+---
+
+## 5. Host Configuration & Loader Protocol (`cfg_mode = ui_in[7]`)
+
+When `ui_in[7] == 1`:
+- All lanes pause execution.
+- `ui_in[6]` = `cfg_sclk` (rising-edge sampled inside `clk`), `ui_in[5]` = `cfg_mosi`.
+- Every 32 rising edges of `cfg_sclk` commits a 32-bit MSB-first command:
+  - `0x1`: Write IMEM — `lane = w[25:24]`, `addr = w[21:16]`, `inst = w[15:0]`
+  - `0x2`: Set Lane Enable Mask — `lane_en = w[3:0]`
+  - `0x3`: Set Output Crossbar — `phys_out = w[19:16]`, `log_src = w[3:0]`
+  - `0x4`: Set Input Crossbar — `log_in = w[19:16]`, `phys_src = w[3:0]`
+  - `0x5`: Push Host RX Byte — `lane = w[25:24]`, `data = w[7:0]`
+  - `0x6`: Soft-reset lane states & codec (preserves IMEM and crossbar config)
+  - `0x7`: Select Readback Lane — `readback_lane = w[1:0]` (exposed on `uo_out[7:0]` while `cfg_mode == 1`)
+
+When `ui_in[7] == 0`, the bit counter resets and enabled lanes run cycle-for-cycle in lockstep with `clk`.

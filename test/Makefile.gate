@@ -1,0 +1,21 @@
+# Post-Synthesis Gate-Level Simulation (Verilator + cocotb + Lean 4 Lockstep)
+# Uses `--x-initial unique` + `--x-assign unique` to randomize initial ASIC flip-flop states
+# prior to rst_n assertion, matching real IHP 130nm silicon power-up behavior!
+
+SIM ?= verilator
+TOPLEVEL_LANG ?= verilog
+
+YOSYS_DATDIR := $(shell yosys-config --datdir)
+
+VERILOG_SOURCES += $(YOSYS_DATDIR)/simcells.v
+VERILOG_SOURCES += $(CURDIR)/../build/yosys/tt_um_plumb_gates.v
+
+TOPLEVEL = tt_um_plumb
+COCOTB_TEST_MODULES = test_plumb
+SIM_BUILD = sim_build_gate
+
+ifeq ($(SIM),verilator)
+    EXTRA_ARGS += --x-initial unique --x-assign unique -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNOPTFLAT -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-TIMESCALEMOD
+endif
+
+include $(shell cocotb-config --makefiles)/Makefile.sim
