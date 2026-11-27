@@ -344,15 +344,16 @@ module tt_um_plumb (
             assert(out_sel64 == 64'hFEDCBA9876543210);
             assert(lane_en   == 4'h0);
         end
-        // Property 3 & 4: Config immutability & disabled-lane isolation during run mode!
+        // Property 3 & 4: Config immutability & ALL-4-LANE disabled-lane isolation during run mode!
         if (f_past_valid && $past(rst_n) && rst_n && !$past(ui_in[7])) begin
             assert($stable(in_sel64));
             assert($stable(out_sel64));
             assert($stable(lane_en));
             assert($stable(imem0[0]));
-            if (!$past(lane_en[0])) begin
-                assert($stable(lane0_st));
-            end
+            if (!$past(lane_en[0])) assert($stable(lane0_st));
+            if (!$past(lane_en[1])) assert($stable(lane1_st));
+            if (!$past(lane_en[2])) assert($stable(lane2_st));
+            if (!$past(lane_en[3])) assert($stable(lane3_st));
         end
     end
 `endif

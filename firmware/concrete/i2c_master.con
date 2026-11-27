@@ -1,0 +1,49 @@
+// Plumb Open-Drain I2C Master written in Concrete!
+// Open-drain invariant: `pins::set(0, 0x3)` keeps output latches 0 always;
+// SDA (bit 0) and SCL (bit 1) are driven exclusively via output-enable (`pins::set_oe`).
+
+mod i2c_master {
+    const BUS_MASK: u8 = 0x3;
+    const SDA_MASK: u8 = 0x1;
+    const SCL_MASK: u8 = 0x2;
+
+    #[ensures(open_drain_out_pin == 0)]
+    #[cycle_budget(120)]
+    pub fn run() with(Pins, Timing, HostIO) {
+        let mut byte: u8 = 0;
+        let mut ack: u8 = 0;
+        pins::set(0, BUS_MASK);            // open-drain: never drive HIGH actively!
+        pins::set_oe(0, BUS_MASK);         // release SDA=1, SCL=1 (idle)
+
+        loop {
+            if host::rx(byte) {
+                byte = ~byte;              // invert for open-drain OE (0 -> OE=1 low, 1 -> OE=0 high)
+                // START: pull SDA low while SCL is high, then pull SCL low
+                pins::set_oe(SDA_MASK, SDA_MASK);
+                timing::delay(3);
+                pins::set_oe(SCL_MASK, SCL_MASK);
+                timing::delay(3);
+                for bit in 0..8 {
+                    pins::out_oe_msb(byte, 0, 1);
+                    pins::set_oe(0, SCL_MASK);       // release SCL high
+                    timing::delay(4);
+                    pins::set_oe(SCL_MASK, SCL_MASK); // pull SCL low
+                }
+                // ACK cycle: release SDA, raise SCL, sample ACK
+                pins::set_oe(0, SDA_MASK);
+                timing::delay(2);
+                pins::set_oe(0, SCL_MASK);
+                timing::delay(2);
+                pins::in_bit_msb(ack, 0, 0);
+                pins::set_oe(SCL_MASK, SCL_MASK);
+                // STOP: pull SDA low, release SCL high, release SDA high
+                pins::set_oe(SDA_MASK, SDA_MASK);
+                timing::delay(2);
+                pins::set_oe(0, SCL_MASK);
+                timing::delay(3);
+                pins::set_oe(0, SDA_MASK);
+                host::tx(ack);
+            }
+        }
+    }
+}

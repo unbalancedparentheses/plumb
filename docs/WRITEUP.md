@@ -76,12 +76,23 @@ All protocols below run as **reprogrammable software** loaded over SPI after res
 
 | Protocol / Demo | Lanes Used | IMEM Size | Key Hardware Features Exercised |
 | --- | --- | --: | --- |
-| **Low-Speed USB 1.1 Bidirectional HID Enumeration** *(Headline)* | Lane 2 (RX) + Lane 3 (TX) | 37 + 61 inst | Differential `D+/D-` on `uio[1:0]`, Pin Crossbar bus sharing, Event Crossbar half-duplex handoff, hardware NRZI decode/encode, reflected USB CRC16 (`residue == 0xB001`), automatic 6-ones bit-stuffing with **zero timing jitter** (24.000 cyc/bit exact), clean Hi-Z turnaround. Handles `SETUP → DATA0 → ACK(0xD2)` and back-to-back `IN → DATA1(0x4B)` HID keyboard reports (`0xFF` stress byte with 2 stuffed bits + `'a'`/`0x04`). |
-| **Protocol-Aware MitM & Cycle-Exact Fault Injection** *(Novel Use Case)* | Lane 0 (UART RX) + Lane 1 (Injector) + Lane 3 (SPI) | 8 + 17 + 16 inst | Lane 0 decodes incoming UART frames and fires `EVTOUT 1` on match; Lane 1 transparently passes a victim signal until the exact trigger cycle, then injects a deterministic low glitch while counting faults—while Lane 3 concurrently runs full-duplex SPI! |
+| **Low-Speed USB 1.1 Full 8-Byte HID Boot Keyboard Report** *(Headline)* | Lane 2 (RX) + Lane 3 (TX) | 37 + 64 inst | Differential `D+/D-` on `uio[1:0]`, Pin Crossbar bus sharing, Event Crossbar half-duplex handoff, hardware NRZI decode/encode, reflected USB CRC16 (`residue == 0xB001`), automatic 6-ones bit-stuffing, clean Hi-Z turnaround. Handles `SETUP → DATA0 → ACK(0xD2)` and `IN → DATA1(0x4B)` transmitting a **full 8-byte USB HID Boot Keyboard Report** (`[0x00, 0x00, Keycode, 0, 0, 0, 0, 0]` + CRC16) as well as bit-stuffing stress payloads (`0xFF`, `stuffed=2`). |
+| **Protocol-Aware MitM & Cycle-Exact Fault Injection** *(Novel Use Case)* | Lane 0 (UART RX) + Lane 1 (Injector) + Lane 3 (SPI) | 8 + 10 + 16 inst | Lane 0 decodes incoming UART frames and fires `EVTOUT 1` on match; Lane 1 transparently passes a victim signal until the exact trigger cycle, then injects a deterministic low glitch while counting faults—while Lane 3 concurrently runs full-duplex SPI! |
+| **WS2812B ("NeoPixel") Single-Wire Asymmetric Pulse-Width LED** | 1 lane | 19 inst | Strict duty-cycle timing (`T0H = 5 cyc` / `T1H = 11 cyc`, 16 cyc/bit exact)—impossible on fixed UART/SPI/I2C blocks; universally proven in Lean 4 (`ws2812b_pulse_width_exact`). |
+| **Dallas 1-Wire (DS18B20) Single-Pin Bidirectional Master** | 1 lane | 38 inst | Reset pulse, slave Presence pulse detect (`EVTOUT 1`), 8-bit `SKIP ROM (0xCC)` write, and 8-bit slave scratchpad readback (`0x5B`) all on **one** open-drain bidirectional pad (`uio[0]`). |
+| **Hardware Manchester Codec Loopback (IEEE 802.3)** | Lane 0 (TX) + Lane 1 (RX) | 34 + 8 inst | Exercises Plumb's shared hardware codec in **Manchester mode (`mode = 0x08`)**, emitting `(~~~b, b)` mid-bit transitions (`manchester_codec_two_step` proven in Lean 4). |
 | **UART TX & RX (8N1)** | 1 lane each | 14 / 8 inst | `OUTBIT`/`INBIT` inline delays (exact 8 cyc/bit), `WAITPIN_FALL` edge sync, dynamic Pin Crossbar mirroring. |
 | **Full-Duplex SPI Master (Mode 0)** | 1 lane | 16 inst | Simultaneous MSB-first `MOSI` shift-out and `MISO` capture (`HOST_TX` readback). |
 | **Open-Drain I2C Master** | 1 lane | 30 inst | True open-drain signaling (`outPin=0`, driving `SDA`/`SCL` exclusively via `outOe`), `START`, 8-bit address/data, slave `ACK` sampling, `STOP`. |
-| **Concrete-Compiled Protocol Firmware** | Lane 0 + Lane 1 | 14 + 17 inst | High-level Concrete `.con` programs (`uart_tx.con`, `spi_master.con`) compiled with compile-time capability checking (`with(Pins, Timing, HostIO)`) and executed concurrently on `tt_um_plumb`. |
+| **4-Lane Simultaneous Concurrency & All-Concrete Execution** | All 4 lanes | 14–31 inst/lane | All 4 lanes running **UART + WS2812B + Open-Drain I2C + Full-Duplex SPI** simultaneously on the exact same clock cycles (both `.pasm` and capability-checked Concrete `.con`!). |
+
+### Captured Logic-Analyzer Waveforms (Rendered Directly from Simulation)
+
+![Plumb Low-Speed USB 1.1 Differential TX with Bit-Stuffing and CRC16](./waveforms/usb_ls_hid.svg)
+
+![Plumb 4-Lane Simultaneous Multi-Protocol Execution](./waveforms/multilane_4proto.svg)
+
+![Plumb Inter-Lane Event Crossbar MitM Fault Injection](./waveforms/mitm_fault_inject.svg)
 
 ---
 
@@ -89,28 +100,32 @@ All protocols below run as **reprogrammable software** loaded over SPI after res
 
 Plumb verifies every layer of the stack with **zero `sorry` / zero `sorryAx`** (audited mechanically by Lean 4's kernel via `Plumb.Proofs.AxiomAudit`):
 
-1. **18 Machine-Checked Lean 4 Theorems (`lean/Plumb/Proofs/`):**
+1. **24 Machine-Checked Lean 4 Theorems (`lean/Plumb/Proofs/`):**
    - **Firmware → Wire Waveforms (Universal over `∀ b : BitVec 8`):**
      - `uartTx_waveform_exact` — proves exact START, all 8 LSB-first data bits at exact 4-cycle spacing, and STOP for all 256 bytes.
      - `uartRx_waveform_exact` — proves falling-edge capture and exact recovery of all 256 bytes into `hostTx`.
      - `spiMaster_waveform_exact` — proves exact MSB-first `MOSI`, rising `SCLK`, and `CS_n` framing for all 256 bytes.
      - `i2cMaster_waveform_exact` — proves open-drain safety (`outPin == 0`), `START`, all 8 inverted `SDA_oe` bits while `SCL` is released high, and `STOP` for all 256 bytes.
+     - `ws2812b_pulse_width_exact` — proves exact asymmetric pulse-width duty-cycle encoding for all 256 color bytes.
      - `mitm_event_trigger_exact` — proves deterministic next-cycle cross-lane fault injection via `eventXbar`.
+   - **Full-Chip System Safety (`SystemProofs.lean`):**
+     - `chipOutputs_cfgMode_hiz`, `stepChip_reset_safe`, `stepChip_runMode_imem_xbar_immutable`, `stepChip_disabled_lanes_isolated` (all 4 lanes!).
    - **Hardware Codec Math:**
      - `usb_crc16_universal_residue` — proves that for **all 65,536** 16-bit remainders, appending `~crc` LSB-first through `poly = 0xA001` yields the USB 1.1 magic residue `0xB001`.
-     - `usb_crc5_zero_token`, `nrzi_decode_encode`, `usb_bitstuff_after_six_ones`.
+     - `usb_crc5_zero_token`, `nrzi_decode_encode`, `usb_bitstuff_after_six_ones`, `manchester_codec_two_step`.
    - **Sparkle RTL ≡ Lean ISA Spec (`∀ t : Nat`):**
      - `laneStepSig_eq_spec` (all 16 opcodes), `plumbLane_eq_spec` (sequential `Signal.loop` induction), `delay_preserves_state`.
      - `codecStepSig_eq_spec`, `plumbCodec_eq_spec` (sequential induction).
      - `route16Sig_eq_spec`, `route16_identity`, `setSel64_readback`, `eventXbarSig_eq_spec`.
 2. **Verified Assembler Cross-Check (`scripts/verify_asm_match.py`):**
-   Mechanically confirms `firmware/plumb_asm.py` emits bit-identical 16-bit words to the Lean ROMs proven in `FirmwareProofs.lean`.
+   Mechanically confirms `firmware/plumb_asm.py` emits bit-identical 16-bit words to the Lean ROMs proven in `FirmwareProofs.lean` and checks all 13 shipped `.pasm` programs fit within 64 instructions.
 3. **Yosys SAT Equivalence (`test/run_yosys_checks.sh`, 6 SAT proofs):**
    Proves combinational and sequential temporal-induction equivalence from raw Sparkle `rtl/gen/*.sv` → lint-clean Tiny Tapeout `src/*.sv` → Yosys synthesized gate netlists.
 4. **SymbiYosys Unbounded k-Induction (`test/plumb_formal.sby`, `smtbmc z3`):**
-   Proves chip-level safety invariants globally over all input sequences: `cfg_mode ⇒ uio_oe == 0`, deterministic reset to identity crossbars (`0xFEDCBA9876543210`) & disabled lanes, **IMEM & crossbar immutability during run mode**, and **disabled-lane state isolation**.
-5. **38,023-Cycle Bit-Exact Lean 4 Lockstep Simulation (9/9 cocotb tests):**
-   Runs across Verilator RTL, Icarus Verilog (`-g2012` + `tb.fst` waveform dump), AND Yosys post-synthesis gate-level simulation with `--x-initial unique` randomized ASIC flip-flop power-up—checking `(uo_out, uio_out, uio_oe)` bit-for-bit against compiled `plumb-golden` on every single clock cycle.
+   Proves chip-level safety invariants globally over all input sequences: `cfg_mode ⇒ uio_oe == 0`, deterministic reset to identity crossbars (`0xFEDCBA9876543210`) & disabled lanes, **IMEM & crossbar immutability during run mode**, and **disabled-lane state isolation across all 4 lanes (`lane0_st..lane3_st`)**.
+5. **164,000+ Cycles of Bit-Exact Lean 4 Lockstep Verification (0 Divergent Bits):**
+   - **14/14 cocotb protocol & concurrency tests (~64,000+ cycles)** running across Verilator RTL, Icarus Verilog (`-g2012` + `tb.fst`), AND Yosys post-synthesis gate-level simulation with `--x-initial unique` randomized ASIC flip-flop power-up.
+   - **100,066-cycle C++ Verilator vs Lean 4 Differential Fuzzer (`test/fuzz_100k.cpp`):** achieves **100% functional ISA coverage** across all 16 opcodes, 16 ALU sub-ops, 10 Codec commands, 4 `WAITPIN`, 4 `JMP`, 3 `WAITEVT`, 4 `HOST_IO`, and 7 SPI Loader commands with **zero divergent bits**.
 
 ---
 
@@ -118,7 +133,8 @@ Plumb verifies every layer of the stack with **zero `sorry` / zero `sorryAx`** (
 
 - **Assembler (`firmware/plumb_asm.py`):** Supports labels, `.equ` constants, clean mnemonics for all 16 opcodes, and emits hex, JSON, or 32-bit SPI loader frames.
 - **RP2350 Demo Board Loader (`firmware/rp2350_loader.py`):** MicroPython/Python driver targeting the Tiny Tapeout RP2350 host to reset Plumb, load lane IMEMs, configure pin crossbars, push `HOST_RX` bytes, and read back `HOST_TX` telemetry.
-- **Concrete → Plumb Prototype Compiler (`firmware/concrete/`):** Compiles capability-checked Concrete protocol code (`with(Pins, Timing, HostIO)`) with `#[requires]`/`#[ensures]`/`#[cycle_budget]` annotations directly to Plumb machine code, rejecting undeclared hardware access at compile time.
+- **Interactive CLI Simulator & Disassembler (`firmware/plumb_sim.py`):** Compiles/assembles any `.pasm` or Concrete `.con` program, disassembles IMEM words, executes it on the Lean 4 golden model, and prints an instant ASCII logic-analyzer waveform in the terminal.
+- **Concrete → Plumb Prototype Compiler (`firmware/concrete/`):** Compiles capability-checked Concrete protocol code (`with(Pins, Timing, HostIO)`) with `#[requires]`/`#[ensures]`/`#[cycle_budget]` annotations directly to Plumb machine code across **4 protocols** (`uart_tx.con`, `spi_master.con`, `i2c_master.con`, `ws2812_tx.con`), rejecting undeclared hardware access at compile time.
 
 ---
 

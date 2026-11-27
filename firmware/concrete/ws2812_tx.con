@@ -1,0 +1,35 @@
+// Plumb WS2812B ("NeoPixel") Single-Wire LED Transmitter written in Concrete!
+// Capability-checked (`with(Pins, Timing, HostIO)`) with asymmetric pulse-width timing.
+
+mod ws2812_tx {
+    const DATA_MASK: u8 = 0x1;
+    const T0H_WAIT: u8 = 2;   // SETPIN(1) + SHL(1) + JC(1) + delay(2) = 5 cyc HIGH!
+    const T0L_WAIT: u8 = 8;   // SETPIN(1) + delay(8) + JMP(1) + DJNZ(1) = 11 cyc LOW!
+    const T1H_WAIT: u8 = 8;   // SETPIN(1) + SHL(1) + JC(1) + delay(8) = 11 cyc HIGH!
+    const T1L_WAIT: u8 = 3;   // SETPIN(1) + delay(3) + DJNZ(1) = 5 cyc LOW!
+
+    #[ensures(ws2812_t0h_cycles == 5 && ws2812_t1h_cycles == 11)]
+    #[cycle_budget(128)]
+    pub fn run() with(Pins, Timing, HostIO) {
+        let mut color: u8 = 0;
+        pins::set_oe(DATA_MASK, DATA_MASK);
+        pins::set(0, DATA_MASK);           // WS2812B idle LOW
+
+        loop {
+            if host::rx(color) {
+                for bit in 0..8 {
+                    pins::set(DATA_MASK, DATA_MASK);
+                    if shl_msb(color) {
+                        timing::delay(T1H_WAIT);
+                        pins::set(0, DATA_MASK);
+                        timing::delay(T1L_WAIT);
+                    } else {
+                        timing::delay(T0H_WAIT);
+                        pins::set(0, DATA_MASK);
+                        timing::delay(T0L_WAIT);
+                    }
+                }
+            }
+        }
+    }
+}

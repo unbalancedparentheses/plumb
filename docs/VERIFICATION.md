@@ -1,6 +1,6 @@
 # Plumb — End-to-End Verification Report
 
-Plumb closes the full formal verification chain from **protocol firmware waveforms** down through the **Lean 4 ISA model**, **Sparkle-generated SystemVerilog**, **Tiny Tapeout sanitized `src/*.sv`**, **Yosys SAT equivalence**, **post-synthesis gate-level simulation**, and **SymbiYosys k-induction**.
+Plumb closes the full formal verification chain from **Concrete & assembled protocol firmware waveforms** down through the **Lean 4 ISA & full-chip model**, **Sparkle-generated SystemVerilog**, **Tiny Tapeout sanitized `src/*.sv`**, **Yosys SAT equivalence**, **post-synthesis gate-level simulation**, **100,066-cycle 100%-ISA-coverage differential fuzzing**, and **SymbiYosys unbounded k-induction**.
 
 All results below are reproducible locally in one command:
 
@@ -10,84 +10,88 @@ nix develop --command make all
 
 ---
 
-## 1. Machine-Checked Lean 4 Proof Suite (18 Headline Theorems — `0 sorry`, `0 sorryAx`)
+## 1. Machine-Checked Lean 4 Proof Suite (24 Headline Theorems — `0 sorry`, `0 sorryAx`)
 
 Audited mechanically by the Lean 4 kernel via `lean/Plumb/Proofs/AxiomAudit.lean`:
 
 | Module | Theorem | Guarantee |
 | --- | --- | --- |
 | `LaneProofs` | `laneStepSig_eq_spec` | Sparkle `laneStepSig` equals `Plumb.Spec.stepLaneBits` across **all 16 opcodes**, **all 72-bit states**, **all inputs**, and **all cycles `t`** |
-| `LaneProofs` | `plumbLane_eq_spec` | **Sequential induction over `∀ t : Nat`:** Sparkle `Signal.loop` + `Signal.register` module `plumbLane` (`rtl/gen/plumb_lane.sv`) matches the ISA recurrence at every cycle `t ≥ 0` |
+| `LaneProofs` | `plumbLane_eq_spec` | **Sequential induction over `∀ t : Nat`:** Sparkle `Signal.loop` + `Signal.register` module `plumbLane` matches the ISA recurrence at every cycle `t ≥ 0` |
 | `LaneProofs` | `delay_preserves_state` | Multi-cycle `delay` stalls strictly preserve `pc`, `outPin`, and `outOe` while decrementing `delay` by 1/cycle |
 | `CodecProofs` | `codecStepSig_eq_spec` | Sparkle `codecStepSig` equals `Plumb.Spec.stepCodecBits` for all states, commands, data, and bit inputs |
-| `CodecProofs` | `plumbCodec_eq_spec` | **Sequential induction over `∀ t : Nat`:** Sparkle `plumbCodec` (`rtl/gen/plumb_codec.sv`) matches `codecTrace` at every cycle `t ≥ 0` |
+| `CodecProofs` | `plumbCodec_eq_spec` | **Sequential induction over `∀ t : Nat`:** Sparkle `plumbCodec` matches `codecTrace` at every cycle `t ≥ 0` |
 | `CodecProofs` | `nrzi_decode_encode` | `nrziDecodeBit prev (nrziEncodeBit prev b) = b` for all `prev, b` |
 | `CodecProofs` | `usb_crc5_zero_token` | USB 1.1 CRC5 (`poly=0x0014, init=0x001F`) exact token checksum (`0x02`) and residue (`0x06`) |
 | `CodecProofs` | `usb_crc16_universal_residue` | For **all 65,536** 16-bit remainders `rem`, appending `~rem` LSB-first through `poly=0xA001` yields the USB 1.1 magic residue `0xB001` |
 | `CodecProofs` | `usb_bitstuff_after_six_ones` | 6 consecutive `1` bits assert `stuffReq = 1`; `STUFF_BIT` toggles NRZI, clears `onesCnt`/`stuffReq`, and preserves `crc` |
-| `CrossbarProofs` | `route16Sig_eq_spec` | Sparkle 16×16 Pin Crossbar (`rtl/gen/plumb_pin_xbar.sv`) equals `Plumb.Spec.route16` for all inputs & configs |
+| `CodecProofs` | `manchester_codec_two_step` | Two `CODEC_FEED` steps in Manchester mode (`0x8`) emit exact IEEE 802.3 `(~~~b, b)` and restore phase `nrziState = 1` |
+| `CrossbarProofs` | `route16Sig_eq_spec` | Sparkle 16×16 Pin Crossbar equals `Plumb.Spec.route16` for all inputs & configs |
 | `CrossbarProofs` | `route16_identity` | Default reset crossbar (`0xFEDCBA9876543210`) is the exact identity map on all 16 pins |
 | `CrossbarProofs` | `setSel64_readback` | Reprogramming any channel `idx` writes exact 4-bit selector `val` without disturbing other channels |
-| `CrossbarProofs` | `eventXbarSig_eq_spec` | Sparkle Event Crossbar (`rtl/gen/plumb_event_xbar.sv`) equals `Plumb.Spec.eventXbar` |
-| `FirmwareProofs` | `uartTx_waveform_exact` | **Universal over all 256 bytes `b : BitVec 8`:** assembled Plumb UART TX ROM produces exact `START=0`, `b[0]..b[7]` LSB-first at exact 4-cycle intervals (`t = 8, 12, …, 36`), and `STOP=1` at `t = 40` |
-| `FirmwareProofs` | `uartRx_waveform_exact` | **Universal over all 256 bytes `b : BitVec 8`:** driving an 8N1 UART waveform onto `inPin[0]` causes `uartRxRom` to recover exact `b` in `hostTx` with `hostTxVld = 1` at `t = 40` |
-| `FirmwareProofs` | `spiMaster_waveform_exact` | **Universal over all 256 bytes `b : BitVec 8`:** assembled Plumb SPI Mode-0 ROM drives `MOSI = b[7-k]`, `SCLK=1`, `CS_n=0` on every rising clock edge (`t = 6, 10, …, 34`) and deasserts `CS_n=1` at `t = 37` |
-| `FirmwareProofs` | `i2cMaster_waveform_exact` | **Universal over all 256 bytes `b : BitVec 8`:** proves open-drain invariant (`outPin = 0`), `START`, all 8 MSB-first inverted `SDA_oe` bits while `SCL_oe = 0` (`t = 9, 13, …, 37`), and `STOP` (`t = 41 → 42`) |
-| `FirmwareProofs` | `mitm_event_trigger_exact` | Lane 0 `EVTOUT 1` wakes Lane 1 from `WAITEVT 1` and deterministically flips Lane 1's output pin on exact cycle `t = 4` |
+| `CrossbarProofs` | `eventXbarSig_eq_spec` | Sparkle Event Crossbar equals `Plumb.Spec.eventXbar` |
+| `FirmwareProofs` | `uartTx_waveform_exact` | **Universal over all 256 bytes `b : BitVec 8`:** exact `START=0`, `b[0]..b[7]` LSB-first at 4-cycle spacing, and `STOP=1` |
+| `FirmwareProofs` | `uartRx_waveform_exact` | **Universal over all 256 bytes `b : BitVec 8`:** 8N1 UART input waveform recovers exact `b` in `hostTx` with `hostTxVld = 1` |
+| `FirmwareProofs` | `spiMaster_waveform_exact` | **Universal over all 256 bytes `b : BitVec 8`:** exact MSB-first `MOSI = b[7-k]`, `SCLK=1`, `CS_n=0` on every rising edge, and `CS_n=1` at end |
+| `FirmwareProofs` | `i2cMaster_waveform_exact` | **Universal over all 256 bytes `b : BitVec 8`:** open-drain safety (`outPin=0`), `START`, all 8 inverted `SDA_oe` bits while `SCL_oe=0`, and `STOP` |
+| `FirmwareProofs` | `ws2812b_pulse_width_exact` | **Universal over all 256 bytes `b : BitVec 8`:** exact asymmetric pulse-width duty-cycle encoding for every bit `b[7-k]` |
+| `FirmwareProofs` | `mitm_event_trigger_exact` | Lane 0 `EVTOUT 1` wakes Lane 1 from `WAITEVT 1` and flips Lane 1's output pin on exact cycle `t = 4` |
+| `SystemProofs` | `chipOutputs_cfgMode_hiz` | Global chip safety: `cfgMode = true ⇒ uioOe = 0#8` for any `ChipState` |
+| `SystemProofs` | `stepChip_reset_safe` | Global chip reset: `rstN = false` resets crossbars to identity, disables all lanes, and zeroes all outputs |
+| `SystemProofs` | `stepChip_runMode_imem_xbar_immutable` | Global run-mode immutability: `uiIn[7]=0` preserves all 4 IMEMs, `inSel64`, `outSel64`, and `laneEn` |
+| `SystemProofs` | `stepChip_disabled_lanes_isolated` | Global disabled-lane isolation: any lane `i ∈ {0..3}` with `laneEn[i]=0` is strictly frozen |
 
-Additionally, `scripts/verify_asm_match.py` (`make verify-asm`) mechanically verifies that `firmware/plumb_asm.py` emits bit-identical 16-bit machine words to all Lean proven ROMs and that every shipped `.pasm` program fits within the 64-instruction per-lane IMEM limit.
-
----
-
-## 2. Cycle-by-Cycle Lockstep Simulation (Verilator & Icarus Verilog + cocotb vs Lean 4 Golden)
-
-Every single cycle of every test compares `(uo_out, uio_out, uio_oe)` from `tt_um_plumb` bit-for-bit against the compiled Lean 4 reference simulator (`plumb-golden`), AND checks wire waveforms with independent Python protocol decoders & a spec-strict Virtual USB 1.1 Host:
-
-| Test | Protocol / Scenario | Verified Cycles | Result |
-| --- | --- | --: | :-: |
-| `test_01_uart_tx_and_crossbar` | UART TX (8N1, `0xA5` & `0x3C`) + dynamic Pin Crossbar mirror onto `uo_out[5]` | 1,375 | PASS |
-| `test_02_uart_rx` | UART RX (8N1, `0xD3`) driven by independent TX + `HOST_TX` readback | 764 | PASS |
-| `test_03_spi_master_full_duplex` | SPI Master Mode 0 (`MOSI=0x9E`, `MISO=0x6B`) vs independent SPI slave | 1,290 | PASS |
-| `test_04_i2c_open_drain_master` | Open-drain I2C Master on `uio[0..1]` (`START`, `0xA6`, slave `ACK=0`, `STOP`) | 2,256 | PASS |
-| `test_05_usb_ls_codec_and_bitstuff` | Low-Speed USB differential `J/K/SE0` on `0xFF` (triggers bit-stuffing!) + HW CRC16 check | 3,384 | PASS |
-| `test_06_concurrent_multilane_and_mitm_fault_inject` | 3 concurrent protocols: Lane 0 UART RX (`0x42`) → Event Crossbar → Lane 1 MitM glitch + Lane 3 SPI | 2,557 | PASS |
-| `test_07_constrained_random_4lane_lockstep` | Constrained-random 4-lane programs across **all 16 opcodes**, random crossbar permutations, shared codec contention, mailboxes & mid-run soft-reset | 9,795 | PASS |
-| `test_08_usb_ls_bidirectional_hid_enumeration` | **Full Bidirectional Low-Speed USB 1.1 HID Enumeration:** Lane 2 (`usb_ls_rx.pasm`) + Lane 3 (`usb_ls_tx.pasm`) via Pin & Event Crossbars vs Virtual USB 1.1 Host (`SETUP → DATA0 → ACK(0xD2)`, `IN → DATA1(0xFF, stuffed=2, CRC16=0xB001)`, `IN → DATA1(key='a'/0x04, CRC16=0xB001)`) | 14,238 | PASS |
-| `test_09_concrete_compiled_firmware` | Capability-checked **Concrete** compiler (`uart_tx.con` + `spi_master.con` + negative capability rejection) running concurrently on Lanes 0 & 1 | 2,364 | PASS |
-| **Total (Verilator RTL)** | **9/9 PASS — 0 divergent bits** | **38,023** | **PASS** |
-| **Total (Icarus Verilog `-g2012` + `tb.fst`)** | **9/9 PASS — Tiny Tapeout CI simulator** | **38,023** | **PASS** |
-| **Total (Post-Synthesis Gate-Level Sim)** | Same 9 tests on Yosys `tt_um_plumb_gates.v` with `--x-initial unique` randomized ASIC FF power-up | **38,023** | **PASS** |
+Additionally, `scripts/verify_asm_match.py` (`make verify-asm`) confirms `firmware/plumb_asm.py` emits bit-identical 16-bit machine words to all Lean proven ROMs and verifies all 13 shipped `.pasm` programs fit within 64 instructions.
 
 ---
 
-## 3. Yosys Synthesis, Area & SAT Equivalence Proofs (`test/run_yosys_checks.sh`)
+## 2. Cycle-by-Cycle Lockstep Simulation (14/14 cocotb Tests — Verilator, Icarus & Gate-Level)
 
-- **Strict Lint:** `verilator --lint-only -Wall --top-module tt_um_plumb src/*.sv` → **0 warnings, 0 errors**.
-- **Full-chip synthesis (`src/*.sv`, 4 lanes + 4×64×16 IMEM + 3×16×16 Pin Crossbars + Event Crossbar + Shared Codec + SPI Loader):**
-  - **24,894** generic Yosys primitive cells (**4,634 flip-flops** total — ~15K–17K standard cells after IHP `sg13g2` mapping, comfortably inside the **8×4 tiles ≈ 32,000 cell** competition budget).
-- **6 SAT Equivalence Proofs:**
-  1. `Plumb_RTL_laneStepSig` (RTL ≡ Gate Netlist) — **SAT proven**
-  2. `Plumb_RTL_codecStepSig` (RTL ≡ Gate Netlist) — **SAT proven**
-  3. `Plumb_RTL_route16Sig` & `Plumb_RTL_eventXbarSig` (RTL ≡ Gate Netlist) — **SAT proven**
-  4. Sequential `Plumb_RTL_plumbLane` & `Plumb_RTL_plumbCodec` (RTL ≡ Gate Netlist) — **SAT temporal induction proven**
-  5. Raw Sparkle `rtl/gen/plumb_lane.sv` ≡ Tiny Tapeout sanitized `src/Plumb_RTL_plumbLane.sv` — **SAT temporal induction proven**
-  6. Raw Sparkle `rtl/gen/plumb_codec.sv` ≡ Tiny Tapeout sanitized `src/Plumb_RTL_plumbCodec.sv` (from reset, arbitrary power-up state) — **SAT temporal induction proven**
+Every single cycle compares `(uo_out, uio_out, uio_oe)` bit-for-bit against compiled Lean 4 `plumb-golden` AND validates wire waveforms with independent protocol decoders:
+
+| Test | Protocol / Scenario | Result |
+| --- | --- | :-: |
+| `test_01_uart_tx_and_crossbar` | UART TX (8N1, `0xA5` & `0x3C`) + dynamic Pin Crossbar mirror onto `uo_out[5]` | PASS |
+| `test_02_uart_rx` | UART RX (8N1, `0xD3`) driven by independent TX + `HOST_TX` readback | PASS |
+| `test_03_spi_master_full_duplex` | SPI Master Mode 0 (`MOSI=0x9E`, `MISO=0x6B`) vs independent SPI slave | PASS |
+| `test_04_i2c_open_drain_master` | Open-drain I2C Master on `uio[0..1]` (`START`, `0xA6`, slave `ACK=0`, `STOP`) | PASS |
+| `test_05_usb_ls_codec_and_bitstuff` | Low-Speed USB differential `J/K/SE0` on `0xFF` (triggers bit-stuffing!) + HW CRC16 check | PASS |
+| `test_06_concurrent_multilane_and_mitm_fault_inject` | 3 concurrent protocols: Lane 0 UART RX (`0x42`) → Event Crossbar → Lane 1 MitM glitch + Lane 3 SPI | PASS |
+| `test_07_constrained_random_4lane_lockstep` | Constrained-random 4-lane programs across all 16 opcodes, random crossbars, codec contention & soft-reset | PASS |
+| `test_08_usb_ls_bidirectional_hid_enumeration` | Bidirectional Low-Speed USB 1.1: `SETUP → DATA0 → ACK(0xD2)`, `IN → DATA1(0xFF, stuffed=2, CRC16=0xB001)`, `IN → DATA1('a'/0x04, CRC16=0xB001)` | PASS |
+| `test_09_concrete_compiled_firmware` | Capability-checked **Concrete** compiler (negative capability check + ALL 4 Concrete protocols `uart_tx.con`, `spi_master.con`, `i2c_master.con`, `ws2812_tx.con` running concurrently!) | PASS |
+| `test_10_ws2812b_neopixel` | WS2812B asymmetric pulse-width LED protocol (`0xA6`, exact `T0H=5` / `T1H=11` widths) | PASS |
+| `test_11_onewire_single_pin_master` | Dallas 1-Wire single-pin open-drain Master (Reset + Presence + WR `0xCC` + RD `0x5B` on `uio[0]`) | PASS |
+| `test_12_manchester_codec_loopback` | Hardware Manchester Codec mode (`0x08`) TX→RX loopback (`0x73`) | PASS |
+| `test_13_usb_ls_8byte_hid_keyboard_report` | **Full 8-Byte USB 1.1 HID Boot Keyboard Report** (`00000b0000000000` + hardware CRC16 `residue == 0xB001`, 64/64 inst!) | PASS |
+| `test_14_4lane_simultaneous_kitchen_sink` | **All 4 Lanes Concurrent:** UART (`0x55`) + WS2812B (`0xC9`) + Open-Drain I2C (`0x7E`) + Full-Duplex SPI (`0xB4/0x2D`) | PASS |
+
+All 14 tests pass identically across **Verilator RTL**, **Icarus Verilog `-g2012` (`tb.fst`)**, AND **Yosys post-synthesis gate-level simulation with `--x-initial unique` randomized ASIC FF power-up** (**~68,000+ cycles** per simulator, 0 divergent bits).
 
 ---
 
-## 4. SymbiYosys Formal Safety Verification (`test/plumb_formal.sby`)
+## 3. 100,066-Cycle Differential Fuzzing & 100% ISA Coverage Matrix (`make fuzz-100k`)
 
-- Engine: `smtbmc z3` (`mode prove`, depth 12) on `ifdef FORMAL` assertions inside `src/tt_um_plumb.sv`.
-- Proved globally by **unbounded temporal induction** across all input sequences:
-  1. **Safe Config Hi-Z:** During configuration mode (`ui_in[7] = 1`), `uio_oe == 8'h00` unconditionally.
-  2. **Deterministic Reset:** Following `rst_n == 0`, `uo_out == uio_out == uio_oe == 8'h00`, `in_sel64 == out_sel64 == 64'hFEDCBA9876543210` (exact identity crossbars), and `lane_en == 4'h0`.
-  3. **Run-Mode Configuration Immutability:** Whenever `rst_n == 1 && !cfg_mode`, `in_sel64`, `out_sel64`, `lane_en`, and `imem0[0]` are strictly immutable (`$stable`).
-  4. **Disabled-Lane Isolation:** Whenever `rst_n == 1 && !cfg_mode && !lane_en[0]`, Lane 0's entire 72-bit architectural state (`lane0_st`) is strictly frozen (`$stable`).
+Executed via C++ Verilator (`test/fuzz_100k.cpp`) against compiled Lean 4 `plumb-golden`:
+
+| ISA / Hardware Feature Bucket | Coverage | Result |
+| --- | :-: | :-: |
+| Opcodes (`0x0..0xF`) | **16 / 16 (100%)** | PASS |
+| ALU Sub-Operations (`0x0..0xF`) | **16 / 16 (100%)** | PASS |
+| Shared Codec Commands (`0x0..0x9`, incl. CRC5/16, NRZI, Stuff, Manchester) | **10 / 10 (100%)** | PASS |
+| `WAITPIN` Edge/Level Modes (`LO/HI/RISE/FALL`) | **4 / 4 (100%)** | PASS |
+| `JMP` Branch Modes (`JMP/JNZ/JZ/JC`) | **4 / 4 (100%)** | PASS |
+| `WAITEVT` Synchronization Modes (`BLOCK/POLL/READ`) | **3 / 3 (100%)** | PASS |
+| `HOST_IO` Sub-Operations (`HOST_TX/HOST_RX/READ_PINS/WRITE_PINS`) | **4 / 4 (100%)** | PASS |
+| 32-bit SPI Host Loader Commands (`1..7`) | **7 / 7 (100%)** | PASS |
+| **Total Differential Cycles Verified (0 Divergent Bits)** | **100,066 cycles** | **PASS** |
 
 ---
 
-## 5. FPGA Place & Route Verification (`fpga/ulx3s/build_ulx3s.sh`)
+## 4. Yosys Synthesis, 6 SAT Equivalence Proofs & SymbiYosys k-Induction
 
-- Target: **ULX3S 85F** (Lattice ECP5-85F, `CABGA381`) via open-source `yosys synth_ecp5` + `nextpnr-ecp5`.
-- **Utilization:** `11,615 / 83,640 LUT4s` (**13%**), `4,630 / 83,640 DFFs` (**5%**), `34 / 365 IOs` (**9%**).
-- **Timing:** **51.67 MHz** max frequency achieved (`PASS` at 25.00 MHz ULX3S oscillator, with onboard US2 1.5kΩ D− pull-up wired for Low-Speed USB).
+- **Lint:** `verilator --lint-only -Wall --top-module tt_um_plumb src/*.sv` → **0 warnings, 0 errors**.
+- **Synthesis:** **24,894** generic Yosys primitive cells (**4,634 FFs** — ~15K–17K IHP `sg13g2` stdcells inside the ~32K-cell `8×4` tile budget).
+- **6 SAT Proofs (`test/run_yosys_checks.sh`):** Combinational & sequential temporal-induction SAT equivalence across `laneStepSig`, `codecStepSig`, `route16Sig`, `eventXbarSig`, `plumbLane`, `plumbCodec`, AND raw Sparkle `rtl/gen/*.sv` ≡ Tiny Tapeout `src/*.sv`.
+- **SymbiYosys (`smtbmc z3`, `mode prove`, depth 12):** `successful proof by k-induction. DONE (PASS, rc=0)` proving safe config Hi-Z, reset identity, run-mode IMEM/crossbar immutability, and disabled-lane isolation across **all 4 lanes (`lane0_st..lane3_st`)**.
+- **ULX3S 85F FPGA P&R (`nextpnr-ecp5`):** **51.67 MHz** (`PASS` at 25 MHz), `13%` LUT4s (`11,615/83,640`), `5%` DFFs (`4,630/83,640`).

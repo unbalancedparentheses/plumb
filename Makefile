@@ -1,6 +1,6 @@
-.PHONY: all lean sync-src smoke verify-asm check-sorry test test-icarus gate-sim yosys-sat formal fpga-ulx3s clean
+.PHONY: all lean sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat formal fpga-ulx3s clean
 
-all: lean sync-src smoke verify-asm check-sorry test test-icarus yosys-sat gate-sim formal
+all: lean sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k yosys-sat gate-sim formal
 
 lean:
 	lake build Plumb plumb-golden plumb-smoke
@@ -30,6 +30,12 @@ test:
 
 test-icarus:
 	$(MAKE) -C test SIM=icarus
+
+fuzz-100k:
+	./test/run_fuzz_100k.sh 100000
+
+waveforms:
+	python3 scripts/render_waveforms.py
 
 yosys-sat:
 	./test/run_yosys_checks.sh

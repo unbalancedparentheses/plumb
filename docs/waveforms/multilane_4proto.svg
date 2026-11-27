@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 414" width="960" height="414">
+  <defs><style>
+    .bg { fill: #0f172a; }
+    .grid { stroke: #1e293b; stroke-width: 1; }
+    .title { fill: #f8fafc; font: 700 16px ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .sub { fill: #94a3b8; font: 400 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .lbl { fill: #e2e8f0; font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; text-anchor: end; }
+    .tick { fill: #64748b; font: 400 10px ui-monospace, SFMono-Regular, Menlo, monospace; text-anchor: middle; }
+    .ann { font: 600 10px ui-monospace, SFMono-Regular, Menlo, monospace; text-anchor: middle; }
+  </style></defs>
+  <rect class="bg" width="960" height="414" rx="8"/>
+  <text class="title" x="20" y="28">Plumb 4-Lane Simultaneous Multi-Protocol Execution</text>
+  <text class="sub" x="20" y="46">All 4 lanes executing concurrently on unchanged tt_um_plumb silicon: UART(0x55) + WS2812B(0xC9) + I2C(0x7E) + SPI(0xB4)</text>
+  <rect x="175.8" y="58" width="426.9" height="316" fill="#38bdf8" fill-opacity="0.12" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="1"/>
+  <text class="ann" x="389.3" y="54" fill="#38bdf8">4 Protocols Active Simultaneously</text>
+  <line class="grid" x1="155.0" y1="62" x2="155.0" y2="376"/>
+  <text class="tick" x="155.0" y="392">0</text>
+  <line class="grid" x1="207.1" y1="62" x2="207.1" y2="376"/>
+  <text class="tick" x="207.1" y="392">10</text>
+  <line class="grid" x1="259.1" y1="62" x2="259.1" y2="376"/>
+  <text class="tick" x="259.1" y="392">20</text>
+  <line class="grid" x1="311.2" y1="62" x2="311.2" y2="376"/>
+  <text class="tick" x="311.2" y="392">30</text>
+  <line class="grid" x1="363.3" y1="62" x2="363.3" y2="376"/>
+  <text class="tick" x="363.3" y="392">40</text>
+  <line class="grid" x1="415.3" y1="62" x2="415.3" y2="376"/>
+  <text class="tick" x="415.3" y="392">50</text>
+  <line class="grid" x1="467.4" y1="62" x2="467.4" y2="376"/>
+  <text class="tick" x="467.4" y="392">60</text>
+  <line class="grid" x1="519.5" y1="62" x2="519.5" y2="376"/>
+  <text class="tick" x="519.5" y="392">70</text>
+  <line class="grid" x1="571.5" y1="62" x2="571.5" y2="376"/>
+  <text class="tick" x="571.5" y="392">80</text>
+  <line class="grid" x1="623.6" y1="62" x2="623.6" y2="376"/>
+  <text class="tick" x="623.6" y="392">90</text>
+  <line class="grid" x1="675.7" y1="62" x2="675.7" y2="376"/>
+  <text class="tick" x="675.7" y="392">100</text>
+  <line class="grid" x1="727.7" y1="62" x2="727.7" y2="376"/>
+  <text class="tick" x="727.7" y="392">110</text>
+  <line class="grid" x1="779.8" y1="62" x2="779.8" y2="376"/>
+  <text class="tick" x="779.8" y="392">120</text>
+  <line class="grid" x1="831.9" y1="62" x2="831.9" y2="376"/>
+  <text class="tick" x="831.9" y="392">130</text>
+  <line class="grid" x1="883.9" y1="62" x2="883.9" y2="376"/>
+  <text class="tick" x="883.9" y="392">140</text>
+  <line class="grid" x1="936.0" y1="62" x2="936.0" y2="376"/>
+  <text class="tick" x="936.0" y="392">150</text>
+  <text class="tick" x="545.5" y="408">Clock Cycles (Lean 4 Golden === Verilator/Icarus/Gate Netlist)</text>
+  <line class="grid" x1="155" y1="105" x2="936" y2="105"/>
+  <text class="lbl" x="143" y="91">L0 UART TX</text>
+  <polyline fill="none" stroke="#38bdf8" stroke-width="2" points="155.0,98.0 160.2,98.0 160.2,76.0 201.9,76.0 201.9,98.0 243.5,98.0 243.5,76.0 285.2,76.0 285.2,98.0 326.8,98.0 326.8,76.0 368.5,76.0 368.5,98.0 410.1,98.0 410.1,76.0 451.8,76.0 451.8,98.0 493.4,98.0 493.4,76.0 535.1,76.0 535.1,98.0 576.7,98.0 576.7,76.0 936.0,76.0"/>
+  <line class="grid" x1="155" y1="149" x2="936" y2="149"/>
+  <text class="lbl" x="143" y="135">L1 WS2812B</text>
+  <polyline fill="none" stroke="#a78bfa" stroke-width="2" points="155.0,142.0 181.0,142.0 181.0,120.0 238.3,120.0 238.3,142.0 264.3,142.0 264.3,120.0 321.6,120.0 321.6,142.0 347.6,142.0 347.6,120.0 373.7,120.0 373.7,142.0 431.0,142.0 431.0,120.0 457.0,120.0 457.0,142.0 514.3,142.0 514.3,120.0 571.5,120.0 571.5,142.0 597.6,142.0 597.6,120.0 623.6,120.0 623.6,142.0 680.9,142.0 680.9,120.0 706.9,120.0 706.9,142.0 764.2,142.0 764.2,120.0 821.5,120.0 821.5,142.0 936.0,142.0"/>
+  <line class="grid" x1="155" y1="193" x2="936" y2="193"/>
+  <text class="lbl" x="143" y="179">L2 I2C SDA</text>
+  <polyline fill="none" stroke="#34d399" stroke-width="2" points="155.0,164.0 186.2,164.0 186.2,186.0 274.8,186.0 274.8,164.0 555.9,164.0 555.9,186.0 602.8,186.0 602.8,164.0 649.6,164.0 649.6,186.0 686.1,186.0 686.1,164.0 936.0,164.0"/>
+  <line class="grid" x1="155" y1="237" x2="936" y2="237"/>
+  <text class="lbl" x="143" y="223">L2 I2C SCL</text>
+  <polyline fill="none" stroke="#10b981" stroke-width="2" points="155.0,208.0 207.1,208.0 207.1,230.0 238.3,230.0 238.3,208.0 264.3,208.0 264.3,230.0 285.2,230.0 285.2,208.0 311.2,208.0 311.2,230.0 332.0,230.0 332.0,208.0 358.1,208.0 358.1,230.0 378.9,230.0 378.9,208.0 404.9,208.0 404.9,230.0 425.7,230.0 425.7,208.0 451.8,208.0 451.8,230.0 472.6,230.0 472.6,208.0 498.6,208.0 498.6,230.0 519.5,230.0 519.5,208.0 545.5,208.0 545.5,230.0 566.3,230.0 566.3,208.0 592.4,208.0 592.4,230.0 618.4,230.0 618.4,208.0 644.4,208.0 644.4,230.0 665.3,230.0 665.3,208.0 936.0,208.0"/>
+  <line class="grid" x1="155" y1="281" x2="936" y2="281"/>
+  <text class="lbl" x="143" y="267">L3 SPI MOSI</text>
+  <polyline fill="none" stroke="#fbbf24" stroke-width="2" points="155.0,274.0 191.4,274.0 191.4,252.0 217.5,252.0 217.5,274.0 243.5,274.0 243.5,252.0 295.6,252.0 295.6,274.0 321.6,274.0 321.6,252.0 347.6,252.0 347.6,274.0 936.0,274.0"/>
+  <line class="grid" x1="155" y1="325" x2="936" y2="325"/>
+  <text class="lbl" x="143" y="311">L3 SPI SCLK</text>
+  <polyline fill="none" stroke="#f59e0b" stroke-width="2" points="155.0,318.0 196.7,318.0 196.7,296.0 207.1,296.0 207.1,318.0 222.7,318.0 222.7,296.0 233.1,296.0 233.1,318.0 248.7,318.0 248.7,296.0 259.1,296.0 259.1,318.0 274.8,318.0 274.8,296.0 285.2,296.0 285.2,318.0 300.8,318.0 300.8,296.0 311.2,296.0 311.2,318.0 326.8,318.0 326.8,296.0 337.2,296.0 337.2,318.0 352.9,318.0 352.9,296.0 363.3,296.0 363.3,318.0 378.9,318.0 378.9,296.0 389.3,296.0 389.3,318.0 936.0,318.0"/>
+  <line class="grid" x1="155" y1="369" x2="936" y2="369"/>
+  <text class="lbl" x="143" y="355">L3 SPI CS_n</text>
+  <polyline fill="none" stroke="#fb7185" stroke-width="2" points="155.0,362.0 160.2,362.0 160.2,340.0 186.2,340.0 186.2,362.0 399.7,362.0 399.7,340.0 936.0,340.0"/>
+</svg>

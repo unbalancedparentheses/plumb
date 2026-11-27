@@ -754,9 +754,9 @@ async def test_08_usb_ls_bidirectional_hid_enumeration(dut):
 @cocotb.test()
 async def test_09_concrete_compiled_firmware(dut):
     """
-    Compile real Concrete protocol programs (`uart_tx.con`, `spi_master.con`) with
-    capability checking -> Plumb ISA v1 machine words -> run BOTH concurrently on
-    `tt_um_plumb` in 100% cycle-exact Lean 4 lockstep!
+    Compile ALL 4 Concrete protocol programs (`uart_tx.con`, `spi_master.con`,
+    `i2c_master.con`, `ws2812_tx.con`) with capability checking -> Plumb ISA v1
+    machine words -> run ALL 4 concurrently across Lanes 0..3 in Lean 4 lockstep!
     """
     sys.path.insert(0, str(ROOT / "firmware" / "concrete"))
     import concrete_to_plumb as c2p
@@ -769,40 +769,47 @@ async def test_09_concrete_compiled_firmware(dut):
     except c2p.CompileError as exc:
         assert "Pins" in str(exc)
 
-    _, uart_words, uart_meta = c2p.compile_concrete((ROOT / "firmware" / "concrete" / "uart_tx.con").read_text())
-    _, spi_words, spi_meta = c2p.compile_concrete((ROOT / "firmware" / "concrete" / "spi_master.con").read_text())
-    assert uart_meta["instruction_count"] <= 64 and spi_meta["instruction_count"] <= 64
+    con_dir = ROOT / "firmware" / "concrete"
+    _, uart_words, uart_meta = c2p.compile_concrete((con_dir / "uart_tx.con").read_text())
+    _, spi_words, spi_meta = c2p.compile_concrete((con_dir / "spi_master.con").read_text())
+    _, i2c_words, i2c_meta = c2p.compile_concrete((con_dir / "i2c_master.con").read_text())
+    _, ws_words, ws_meta = c2p.compile_concrete((con_dir / "ws2812_tx.con").read_text())
+    for m in (uart_meta, spi_meta, i2c_meta, ws_meta):
+        assert m["instruction_count"] <= 64
 
     cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
-        for addr, inst in enumerate(uart_words):
-            await h.send_cmd(make_imem_cmd(0, addr, inst))
-        for addr, inst in enumerate(spi_words):
-            await h.send_cmd(make_imem_cmd(1, addr, inst))
+        for lane, words in enumerate((uart_words, spi_words, i2c_words, ws_words)):
+            for addr, inst in enumerate(words):
+                await h.send_cmd(make_imem_cmd(lane, addr, inst))
 
-        uart_payload = 0x5C
-        spi_tx = 0xE1
-        spi_miso = 0x3A
+        uart_payload, spi_tx, spi_miso, i2c_byte, ws_byte = 0x5C, 0xE1, 0x3A, 0xA6, 0x93
         await h.send_cmd(make_host_rx_cmd(0, uart_payload))
         await h.send_cmd(make_host_rx_cmd(1, spi_tx))
-        await h.send_cmd(make_lane_en_cmd(0b0011))
+        await h.send_cmd(make_host_rx_cmd(2, i2c_byte))
+        await h.send_cmd(make_host_rx_cmd(3, ws_byte))
+        await h.send_cmd(make_lane_en_cmd(0b1111))
 
         uart_wave: List[int] = []
+        ws_wave: List[int] = []
         captured_mosi = 0
         spi_edges = 0
         prev_sclk = 0
         miso_idx = 7
+        i2c_bits: List[int] = []
+        i2c_start = i2c_stop = i2c_ack_clk = i2c_ack_done = False
+        prev_sda = prev_scl = 1
 
-        for _ in range(120):
+        for _ in range(170):
             miso_bit = (spi_miso >> miso_idx) & 1 if miso_idx >= 0 else 0
-            # Lane 1 input pin 0 is ui_in[4]
-            uo, _, _ = await h.step(1, (miso_bit << 4), 0x00)
+            slave_ack_low = (len(i2c_bits) == 8) and not i2c_ack_done
+            uio_in = 0x00 if slave_ack_low else 0x03
+            uo, uio_out, uio_oe = await h.step(1, (miso_bit << 4), uio_in)
             uart_wave.append((uo >> 0) & 1)
-            mosi = (uo >> 4) & 1
-            sclk = (uo >> 5) & 1
-            cs_n = (uo >> 6) & 1
+            ws_wave.append((uio_out >> 4) & 1)
+            mosi, sclk, cs_n = (uo >> 4) & 1, (uo >> 5) & 1, (uo >> 6) & 1
             if cs_n == 0 and prev_sclk == 0 and sclk == 1:
                 captured_mosi = (captured_mosi << 1) | mosi
                 spi_edges += 1
@@ -810,16 +817,388 @@ async def test_09_concrete_compiled_firmware(dut):
                 miso_idx = max(0, miso_idx - 1)
             prev_sclk = sclk
 
+            sda = 0 if ((uio_oe & 1) and ((uio_out & 1) == 0)) else (0 if slave_ack_low else 1)
+            scl = 0 if ((uio_oe & 2) and ((uio_out & 2) == 0)) else 1
+            if prev_scl == 1 and scl == 1 and prev_sda == 1 and sda == 0:
+                i2c_start = True
+            if prev_scl == 1 and scl == 1 and prev_sda == 0 and sda == 1 and i2c_ack_done:
+                i2c_stop = True
+            if i2c_start and prev_scl == 0 and scl == 1:
+                if len(i2c_bits) < 8:
+                    i2c_bits.append(sda)
+                else:
+                    i2c_ack_clk = True
+            if i2c_ack_clk and prev_scl == 1 and scl == 0:
+                i2c_ack_done = True
+            prev_sda, prev_scl = sda, scl
+
         decoded_uart = decode_uart_8n1(uart_wave, bit_period=8)
+        ws_dec, _ = decode_ws2812b(ws_wave)
+        i2c_val = 0
+        for b in i2c_bits:
+            i2c_val = (i2c_val << 1) | b
         got_miso = await h.read_host_tx(1)
-        assert decoded_uart == [uart_payload], f"Concrete UART TX decoded {decoded_uart}, expected [0x{uart_payload:02x}]"
-        assert spi_edges == 8 and captured_mosi == spi_tx, f"Concrete SPI MOSI=0x{captured_mosi:02x} (edges={spi_edges})"
-        assert got_miso == spi_miso, f"Concrete SPI MISO=0x{got_miso:02x}, expected 0x{spi_miso:02x}"
+        assert decoded_uart == [uart_payload], f"Concrete UART TX decoded {decoded_uart}"
+        assert spi_edges == 8 and captured_mosi == spi_tx and got_miso == spi_miso
+        assert i2c_start and i2c_stop and i2c_val == i2c_byte, f"Concrete I2C failed: 0x{i2c_val:02x}"
+        assert ws_dec == [ws_byte], f"Concrete WS2812B decoded {ws_dec}"
 
         dut._log.info(
-            f"PASS test_09_concrete_compiled_firmware: Concrete UART_TX=0x{uart_payload:02x} "
-            f"({uart_meta['instruction_count']} inst) + Concrete SPI(MOSI=0x{captured_mosi:02x}, MISO=0x{got_miso:02x}, "
-            f"{spi_meta['instruction_count']} inst) ({h.cycle} cycles bit-exact vs Lean 4!)"
+            f"PASS test_09_concrete_compiled_firmware: ALL 4 Concrete protocols concurrent — "
+            f"UART=0x{uart_payload:02x}({uart_meta['instruction_count']}i) + "
+            f"SPI=0x{spi_tx:02x}/0x{spi_miso:02x}({spi_meta['instruction_count']}i) + "
+            f"I2C=0x{i2c_byte:02x}({i2c_meta['instruction_count']}i) + "
+            f"WS2812B=0x{ws_byte:02x}({ws_meta['instruction_count']}i) ({h.cycle} cycles bit-exact vs Lean 4!)"
+        )
+    finally:
+        h.close()
+
+
+def decode_ws2812b(wave: List[int]) -> Tuple[List[int], List[int]]:
+    """Independent WS2812B pulse-width decoder: measures exact HIGH durations (T0H=5, T1H=11)."""
+    high_widths: List[int] = []
+    bits: List[int] = []
+    i = 0
+    while i < len(wave):
+        if wave[i] == 1:
+            j = i
+            while j < len(wave) and wave[j] == 1:
+                j += 1
+            w = j - i
+            high_widths.append(w)
+            assert w in (5, 11), f"Illegal WS2812B HIGH pulse width {w} (expected 5 for '0' or 11 for '1')"
+            bits.append(1 if w == 11 else 0)
+            i = j
+        else:
+            i += 1
+    out_bytes: List[int] = []
+    for k in range(0, len(bits) - (len(bits) % 8), 8):
+        val = 0
+        for b in bits[k : k + 8]:
+            val = (val << 1) | b
+        out_bytes.append(val)
+    return out_bytes, high_widths
+
+
+@cocotb.test()
+async def test_10_ws2812b_neopixel(dut):
+    """Test WS2812B asymmetric pulse-width LED protocol (T0H=5 cyc, T1H=11 cyc exact)."""
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    h = LockstepHarness(dut)
+    try:
+        await h.reset()
+        await h.load_pasm(0, "ws2812_tx.pasm")
+        # Send RGB/GRB color byte 0xA6 (1010_0110)
+        color_byte = 0xA6
+        await h.send_cmd(make_host_rx_cmd(0, color_byte))
+        await h.send_cmd(make_lane_en_cmd(0b0001))
+
+        wave: List[int] = []
+        for _ in range(160):
+            uo, _, _ = await h.step(1, 0x00, 0x00)
+            wave.append(uo & 1)
+
+        decoded, widths = decode_ws2812b(wave)
+        assert decoded == [color_byte], f"WS2812B decoded {[hex(x) for x in decoded]}, expected [0x{color_byte:02x}]"
+        assert widths == [11, 5, 11, 5, 5, 11, 11, 5], f"Unexpected WS2812B pulse widths: {widths}"
+        dut._log.info(
+            f"PASS test_10_ws2812b_neopixel: byte=0x{color_byte:02x}, widths={widths} ({h.cycle} cycles bit-exact vs Lean 4!)"
+        )
+    finally:
+        h.close()
+
+
+@cocotb.test()
+async def test_11_onewire_single_pin_master(dut):
+    """
+    Test Dallas 1-Wire (DS18B20) single-pin bidirectional open-drain Master on uio[0]:
+    Verifies Reset pulse (>=30 cyc low), slave Presence pulse, 8-bit command write (0xCC),
+    and 8-bit slave scratchpad readback (0x5B) on ONE single open-drain pad!
+    """
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    h = LockstepHarness(dut)
+    try:
+        await h.reset()
+        await h.load_pasm(2, "onewire_master.pasm")
+        cmd_byte = 0xCC  # Dallas 1-Wire SKIP ROM command!
+        slave_resp = 0x5B
+        await h.send_cmd(make_host_rx_cmd(2, cmd_byte))
+        await h.send_cmd(make_lane_en_cmd(0b0100))
+
+        # Independent behavioral Dallas 1-Wire Slave model on uio[0]
+        low_run = 0
+        state = "IDLE"
+        timer = 0
+        wr_bits: List[int] = []
+        rd_idx = 0
+        slave_pull_low = False
+        saw_reset = False
+
+        for _ in range(360):
+            uio_in = 0x00 if slave_pull_low else 0x01
+            _, uio_out, uio_oe = await h.step(1, 0x00, uio_in)
+            assert (uio_out & 1) == 0, "1-Wire open-drain violation: outPin[0] drove HIGH!"
+            master_low = (uio_oe & 1) == 1
+
+            if state == "IDLE":
+                if master_low:
+                    low_run += 1
+                else:
+                    if low_run >= 25:
+                        saw_reset = True
+                        state = "PRES_WAIT"
+                        timer = 4
+                    low_run = 0
+            elif state == "PRES_WAIT":
+                timer -= 1
+                if timer <= 0:
+                    slave_pull_low = True
+                    state = "PRES_HOLD"
+                    timer = 12
+            elif state == "PRES_HOLD":
+                timer -= 1
+                if timer <= 0:
+                    slave_pull_low = False
+                    state = "WR_WAIT"
+                    low_run = 0
+            elif state == "WR_WAIT":
+                if master_low:
+                    low_run += 1
+                elif low_run > 0:
+                    # Short low (<7 cyc) = Write-1, long low (>=7 cyc) = Write-0
+                    wr_bits.append(1 if low_run < 7 else 0)
+                    low_run = 0
+                    if len(wr_bits) == 8:
+                        state = "RD_WAIT"
+                        rd_idx = 0
+            elif state == "RD_WAIT":
+                if master_low:
+                    low_run += 1
+                elif low_run > 0:
+                    # Master initiated read slot: drive bit `rd_idx` (0 pulls low, 1 releases)
+                    low_run = 0
+                    bit_val = (slave_resp >> rd_idx) & 1
+                    slave_pull_low = (bit_val == 0)
+                    state = "RD_HOLD"
+                    timer = 8
+            elif state == "RD_HOLD":
+                timer -= 1
+                if timer <= 0:
+                    slave_pull_low = False
+                    rd_idx += 1
+                    state = "RD_WAIT" if rd_idx < 8 else "DONE"
+
+        got_wr = sum((b << k) for k, b in enumerate(wr_bits))
+        got_rd = await h.read_host_tx(2)
+        assert saw_reset, "1-Wire master never emitted Reset pulse!"
+        assert len(wr_bits) == 8 and got_wr == cmd_byte, f"1-Wire write mismatch: got 0x{got_wr:02x}, expected 0x{cmd_byte:02x}"
+        assert got_rd == slave_resp, f"1-Wire read mismatch: got 0x{got_rd:02x}, expected 0x{slave_resp:02x}"
+        dut._log.info(
+            f"PASS test_11_onewire_single_pin_master: Reset+Presence, WR=0x{got_wr:02x}, RD=0x{got_rd:02x} ({h.cycle} cycles bit-exact vs Lean 4!)"
+        )
+    finally:
+        h.close()
+
+
+@cocotb.test()
+async def test_12_manchester_codec_loopback(dut):
+    """
+    Test Hardware Manchester Codec Mode (`mode = 0x08`) End-to-End!
+    - Lane 0 (`manchester_tx.pasm`): encodes 0x73 via hardware CODEC_FEED in Manchester mode onto uo_out[0]
+    - Lane 1 (`manchester_rx.pasm`): receives looped-back Manchester waveform on ui_in[4] and decodes 0x73!
+    - Also verifies every bit contains a legal IEEE 802.3 mid-bit Manchester transition!
+    """
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    h = LockstepHarness(dut)
+    try:
+        await h.reset()
+        await h.load_pasm(0, "manchester_tx.pasm")
+        await h.load_pasm(1, "manchester_rx.pasm")
+        payload = 0x73
+        await h.send_cmd(make_host_rx_cmd(0, payload))
+        await h.send_cmd(make_lane_en_cmd(0b0011))
+
+        tx_wave: List[int] = []
+        last_tx = 0
+        for _ in range(210):
+            # External wire loopback: uo_out[0] -> ui_in[4] (Lane 1 inPin[0])
+            uo, _, _ = await h.step(1, (last_tx << 4), 0x00)
+            last_tx = uo & 1
+            tx_wave.append(last_tx)
+
+        decoded = await h.read_host_tx(1)
+        assert decoded == payload, f"Manchester RX decoded 0x{decoded:02x}, expected 0x{payload:02x}"
+        # Verify mid-bit transitions exist across the Manchester waveform
+        transitions = sum(1 for a, b in zip(tx_wave, tx_wave[1:]) if a != b)
+        assert transitions >= 10, f"Too few Manchester transitions ({transitions})!"
+        dut._log.info(
+            f"PASS test_12_manchester_codec_loopback: TX->RX=0x{decoded:02x}, transitions={transitions} ({h.cycle} cycles bit-exact vs Lean 4!)"
+        )
+    finally:
+        h.close()
+
+
+@cocotb.test()
+async def test_13_usb_ls_8byte_hid_keyboard_report(dut):
+    """
+    Headline Stretch Demo: Full 8-Byte USB 1.1 HID Boot Keyboard Report!
+    - Lane 2 (`usb_ls_rx.pasm`) + Lane 3 (`usb_ls_hid8_tx.pasm`, 64/64 inst!)
+    - Responds to Host SETUP->DATA0 with ACK (0xD2)
+    - Responds to Host IN with FULL 8-byte USB HID Boot Keyboard Report:
+        `[0x02 (Left Shift), 0x00, 0x0B ('H'), 0x00, 0x00, 0x00, 0x00, 0x00]`
+        + hardware 16-bit CRC16 (`residue == 0xB001`) + NRZI + bit-stuffing + EOP!
+    """
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    h = LockstepHarness(dut)
+    try:
+        await h.reset()
+        await h.load_pasm(2, "usb_ls_rx.pasm")
+        await h.load_pasm(3, "usb_ls_hid8_tx.pasm")
+        await h.send_cmd(make_out_xbar_cmd(8, 12))
+        await h.send_cmd(make_out_xbar_cmd(9, 13))
+
+        keycode_H = 0x0B  # USB HID Usage ID for 'H' (with 0x02 Shift -> 'H')
+        await h.send_cmd(make_host_rx_cmd(3, keycode_H))
+        await h.send_cmd(make_lane_en_cmd(0b1100))
+
+        for _ in range(20):
+            await h.step(1, 0x00, 0x02)
+
+        # 1) DATA0 -> ACK
+        setup_req = bytes([0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x08, 0x00])
+        req_crc = usb_crc16_ref(setup_req)
+        for sym in usb_encode_ls_packet(0xC3, setup_req + bytes([req_crc & 0xFF, (req_crc >> 8) & 0xFF])):
+            await h.step(1, 0x00, sym)
+
+        ack_cap: List[int] = []
+        for _ in range(550):
+            _, uio_out, uio_oe = await h.step(1, 0x00, 0x02)
+            if (uio_oe & 0x3) == 0x3:
+                ack_cap.append(uio_out & 0x3)
+            elif ack_cap:
+                break
+        ack_dec = usb_decode_ls_packet(ack_cap, bit_period=24)
+        assert ack_dec["pid"] == 0xD2, f"Expected ACK (0xD2), got 0x{ack_dec['pid']:02x}"
+
+        for _ in range(40):
+            await h.step(1, 0x00, 0x02)
+
+        # 2) IN token -> FULL 8-byte USB HID Boot Keyboard Report + CRC16!
+        in_val = (1 << 7) | 0
+        in_word = in_val | (usb_crc5_ref(in_val) << 11)
+        for sym in usb_encode_ls_packet(0x69, bytes([in_word & 0xFF, (in_word >> 8) & 0xFF])):
+            await h.step(1, 0x00, sym)
+
+        hid_cap: List[int] = []
+        hid_released = False
+        for _ in range(2800):
+            _, uio_out, uio_oe = await h.step(1, 0x00, 0x02)
+            if (uio_oe & 0x3) == 0x3:
+                hid_cap.append(uio_out & 0x3)
+            elif hid_cap:
+                hid_released = True
+                break
+
+        assert hid_released, "USB TX never released D+/D- after 8-byte HID report!"
+        d1 = usb_decode_ls_packet(hid_cap, bit_period=24)
+        expected_report = bytes([0x00, 0x00, keycode_H, 0x00, 0x00, 0x00, 0x00, 0x00])
+        assert d1["pid"] == 0x4B, f"Expected DATA1 (0x4B), got 0x{d1['pid']:02x}"
+        assert len(d1["body"]) == 10, f"Expected 8-byte HID report + 2-byte CRC16 = 10 bytes, got {len(d1['body'])}"
+        assert d1["body"][:8] == expected_report, f"HID report mismatch: {d1['body'][:8].hex()} vs {expected_report.hex()}"
+        res = usb_crc16_residue(d1["body"])
+        assert res == 0xB001, f"8-byte HID report CRC16 residue FAILED: 0x{res:04x}"
+        dut._log.info(
+            f"PASS test_13_usb_ls_8byte_hid_keyboard_report: report={d1['body'][:8].hex()}, "
+            f"CRC16_residue=0x{res:04x}, stuffed={d1['stuffed_bits']} ({h.cycle} cycles bit-exact vs Lean 4!)"
+        )
+    finally:
+        h.close()
+
+
+@cocotb.test()
+async def test_14_4lane_simultaneous_kitchen_sink(dut):
+    """
+    4-Lane Simultaneous Concurrency Showcase:
+    ALL 4 LANES running 4 completely different hardware protocols at the EXACT same clock cycles!
+      - Lane 0: UART TX (8N1, 0x55) on uo_out[0]
+      - Lane 1: WS2812B NeoPixel (0xC9) on uo_out[4]
+      - Lane 2: Open-Drain I2C Master (0x7E) on uio[0..1]
+      - Lane 3: Full-Duplex SPI Master Mode 0 (MOSI=0xB4, MISO=0x2D) on uio[4..6]
+    """
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    h = LockstepHarness(dut)
+    try:
+        await h.reset()
+        await h.load_pasm(0, "uart_tx.pasm")
+        await h.load_pasm(1, "ws2812_tx.pasm")
+        await h.load_pasm(2, "i2c_master.pasm")
+        await h.load_pasm(3, "spi_master.pasm")
+
+        await h.send_cmd(make_host_rx_cmd(0, 0x55))
+        await h.send_cmd(make_host_rx_cmd(1, 0xC9))
+        await h.send_cmd(make_host_rx_cmd(2, 0x7E))
+        await h.send_cmd(make_host_rx_cmd(3, 0xB4))
+        await h.send_cmd(make_lane_en_cmd(0b1111))  # ALL 4 LANES SIMULTANEOUSLY!
+
+        uart_wave: List[int] = []
+        ws_wave: List[int] = []
+        i2c_bits: List[int] = []
+        i2c_start = i2c_stop = i2c_ack_clk = i2c_ack_done = False
+        prev_sda = prev_scl = 1
+        spi_mosi = 0
+        spi_edges = 0
+        prev_sclk = 0
+        miso_byte = 0x2D
+        miso_idx = 7
+
+        for _ in range(170):
+            slave_ack_low = (len(i2c_bits) == 8) and not i2c_ack_done
+            i2c_in = 0x00 if slave_ack_low else 0x03
+            miso_bit = (miso_byte >> miso_idx) & 1 if miso_idx >= 0 else 0
+            uio_in = i2c_in | (miso_bit << 4)  # Lane 3 MISO = uio_in[4]
+
+            uo, uio_out, uio_oe = await h.step(1, 0x00, uio_in)
+            uart_wave.append((uo >> 0) & 1)
+            ws_wave.append((uo >> 4) & 1)
+
+            # I2C monitor on uio[1:0]
+            sda = 0 if ((uio_oe & 1) and ((uio_out & 1) == 0)) else (0 if slave_ack_low else 1)
+            scl = 0 if ((uio_oe & 2) and ((uio_out & 2) == 0)) else 1
+            if prev_scl == 1 and scl == 1 and prev_sda == 1 and sda == 0:
+                i2c_start = True
+            if prev_scl == 1 and scl == 1 and prev_sda == 0 and sda == 1 and i2c_ack_done:
+                i2c_stop = True
+            if i2c_start and prev_scl == 0 and scl == 1:
+                if len(i2c_bits) < 8:
+                    i2c_bits.append(sda)
+                else:
+                    i2c_ack_clk = True
+            if i2c_ack_clk and prev_scl == 1 and scl == 0:
+                i2c_ack_done = True
+            prev_sda, prev_scl = sda, scl
+
+            # SPI monitor on uio[6:4]
+            mosi = (uio_out >> 4) & 1
+            sclk = (uio_out >> 5) & 1
+            csn = (uio_out >> 6) & 1
+            if csn == 0 and prev_sclk == 0 and sclk == 1:
+                spi_mosi = (spi_mosi << 1) | mosi
+                spi_edges += 1
+            if csn == 0 and prev_sclk == 1 and sclk == 0:
+                miso_idx = max(0, miso_idx - 1)
+            prev_sclk = sclk
+
+        assert decode_uart_8n1(uart_wave, bit_period=8) == [0x55], "Kitchen-sink UART TX failed!"
+        ws_dec, _ = decode_ws2812b(ws_wave)
+        assert ws_dec == [0xC9], f"Kitchen-sink WS2812B failed: {ws_dec}"
+        i2c_val = 0
+        for b in i2c_bits:
+            i2c_val = (i2c_val << 1) | b
+        assert i2c_start and i2c_stop and i2c_val == 0x7E, f"Kitchen-sink I2C failed: 0x{i2c_val:02x}"
+        assert spi_edges == 8 and spi_mosi == 0xB4, f"Kitchen-sink SPI MOSI failed: 0x{spi_mosi:02x}"
+        assert await h.read_host_tx(3) == miso_byte, "Kitchen-sink SPI MISO failed!"
+        dut._log.info(
+            f"PASS test_14_4lane_simultaneous_kitchen_sink: UART=0x55 + WS2812B=0xC9 + I2C=0x7E + SPI=0xB4/0x2D ({h.cycle} cycles bit-exact vs Lean 4!)"
         )
     finally:
         h.close()

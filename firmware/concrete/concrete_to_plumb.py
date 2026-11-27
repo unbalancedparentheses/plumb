@@ -150,6 +150,28 @@ class PlumbCodegen:
                 i = end_i
                 continue
 
+            # `if shl_msb(<var>) { ... } else { ... }` (shifts MSB into carry and branches!)
+            m = re.match(r"if\s+shl_msb\(\s*([A-Za-z_]\w*)\s*\)\s*\{", body[i:])
+            if m:
+                var = m.group(1)
+                reg = self.get_reg(var)
+                then_body, after_then = extract_braced(body, i + m.end() - 1)
+                m_else = re.match(r"\s*else\s*\{", body[after_then:])
+                if not m_else:
+                    raise CompileError("Expected `else { ... }` after `if shl_msb(...) { ... }`")
+                else_body, end_i = extract_braced(body, after_then + m_else.end() - 1)
+                lbl_one = self.fresh_label("msb_one")
+                lbl_end = self.fresh_label("msb_end")
+                self.emit(f"        SHL     {reg}")
+                self.emit(f"        JC      {lbl_one}")
+                self.compile_block(else_body)
+                self.emit(f"        JMP     {lbl_end}")
+                self.emit(f"{lbl_one}:")
+                self.compile_block(then_body)
+                self.emit(f"{lbl_end}:")
+                i = end_i
+                continue
+
             # `if host::rx(<var>) { ... }`
             m = re.match(r"if\s+host::rx\(\s*([A-Za-z_]\w*)\s*\)\s*\{", body[i:])
             if m:

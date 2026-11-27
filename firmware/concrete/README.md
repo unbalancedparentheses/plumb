@@ -11,15 +11,15 @@ This directory contains a working **Concrete → Plumb ISA v1 prototype compiler
   - `events::*` requires `with(Events)`
   - `codec::*` requires `with(Codec)`
   - Calling any hardware intrinsic without its declared capability fails compilation immediately.
-- **Exact Register Allocation & IMEM Bound Checking:**
-  - Maps `let mut` bindings and `for _ in 0..N` loop counters onto Plumb's 4 lane registers (`r0..r3`) and checks the 64-instruction per-lane IMEM limit.
-- **Verified End-to-End Execution:**
-  - `uart_tx.con` compiles to 13/64 Plumb instructions and is verified in `test_09_concrete_compiled_firmware` (cocotb + Verilator/Icarus + Lean 4 golden lockstep).
-  - `spi_master.con` compiles to 16/64 Plumb instructions and is verified end-to-end against an independent SPI Mode-0 slave in `test_09_concrete_compiled_firmware`.
+- **Verified Concrete Protocol Suite (All 4 Run Concurrently in `test_09_concrete_compiled_firmware`!):**
+  - `uart_tx.con` (14/64 inst) — 8N1 UART Transmitter
+  - `spi_master.con` (17/64 inst) — Full-Duplex SPI Master (Mode 0)
+  - `i2c_master.con` (31/64 inst) — Open-Drain I2C Master
+  - `ws2812_tx.con` (19/64 inst) — WS2812B Asymmetric Pulse-Width LED Driver
 
 ## Quick Usage
 
 ```bash
-python3 firmware/concrete/concrete_to_plumb.py firmware/concrete/uart_tx.con --emit pasm
-python3 firmware/concrete/concrete_to_plumb.py firmware/concrete/spi_master.con --emit hex
+python3 firmware/concrete/concrete_to_plumb.py firmware/concrete/ws2812_tx.con --emit pasm
+python3 firmware/plumb_sim.py firmware/concrete/ws2812_tx.con --rx 0xA6 --cycles 150 --disasm
 ```

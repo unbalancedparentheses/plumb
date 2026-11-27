@@ -10,3 +10,4 @@ import Plumb.Proofs.CrossbarProofs
 import Plumb.Proofs.CodecProofs
 import Plumb.Proofs.LaneProofs
 import Plumb.Proofs.FirmwareProofs
+import Plumb.Proofs.SystemProofs

@@ -1157,4 +1157,249 @@ theorem i2cMaster_waveform_exact (b : BitVec 8) :
           ⟨by dsimp only; rw [s41], by dsimp only; rw [s41]; exact hstop41_sda oe8, by dsimp only; rw [s41]; exact hstop41_scl oe8,
            by dsimp only; rw [s42], by dsimp only; rw [s42]; exact hstop42_sda oe8, by dsimp only; rw [s42]; exact hstop42_scl oe8⟩⟩
 
+-- =============================================================================
+-- 6. Universal WS2812B Pulse-Width Encoding Theorem (for ALL 256 bytes `b`)
+-- =============================================================================
+
+private theorem step_shl0 (s : LaneState) (hd : s.delay = 0#8) :
+    stepLane true s (alu AluSub.SHL 0#2 0#2) 0#4 0#4 0#8 0#1 {} =
+      { s with
+        pc        := s.pc + 1#6
+        r0        := BitVec.extractLsb' 0 7 s.r0 ++ 0#1
+        carry     := BitVec.extractLsb' 7 1 s.r0
+        evtOut    := 0#4
+        prevInPin := 0#4
+        hostTxVld := 0#1 } := by
+  have h1 : BitVec.extractLsb' 12 4 (alu AluSub.SHL 0#2 0#2) = Op.ALU := by decide
+  have h2 : BitVec.extractLsb' 10 2 (alu AluSub.SHL 0#2 0#2) = 0#2 := by decide
+  have h3 : BitVec.extractLsb' 8  2 (alu AluSub.SHL 0#2 0#2) = 0#2 := by decide
+  have h4 : BitVec.extractLsb' 0  4 (BitVec.extractLsb' 0 8 (alu AluSub.SHL 0#2 0#2)) = AluSub.SHL := by decide
+  simp only [stepLane, hd, h1, h2, h3, h4]
+  simp [Op.ALU, Op.NOP, Op.LDI, AluSub.SHL, AluSub.MOV, AluSub.ADD, AluSub.SUB, AluSub.AND,
+        AluSub.OR, AluSub.XOR, AluSub.INC, AluSub.DEC, AluSub.SHR, AluSub.SHLC, AluSub.SHRC,
+        AluSub.NOT, AluSub.CMPEQ, AluSub.CMPLT, AluSub.SETC, getReg, setReg]
+
+private theorem step_jc (s : LaneState) (target : BitVec 6) (hd : s.delay = 0#8) :
+    stepLane true s (jmp 3#2 0#2 target) 0#4 0#4 0#8 0#1 {} =
+      { s with
+        pc        := if s.carry == 1#1 then target else s.pc + 1#6
+        evtOut    := 0#4
+        prevInPin := 0#4
+        hostTxVld := 0#1 } := by
+  have h1 : BitVec.extractLsb' 12 4 (jmp 3#2 0#2 target) = Op.JMP := by unfold jmp Encode.mk Op.JMP; bv_decide
+  have h2 : BitVec.extractLsb' 10 2 (jmp 3#2 0#2 target) = 3#2 := by unfold jmp Encode.mk; bv_decide
+  have h3 : BitVec.extractLsb' 0  6 (BitVec.extractLsb' 0 8 (jmp 3#2 0#2 target)) = target := by unfold jmp Encode.mk; bv_decide
+  simp only [stepLane, hd, h1, h2, h3]
+  simp [Op.JMP, Op.NOP, Op.LDI, Op.ALU, Op.ADDI, Op.SETPIN, Op.SETOE, Op.OUTBIT, Op.INBIT, Op.WAITPIN]
+
+/-- Assembled Plumb WS2812B Pulse-Width ROM for symbolic color byte `b : BitVec 8` (6 cycles/bit exact):
+    Bit 0 -> HIGH 3 cyc / LOW 3 cyc; Bit 1 -> HIGH 4 cyc / LOW 2 cyc. -/
+def ws2812Rom (b : BitVec 8) (pc : BitVec 6) : BitVec 16 :=
+  if pc == 0#6 then ldi 0#2 b
+  else if pc == 1#6 then ldi 1#2 8#8
+  else if pc == 2#6 then setoe 1#4 1#4
+  else if pc == 3#6 then setpin 1#4 1#4
+  else if pc == 4#6 then alu AluSub.SHL 0#2 0#2
+  else if pc == 5#6 then jmp 3#2 0#2 9#6
+  else if pc == 6#6 then setpin 0#4 1#4
+  else if pc == 7#6 then nop 0#8
+  else if pc == 8#6 then djnz 1#2 3#6
+  else if pc == 9#6 then nop 0#8
+  else if pc == 10#6 then setpin 0#4 1#4
+  else if pc == 11#6 then djnz 1#2 3#6
+  else jmp 0#2 0#2 12#6
+
+private theorem ws2812_bit_step (b r0 k : BitVec 8) (cy : BitVec 1) :
+    let s : LaneState := { pc := 3#6, r0 := r0, r1 := k, outPin := 0#4, outOe := 1#4, carry := cy }
+    BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) s 1).outPin = 1#1 ∧
+    BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) s 4).outPin = BitVec.extractLsb' 7 1 r0 ∧
+    BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) s 5).outPin = 0#1 ∧
+    runLaneRom (ws2812Rom b) s 6 =
+      { pc := if (k - 1#8) != 0#8 then 3#6 else if BitVec.extractLsb' 7 1 r0 == 1#1 then 12#6 else 9#6
+      , r0 := BitVec.extractLsb' 0 7 r0 ++ 0#1
+      , r1 := k - 1#8
+      , outPin := 0#4
+      , outOe := 1#4
+      , carry := BitVec.extractLsb' 7 1 r0
+      } := by
+  have hr3  : ws2812Rom b 3#6  = setpin 1#4 1#4 := by unfold ws2812Rom; simp
+  have hr4  : ws2812Rom b 4#6  = alu AluSub.SHL 0#2 0#2 := by unfold ws2812Rom; simp
+  have hr5  : ws2812Rom b 5#6  = jmp 3#2 0#2 9#6 := by unfold ws2812Rom; simp
+  have hr6  : ws2812Rom b 6#6  = setpin 0#4 1#4 := by unfold ws2812Rom; simp
+  have hr7  : ws2812Rom b 7#6  = nop 0#8 := by unfold ws2812Rom; simp
+  have hr8  : ws2812Rom b 8#6  = djnz 1#2 3#6 := by unfold ws2812Rom; simp
+  have hr9  : ws2812Rom b 9#6  = nop 0#8 := by unfold ws2812Rom; simp
+  have hr10 : ws2812Rom b 10#6 = setpin 0#4 1#4 := by unfold ws2812Rom; simp
+  have hr11 : ws2812Rom b 11#6 = djnz 1#2 3#6 := by unfold ws2812Rom; simp
+  let s : LaneState := { pc := 3#6, r0 := r0, r1 := k, outPin := 0#4, outOe := 1#4, carry := cy }
+  have hs1 : runLaneRom (ws2812Rom b) s 1 =
+      { pc := 4#6, r0 := r0, r1 := k, outPin := 1#4, outOe := 1#4, carry := cy } := by
+    dsimp only [runLaneRom, s]; rw [hr3, step_setpin _ _ _ rfl]
+    simp [show (3#6 + 1#6 : BitVec 6) = 4#6 by decide]
+  have hs2 : runLaneRom (ws2812Rom b) s 2 =
+      { pc := 5#6, r0 := BitVec.extractLsb' 0 7 r0 ++ 0#1, r1 := k, outPin := 1#4, outOe := 1#4,
+        carry := BitVec.extractLsb' 7 1 r0 } := by
+    rw [runLaneRom_add _ _ 1 1, hs1]; dsimp only [runLaneRom]; rw [hr4, step_shl0 _ rfl]
+    simp [show (4#6 + 1#6 : BitVec 6) = 5#6 by decide]
+  have hs3 : runLaneRom (ws2812Rom b) s 3 =
+      { pc := if BitVec.extractLsb' 7 1 r0 == 1#1 then 9#6 else 6#6,
+        r0 := BitVec.extractLsb' 0 7 r0 ++ 0#1, r1 := k, outPin := 1#4, outOe := 1#4,
+        carry := BitVec.extractLsb' 7 1 r0 } := by
+    rw [runLaneRom_add _ _ 2 1, hs2]; dsimp only [runLaneRom]; rw [hr5, step_jc _ _ rfl]
+    simp [show (5#6 + 1#6 : BitVec 6) = 6#6 by decide]
+  have hbit : BitVec.extractLsb' 7 1 r0 = 0#1 ∨ BitVec.extractLsb' 7 1 r0 = 1#1 := by bv_decide
+  rcases hbit with hb | hb
+  · have hs4 : runLaneRom (ws2812Rom b) s 4 =
+        { pc := 7#6, r0 := BitVec.extractLsb' 0 7 r0 ++ 0#1, r1 := k, outPin := 0#4, outOe := 1#4, carry := 0#1 } := by
+      rw [runLaneRom_add _ _ 3 1, hs3, hb]; dsimp only [runLaneRom]
+      simp only [show (0#1 == 1#1) = false by decide, Bool.false_eq_true, ↓reduceIte]
+      rw [hr6, step_setpin _ _ _ rfl]; simp [show (6#6 + 1#6 : BitVec 6) = 7#6 by decide]
+    have hs5 : runLaneRom (ws2812Rom b) s 5 =
+        { pc := 8#6, r0 := BitVec.extractLsb' 0 7 r0 ++ 0#1, r1 := k, outPin := 0#4, outOe := 1#4, carry := 0#1 } := by
+      rw [runLaneRom_add _ _ 4 1, hs4]; dsimp only [runLaneRom]; rw [hr7, step_nop _ _ rfl]
+      simp [show (7#6 + 1#6 : BitVec 6) = 8#6 by decide]
+    have hs6 : runLaneRom (ws2812Rom b) s 6 =
+        { pc := if (k - 1#8) != 0#8 then 3#6 else 9#6,
+          r0 := BitVec.extractLsb' 0 7 r0 ++ 0#1, r1 := k - 1#8, outPin := 0#4, outOe := 1#4, carry := 0#1 } := by
+      rw [runLaneRom_add _ _ 5 1, hs5]; dsimp only [runLaneRom]; rw [hr8, step_djnz1 _ _ rfl]
+      simp [show (8#6 + 1#6 : BitVec 6) = 9#6 by decide]
+    refine ⟨by rw [hs1]; dsimp only; decide, by rw [hs4, hb]; dsimp only; decide, by rw [hs5]; dsimp only; decide, by rw [hs6, hb]; simp⟩
+  · have hs4 : runLaneRom (ws2812Rom b) s 4 =
+        { pc := 10#6, r0 := BitVec.extractLsb' 0 7 r0 ++ 0#1, r1 := k, outPin := 1#4, outOe := 1#4, carry := 1#1 } := by
+      rw [runLaneRom_add _ _ 3 1, hs3, hb]; dsimp only [runLaneRom]
+      simp only [beq_self_eq_true, ↓reduceIte]
+      rw [hr9, step_nop _ _ rfl]; simp [show (9#6 + 1#6 : BitVec 6) = 10#6 by decide]
+    have hs5 : runLaneRom (ws2812Rom b) s 5 =
+        { pc := 11#6, r0 := BitVec.extractLsb' 0 7 r0 ++ 0#1, r1 := k, outPin := 0#4, outOe := 1#4, carry := 1#1 } := by
+      rw [runLaneRom_add _ _ 4 1, hs4]; dsimp only [runLaneRom]; rw [hr10, step_setpin _ _ _ rfl]
+      simp [show (10#6 + 1#6 : BitVec 6) = 11#6 by decide]
+    have hs6 : runLaneRom (ws2812Rom b) s 6 =
+        { pc := if (k - 1#8) != 0#8 then 3#6 else 12#6,
+          r0 := BitVec.extractLsb' 0 7 r0 ++ 0#1, r1 := k - 1#8, outPin := 0#4, outOe := 1#4, carry := 1#1 } := by
+      rw [runLaneRom_add _ _ 5 1, hs5]; dsimp only [runLaneRom]; rw [hr11, step_djnz1 _ _ rfl]
+      simp [show (11#6 + 1#6 : BitVec 6) = 12#6 by decide]
+    refine ⟨by rw [hs1]; dsimp only; decide, by rw [hs4, hb]; dsimp only; decide, by rw [hs5]; dsimp only; decide, by rw [hs6, hb]; simp⟩
+
+/--
+**Universal WS2812B Pulse-Width Waveform Theorem (for ALL 256 color bytes `b : BitVec 8`!):**
+For every bit `k ∈ {0..7}` (MSB-first, 6 cycles/bit exact):
+- Rising edge at `t = 4 + 6*k` (`pin = 1`)
+- Asymmetric duty-cycle discrimination point at `t = 7 + 6*k`: **`pin = b[7 - k]`** (`0` for `T0H=3`, `1` for `T1H=4`)
+- Low recovery at `t = 8 + 6*k` (`pin = 0`)!
+-/
+theorem ws2812b_pulse_width_exact (b : BitVec 8) :
+    let pinAt (t : Nat) := BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} t).outPin
+    (pinAt 4  = 1#1 ∧ pinAt 7  = BitVec.extractLsb' 7 1 b ∧ pinAt 8  = 0#1) ∧
+    (pinAt 10 = 1#1 ∧ pinAt 13 = BitVec.extractLsb' 6 1 b ∧ pinAt 14 = 0#1) ∧
+    (pinAt 16 = 1#1 ∧ pinAt 19 = BitVec.extractLsb' 5 1 b ∧ pinAt 20 = 0#1) ∧
+    (pinAt 22 = 1#1 ∧ pinAt 25 = BitVec.extractLsb' 4 1 b ∧ pinAt 26 = 0#1) ∧
+    (pinAt 28 = 1#1 ∧ pinAt 31 = BitVec.extractLsb' 3 1 b ∧ pinAt 32 = 0#1) ∧
+    (pinAt 34 = 1#1 ∧ pinAt 37 = BitVec.extractLsb' 2 1 b ∧ pinAt 38 = 0#1) ∧
+    (pinAt 40 = 1#1 ∧ pinAt 43 = BitVec.extractLsb' 1 1 b ∧ pinAt 44 = 0#1) ∧
+    (pinAt 46 = 1#1 ∧ pinAt 49 = BitVec.extractLsb' 0 1 b ∧ pinAt 50 = 0#1) := by
+  have hr0 : ws2812Rom b 0#6 = ldi 0#2 b := by unfold ws2812Rom; simp
+  have hr1 : ws2812Rom b 1#6 = ldi 1#2 8#8 := by unfold ws2812Rom; simp
+  have hr2 : ws2812Rom b 2#6 = setoe 1#4 1#4 := by unfold ws2812Rom; simp
+  have h3 : runLaneRom (ws2812Rom b) {} 3 =
+      { pc := 3#6, r0 := b, r1 := 8#8, outPin := 0#4, outOe := 1#4 } := by
+    dsimp only [runLaneRom]
+    rw [hr0, step_ldi0 _ _ rfl]; dsimp only
+    rw [show (0#6 + 1#6 : BitVec 6) = 1#6 by decide, hr1, step_ldi1 _ _ rfl]; dsimp only
+    rw [show (1#6 + 1#6 : BitVec 6) = 2#6 by decide, hr2, step_setoe _ _ _ rfl]; dsimp only
+    simp [show (2#6 + 1#6 : BitVec 6) = 3#6 by decide]
+
+  let r1 := BitVec.extractLsb' 0 7 b ++ 0#1
+  have b0 := ws2812_bit_step b b 8#8 0#1
+  have s9 : runLaneRom (ws2812Rom b) {} 9 =
+      { pc := 3#6, r0 := r1, r1 := 7#8, outPin := 0#4, outOe := 1#4, carry := BitVec.extractLsb' 7 1 b } := by
+    rw [runLaneRom_add _ _ 3 6, h3, b0.2.2.2]; simp [show (8#8 - 1#8 : BitVec 8) = 7#8 by decide, r1]
+  have w0 : BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 4).outPin = 1#1 ∧
+            BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 7).outPin = BitVec.extractLsb' 7 1 b ∧
+            BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 8).outPin = 0#1 := by
+    exact ⟨by rw [runLaneRom_add _ _ 3 1, h3]; exact b0.1,
+           by rw [runLaneRom_add _ _ 3 4, h3]; exact b0.2.1,
+           by rw [runLaneRom_add _ _ 3 5, h3]; exact b0.2.2.1⟩
+
+  let r2 := BitVec.extractLsb' 0 7 r1 ++ 0#1
+  have b1 := ws2812_bit_step b r1 7#8 (BitVec.extractLsb' 7 1 b)
+  have s15 : runLaneRom (ws2812Rom b) {} 15 =
+      { pc := 3#6, r0 := r2, r1 := 6#8, outPin := 0#4, outOe := 1#4, carry := BitVec.extractLsb' 7 1 r1 } := by
+    rw [runLaneRom_add _ _ 9 6, s9, b1.2.2.2]; simp [show (7#8 - 1#8 : BitVec 8) = 6#8 by decide, r2]
+  have w1 : BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 10).outPin = 1#1 ∧
+            BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 13).outPin = BitVec.extractLsb' 6 1 b ∧
+            BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 14).outPin = 0#1 := by
+    exact ⟨by rw [runLaneRom_add _ _ 9 1, s9]; exact b1.1,
+           by rw [runLaneRom_add _ _ 9 4, s9, b1.2.1]; bv_decide,
+           by rw [runLaneRom_add _ _ 9 5, s9]; exact b1.2.2.1⟩
+
+  let r3 := BitVec.extractLsb' 0 7 r2 ++ 0#1
+  have b2 := ws2812_bit_step b r2 6#8 (BitVec.extractLsb' 7 1 r1)
+  have s21 : runLaneRom (ws2812Rom b) {} 21 =
+      { pc := 3#6, r0 := r3, r1 := 5#8, outPin := 0#4, outOe := 1#4, carry := BitVec.extractLsb' 7 1 r2 } := by
+    rw [runLaneRom_add _ _ 15 6, s15, b2.2.2.2]; simp [show (6#8 - 1#8 : BitVec 8) = 5#8 by decide, r3]
+  have w2 : BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 16).outPin = 1#1 ∧
+            BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 19).outPin = BitVec.extractLsb' 5 1 b ∧
+            BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 20).outPin = 0#1 := by
+    exact ⟨by rw [runLaneRom_add _ _ 15 1, s15]; exact b2.1,
+           by rw [runLaneRom_add _ _ 15 4, s15, b2.2.1]; bv_decide,
+           by rw [runLaneRom_add _ _ 15 5, s15]; exact b2.2.2.1⟩
+
+  let r4 := BitVec.extractLsb' 0 7 r3 ++ 0#1
+  have b3 := ws2812_bit_step b r3 5#8 (BitVec.extractLsb' 7 1 r2)
+  have s27 : runLaneRom (ws2812Rom b) {} 27 =
+      { pc := 3#6, r0 := r4, r1 := 4#8, outPin := 0#4, outOe := 1#4, carry := BitVec.extractLsb' 7 1 r3 } := by
+    rw [runLaneRom_add _ _ 21 6, s21, b3.2.2.2]; simp [show (5#8 - 1#8 : BitVec 8) = 4#8 by decide, r4]
+  have w3 : BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 22).outPin = 1#1 ∧
+            BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 25).outPin = BitVec.extractLsb' 4 1 b ∧
+            BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 26).outPin = 0#1 := by
+    exact ⟨by rw [runLaneRom_add _ _ 21 1, s21]; exact b3.1,
+           by rw [runLaneRom_add _ _ 21 4, s21, b3.2.1]; bv_decide,
+           by rw [runLaneRom_add _ _ 21 5, s21]; exact b3.2.2.1⟩
+
+  let r5 := BitVec.extractLsb' 0 7 r4 ++ 0#1
+  have b4 := ws2812_bit_step b r4 4#8 (BitVec.extractLsb' 7 1 r3)
+  have s33 : runLaneRom (ws2812Rom b) {} 33 =
+      { pc := 3#6, r0 := r5, r1 := 3#8, outPin := 0#4, outOe := 1#4, carry := BitVec.extractLsb' 7 1 r4 } := by
+    rw [runLaneRom_add _ _ 27 6, s27, b4.2.2.2]; simp [show (4#8 - 1#8 : BitVec 8) = 3#8 by decide, r5]
+  have w4 : BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 28).outPin = 1#1 ∧
+            BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 31).outPin = BitVec.extractLsb' 3 1 b ∧
+            BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 32).outPin = 0#1 := by
+    exact ⟨by rw [runLaneRom_add _ _ 27 1, s27]; exact b4.1,
+           by rw [runLaneRom_add _ _ 27 4, s27, b4.2.1]; bv_decide,
+           by rw [runLaneRom_add _ _ 27 5, s27]; exact b4.2.2.1⟩
+
+  let r6 := BitVec.extractLsb' 0 7 r5 ++ 0#1
+  have b5 := ws2812_bit_step b r5 3#8 (BitVec.extractLsb' 7 1 r4)
+  have s39 : runLaneRom (ws2812Rom b) {} 39 =
+      { pc := 3#6, r0 := r6, r1 := 2#8, outPin := 0#4, outOe := 1#4, carry := BitVec.extractLsb' 7 1 r5 } := by
+    rw [runLaneRom_add _ _ 33 6, s33, b5.2.2.2]; simp [show (3#8 - 1#8 : BitVec 8) = 2#8 by decide, r6]
+  have w5 : BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 34).outPin = 1#1 ∧
+            BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 37).outPin = BitVec.extractLsb' 2 1 b ∧
+            BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 38).outPin = 0#1 := by
+    exact ⟨by rw [runLaneRom_add _ _ 33 1, s33]; exact b5.1,
+           by rw [runLaneRom_add _ _ 33 4, s33, b5.2.1]; bv_decide,
+           by rw [runLaneRom_add _ _ 33 5, s33]; exact b5.2.2.1⟩
+
+  let r7 := BitVec.extractLsb' 0 7 r6 ++ 0#1
+  have b6 := ws2812_bit_step b r6 2#8 (BitVec.extractLsb' 7 1 r5)
+  have s45 : runLaneRom (ws2812Rom b) {} 45 =
+      { pc := 3#6, r0 := r7, r1 := 1#8, outPin := 0#4, outOe := 1#4, carry := BitVec.extractLsb' 7 1 r6 } := by
+    rw [runLaneRom_add _ _ 39 6, s39, b6.2.2.2]; simp [show (2#8 - 1#8 : BitVec 8) = 1#8 by decide, r7]
+  have w6 : BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 40).outPin = 1#1 ∧
+            BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 43).outPin = BitVec.extractLsb' 1 1 b ∧
+            BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 44).outPin = 0#1 := by
+    exact ⟨by rw [runLaneRom_add _ _ 39 1, s39]; exact b6.1,
+           by rw [runLaneRom_add _ _ 39 4, s39, b6.2.1]; bv_decide,
+           by rw [runLaneRom_add _ _ 39 5, s39]; exact b6.2.2.1⟩
+
+  have b7 := ws2812_bit_step b r7 1#8 (BitVec.extractLsb' 7 1 r6)
+  have w7 : BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 46).outPin = 1#1 ∧
+            BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 49).outPin = BitVec.extractLsb' 0 1 b ∧
+            BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 50).outPin = 0#1 := by
+    exact ⟨by rw [runLaneRom_add _ _ 45 1, s45]; exact b7.1,
+           by rw [runLaneRom_add _ _ 45 4, s45, b7.2.1]; bv_decide,
+           by rw [runLaneRom_add _ _ 45 5, s45]; exact b7.2.2.1⟩
+
+  exact ⟨w0, w1, w2, w3, w4, w5, w6, w7⟩
+
 end Plumb.Proofs

@@ -322,4 +322,15 @@ theorem plumbCodec_eq_spec {dom : DomainConfig}
     rw [ih]
     rfl
 
+/-- **Hardware Manchester Encoding Theorem:** In Manchester mode (`mode = 0x8#4`, starting from
+    `nrziState = 1#1`), two consecutive `CODEC_FEED` steps on any bit `b : BitVec 1` emit the
+    exact IEEE 802.3 Manchester symbol pair `(~~~b, b)` and restore `nrziState = 1#1`! -/
+theorem manchester_codec_two_step (b : BitVec 1) :
+    let c0 : CodecState := { mode := 0x8#4, nrziState := 1#1 }
+    let (c1, r1) := stepCodec true c0 CodecCmd.FEED 0#8 b
+    let (c2, r2) := stepCodec true c1 CodecCmd.FEED 0#8 b
+    r1.outBit = ~~~b ∧ r2.outBit = b ∧ c2.nrziState = 1#1 := by
+  have hb : b = 0#1 ∨ b = 1#1 := by bv_decide
+  rcases hb with rfl | rfl <;> decide
+
 end Plumb.Proofs
