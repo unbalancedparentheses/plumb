@@ -1176,8 +1176,7 @@ private theorem step_shl0 (s : LaneState) (hd : s.delay = 0#8) :
   have h4 : BitVec.extractLsb' 0  4 (BitVec.extractLsb' 0 8 (alu AluSub.SHL 0#2 0#2)) = AluSub.SHL := by decide
   simp only [stepLane, hd, h1, h2, h3, h4]
   simp [Op.ALU, Op.NOP, Op.LDI, AluSub.SHL, AluSub.MOV, AluSub.ADD, AluSub.SUB, AluSub.AND,
-        AluSub.OR, AluSub.XOR, AluSub.INC, AluSub.DEC, AluSub.SHR, AluSub.SHLC, AluSub.SHRC,
-        AluSub.NOT, AluSub.CMPEQ, AluSub.CMPLT, AluSub.SETC, getReg, setReg]
+        AluSub.OR, AluSub.XOR, AluSub.INC, AluSub.DEC, getReg, setReg]
 
 private theorem step_jc (s : LaneState) (target : BitVec 6) (hd : s.delay = 0#8) :
     stepLane true s (jmp 3#2 0#2 target) 0#4 0#4 0#8 0#1 {} =

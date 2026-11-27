@@ -15,10 +15,10 @@ jobs:
         with:
           nix_path: nixpkgs=channel:nixos-unstable
 
-      - name: Build Lean 4 Spec, Sparkle RTL & Formal Proofs (zero sorryAx)
+      - name: Build Lean 4 Spec, LambdaHDL RTL & Formal Proofs (zero sorryAx)
         run: |
           nix develop --command bash -c '
-            make lean sync-src smoke verify-asm check-sorry
+            make lean emit sync-src smoke verify-asm check-sorry
           '
 
       - name: Run Verilator + cocotb + Lean 4 Lockstep Suite

@@ -9,11 +9,11 @@ verilator --cc --exe --build -j 0 \
   --Mdir build/fuzz \
   --top-module tt_um_plumb \
   -Isrc \
-  src/Plumb_RTL_plumbLane.sv \
-  src/Plumb_RTL_plumbCodec.sv \
-  src/Plumb_RTL_codecStepSig.sv \
-  src/Plumb_RTL_route16Sig.sv \
-  src/Plumb_RTL_eventXbarSig.sv \
+  src/PlumbPinXbar.sv \
+  src/PlumbEventXbar.sv \
+  src/PlumbCodecStep.sv \
+  src/PlumbLaneStep.sv \
+  src/PlumbCore.sv \
   src/tt_um_plumb.sv \
   test/fuzz_100k.cpp \
   -o Vfuzz_100k >/dev/null

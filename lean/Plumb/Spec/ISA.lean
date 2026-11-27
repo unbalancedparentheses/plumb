@@ -2,7 +2,7 @@
 # Plumb ISA v1 Formal Specification (`Plumb.Spec.ISA`)
 
 Single source of truth for Plumb's 16-bit cycle-exact protocol lane ISA.
-All Sparkle RTL modules, Lean refinement proofs, firmware proofs, and
+All LambdaHDL RTL modules, Lean refinement proofs, firmware proofs, and
 Verilator/cocotb lockstep tests prove or check equivalence against this file.
 -/
 
@@ -79,7 +79,7 @@ structure LaneState where
   hostTxVld : BitVec 1 := 0#1
   deriving Repr, BEq, DecidableEq
 
-/-- Pack `LaneState` into a canonical 72-bit vector matching Sparkle's state register. -/
+/-- Pack `LaneState` into a canonical 72-bit vector matching LambdaHDL's state register. -/
 def packLane (s : LaneState) : BitVec 72 :=
   s.hostTxVld ++ s.hostTx ++ s.carry ++ s.prevInPin ++ s.evtOut ++ s.delay ++
   s.outOe ++ s.outPin ++ s.r3 ++ s.r2 ++ s.r1 ++ s.r0 ++ s.pc

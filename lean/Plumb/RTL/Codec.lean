@@ -1,140 +1,149 @@
-import Sparkle
-import Sparkle.Compiler.Elab
+import LambdaHDL
 import Plumb.Spec.Codec
 
 /-!
-# Synthesizable Sparkle Shared CRC / LFSR / Line-Codec Engine (`Plumb.RTL.Codec`)
+# LambdaHDL Shared CRC / LFSR / Line-Codec Engine (`Plumb.RTL.Codec`)
+
+Clean-sheet deeply-embedded `LambdaHDL` modules:
+- `codecStepExpr`: combinational 66-bit `(resp18 ++ nextState48)` codec step
+- `plumbCodecStepMod` (`PlumbCodecStep`): hierarchical combinational codec engine
+- `plumbCodecMod` (`PlumbCodec`): standalone sequential codec module (for Lean induction & Yosys SAT)
 -/
 
 namespace Plumb.RTL
 
-open Sparkle.Core.Domain
-open Sparkle.Core.Signal
+open LambdaHDL HExpr
 open Plumb.Spec
 
-/-- Canonical reset state of the shared codec (`packCodec {}`). -/
+/-- Initial reset state of the shared codec packed as `BitVec 48`. -/
 def initCodecBits : BitVec 48 := packCodec {}
 
-/-- Synthesizable combinational step of the shared codec.
-    Returns packed `BitVec 66`: `{resp18, nextState48}` where
-    `resp18 = {crcHi[7:0], crcLo[7:0], stuffReq[0], outBit[0]}`. -/
-def codecStepSig {dom : DomainConfig}
-    (valid     : Signal dom Bool)
-    (stateBits : Signal dom (BitVec 48))
-    (cmd       : Signal dom (BitVec 4))
-    (dataIn    : Signal dom (BitVec 8))
-    (bitIn     : Signal dom (BitVec 1)) : Signal dom (BitVec 66) :=
-  let crc       := stateBits.map (BitVec.extractLsb' 0  16 ·)
-  let poly      := stateBits.map (BitVec.extractLsb' 16 16 ·)
-  let mode      := stateBits.map (BitVec.extractLsb' 32 4  ·)
-  let nrziState := stateBits.map (BitVec.extractLsb' 36 1  ·)
-  let onesCnt   := stateBits.map (BitVec.extractLsb' 37 3  ·)
-  let lastOut   := stateBits.map (BitVec.extractLsb' 40 1  ·)
-  let stuffReq  := stateBits.map (BitVec.extractLsb' 41 1  ·)
-  let rxNrzi    := stateBits.map (BitVec.extractLsb' 42 1  ·)
-  let pad       := stateBits.map (BitVec.extractLsb' 43 5  ·)
+/-- Combinational 66-bit codec step expression (`resp18 ++ nextState48`) in `LambdaHDL` `HExpr`. -/
+def codecStepExpr
+    (valid     : HExpr .bit)
+    (stateBits : HExpr (.bv 48))
+    (cmd       : HExpr (.bv 4))
+    (dataIn    : HExpr (.bv 8))
+    (bitIn     : HExpr (.bv 1)) : HExpr (.bv 66) :=
+  let crc       := HExpr.bvSlice stateBits 0  16
+  let poly      := HExpr.bvSlice stateBits 16 16
+  let mode      := HExpr.bvSlice stateBits 32 4
+  let nrziState := HExpr.bvSlice stateBits 36 1
+  let onesCnt   := HExpr.bvSlice stateBits 37 3
+  let lastOut   := HExpr.bvSlice stateBits 40 1
+  let stuffReq  := HExpr.bvSlice stateBits 41 1
+  let rxNrzi    := HExpr.bvSlice stateBits 42 1
+  let pad       := HExpr.bvSlice stateBits 43 5
 
-  let crcLo := crc.map (BitVec.extractLsb' 0 8 ·)
-  let crcHi := crc.map (BitVec.extractLsb' 8 8 ·)
-  let defaultResp : Signal dom (BitVec 18) := crcHi ++ crcLo ++ stuffReq ++ lastOut
+  let crcLo := HExpr.bvSlice crc 0 8
+  let crcHi := HExpr.bvSlice crc 8 8
+  let defaultResp := bvCat (bvCat (bvCat crcHi crcLo) stuffReq) lastOut
 
-  -- CRC 1-bit reflected LFSR step
-  let fb      := bitIn ^^^ (crc.map (BitVec.extractLsb' 0 1 ·))
-  let shifted : Signal dom (BitVec 16) := (0#1 : BitVec 1) ++ (crc.map (BitVec.extractLsb' 1 15 ·))
-  let nextCrc := Signal.mux (fb === (1#1 : BitVec 1)) (shifted ^^^ poly) shifted
-  let nextCrcLo := nextCrc.map (BitVec.extractLsb' 0 8 ·)
-  let nextCrcHi := nextCrc.map (BitVec.extractLsb' 8 8 ·)
+  let packSt (c p : HExpr (.bv 16)) (m : HExpr (.bv 4)) (ns : HExpr (.bv 1))
+      (oc : HExpr (.bv 3)) (lo sr rx : HExpr (.bv 1)) : HExpr (.bv 48) :=
+    bvCat (bvCat (bvCat (bvCat (bvCat (bvCat (bvCat (bvCat pad rx) sr) lo) oc) ns) m) p) c
 
-  -- RESET values
-  let is16    := mode.map (BitVec.extractLsb' 0 1 ·)
-  let initCrc := Signal.mux (is16 === (1#1 : BitVec 1)) (Signal.lit dom 0xFFFF#16) (Signal.lit dom 0x001F#16)
-  let resetState : Signal dom (BitVec 48) :=
-    pad ++ (1#1 : BitVec 1) ++ (0#1 : BitVec 1) ++ (1#1 : BitVec 1) ++ (0#3 : BitVec 3) ++
-    (1#1 : BitVec 1) ++ mode ++ poly ++ initCrc
-  let resetResp : Signal dom (BitVec 18) :=
-    crcHi ++ crcLo ++ (0#1 : BitVec 1) ++ (1#1 : BitVec 1)
+  let packRes (c : HExpr (.bv 16)) (ob sr : HExpr (.bv 1)) : HExpr (.bv 18) :=
+    bvCat (bvCat (bvCat (HExpr.bvSlice c 8 8) (HExpr.bvSlice c 0 8)) sr) ob
+
+  -- RESET
+  let is16    := bvSlice mode 0 1 === litBV 1#1
+  let initCrc := HExpr.mux is16 (litBV 0xFFFF#16) (litBV 0x001F#16)
+  let resetSt := packSt initCrc poly mode (litBV 1#1) (litBV 0#3) (litBV 1#1) (litBV 0#1) (litBV 1#1)
+  let resetOut := bvCat (bvCat (bvCat crcHi crcLo) (litBV 0#1)) (litBV 1#1) |> fun r => bvCat r resetSt
 
   -- POLY_LO / POLY_HI / MODE
-  let polyLoState : Signal dom (BitVec 48) :=
-    pad ++ rxNrzi ++ stuffReq ++ lastOut ++ onesCnt ++ nrziState ++ mode ++
-    ((poly.map (BitVec.extractLsb' 8 8 ·)) ++ dataIn) ++ crc
-  let polyHiState : Signal dom (BitVec 48) :=
-    pad ++ rxNrzi ++ stuffReq ++ lastOut ++ onesCnt ++ nrziState ++ mode ++
-    (dataIn ++ (poly.map (BitVec.extractLsb' 0 8 ·))) ++ crc
-  let modeState : Signal dom (BitVec 48) :=
-    pad ++ rxNrzi ++ stuffReq ++ lastOut ++ onesCnt ++ nrziState ++
-    (dataIn.map (BitVec.extractLsb' 0 4 ·)) ++ poly ++ crc
+  let polyLoSt := packSt crc (bvCat (bvSlice poly 8 8) dataIn) mode nrziState onesCnt lastOut stuffReq rxNrzi
+  let polyHiSt := packSt crc (bvCat dataIn (bvSlice poly 0 8)) mode nrziState onesCnt lastOut stuffReq rxNrzi
+  let modeSt   := packSt crc poly (bvSlice dataIn 0 4) nrziState onesCnt lastOut stuffReq rxNrzi
 
-  -- FEED (CRC + NRZI/Manchester + Bit-stuffing)
-  let nrziEn  := mode.map (BitVec.extractLsb' 1 1 ·)
-  let stuffEn := mode.map (BitVec.extractLsb' 2 1 ·)
-  let manchEn := mode.map (BitVec.extractLsb' 3 1 ·)
-  let nextNrzi := Signal.mux (bitIn === (1#1 : BitVec 1)) nrziState (~~~nrziState)
-  let feedOut :=
-    Signal.mux (nrziEn === (1#1 : BitVec 1)) nextNrzi
-      (Signal.mux (manchEn === (1#1 : BitVec 1)) (bitIn ^^^ nrziState) bitIn)
-  let nextOnes :=
-    Signal.mux (bitIn === (1#1 : BitVec 1))
-      (Signal.mux (onesCnt === (6#3 : BitVec 3)) (Signal.lit dom 6#3) (onesCnt + (1#3 : BitVec 3)))
-      (Signal.lit dom 0#3)
-  let feedStuffReq : Signal dom (BitVec 1) :=
-    Signal.mux (stuffEn === (1#1 : BitVec 1))
-      (Signal.mux (nextOnes === (6#3 : BitVec 3)) (Signal.lit dom 1#1) (Signal.lit dom 0#1))
-      (Signal.lit dom 0#1)
-  let feedNrziState := Signal.mux (nrziEn === (1#1 : BitVec 1)) nextNrzi (~~~nrziState)
-  let feedState : Signal dom (BitVec 48) :=
-    pad ++ rxNrzi ++ feedStuffReq ++ feedOut ++ nextOnes ++ feedNrziState ++ mode ++ poly ++ nextCrc
-  let feedResp : Signal dom (BitVec 18) :=
-    nextCrcHi ++ nextCrcLo ++ feedStuffReq ++ feedOut
+  -- Shared 1-bit reflected CRC step
+  let fb      := bitIn ^^^ bvSlice crc 0 1
+  let shifted := bvCat (litBV 0#1) (bvSlice crc 1 15)
+  let nextCrc := HExpr.mux (fb === litBV 1#1) (shifted ^^^ poly) shifted
+
+  -- FEED
+  let nrziEn   := bvSlice mode 1 1 === litBV 1#1
+  let stuffEn  := bvSlice mode 2 1 === litBV 1#1
+  let manchEn  := bvSlice mode 3 1 === litBV 1#1
+  let nextNrzi := HExpr.mux (bitIn === litBV 1#1) nrziState (~~~nrziState)
+  let feedBit  := HExpr.mux nrziEn nextNrzi (HExpr.mux manchEn (bitIn ^^^ nrziState) bitIn)
+  let nextOnes := HExpr.mux (bitIn === litBV 1#1)
+                    (HExpr.mux (onesCnt === litBV 6#3) (litBV 6#3) (onesCnt + litBV 1#3))
+                    (litBV 0#3)
+  let reqBit   := HExpr.mux (stuffEn &&& (nextOnes === litBV 6#3)) (litBV 1#1) (litBV 0#1)
+  let feedNs   := HExpr.mux nrziEn nextNrzi (~~~nrziState)
+  let feedSt   := packSt nextCrc poly mode feedNs nextOnes feedBit reqBit rxNrzi
+  let feedOut  := bvCat (packRes nextCrc feedBit reqBit) feedSt
 
   -- NRZI_DEC
-  let decBit : Signal dom (BitVec 1) :=
-    Signal.mux (bitIn === rxNrzi) (Signal.lit dom 1#1) (Signal.lit dom 0#1)
-  let decState : Signal dom (BitVec 48) :=
-    pad ++ bitIn ++ stuffReq ++ decBit ++ onesCnt ++ nrziState ++ mode ++ poly ++ crc
-  let decResp : Signal dom (BitVec 18) :=
-    crcHi ++ crcLo ++ stuffReq ++ decBit
+  let decBit  := HExpr.mux (bitIn === rxNrzi) (litBV 1#1) (litBV 0#1)
+  let decSt   := packSt crc poly mode nrziState onesCnt decBit stuffReq bitIn
+  let decOut  := bvCat (bvCat (bvCat crcHi crcLo) (bvCat stuffReq decBit)) decSt
 
   -- STUFF_BIT
-  let stuffNrzi := ~~~nrziState
-  let stuffState : Signal dom (BitVec 48) :=
-    pad ++ rxNrzi ++ (0#1 : BitVec 1) ++ stuffNrzi ++ (0#3 : BitVec 3) ++ stuffNrzi ++ mode ++ poly ++ crc
-  let stuffResp : Signal dom (BitVec 18) :=
-    crcHi ++ crcLo ++ (0#1 : BitVec 1) ++ stuffNrzi
+  let stfNs  := ~~~nrziState
+  let stfSt  := packSt crc poly mode stfNs (litBV 0#3) stfNs (litBV 0#1) rxNrzi
+  let stfOut := bvCat (bvCat (bvCat crcHi crcLo) (bvCat (litBV 0#1) stfNs)) stfSt
 
   -- CRC_RAW
-  let rawOut := nextCrc.map (BitVec.extractLsb' 0 1 ·)
-  let rawState : Signal dom (BitVec 48) :=
-    pad ++ rxNrzi ++ stuffReq ++ rawOut ++ onesCnt ++ nrziState ++ mode ++ poly ++ nextCrc
-  let rawResp : Signal dom (BitVec 18) :=
-    nextCrcHi ++ nextCrcLo ++ stuffReq ++ rawOut
+  let rawBit := bvSlice nextCrc 0 1
+  let rawSt  := packSt nextCrc poly mode nrziState onesCnt rawBit stuffReq rxNrzi
+  let rawOut := bvCat (packRes nextCrc rawBit stuffReq) rawSt
 
-  let activeOut : Signal dom (BitVec 66) :=
-    hw_cond (defaultResp ++ stateBits)
-      | (cmd === CodecCmd.RESET)     => resetResp ++ resetState
-      | (cmd === CodecCmd.POLY_LO)   => defaultResp ++ polyLoState
-      | (cmd === CodecCmd.POLY_HI)   => defaultResp ++ polyHiState
-      | (cmd === CodecCmd.MODE)      => defaultResp ++ modeState
-      | (cmd === CodecCmd.FEED)      => feedResp ++ feedState
-      | (cmd === CodecCmd.NRZI_DEC)  => decResp ++ decState
-      | (cmd === CodecCmd.STUFF_BIT) => stuffResp ++ stuffState
-      | (cmd === CodecCmd.CRC_RAW)   => rawResp ++ rawState
+  let activeOut :=
+    priorityMux
+      [ (cmd === .litBV CodecCmd.RESET,     resetOut)
+      , (cmd === .litBV CodecCmd.POLY_LO,   defaultResp ++ polyLoSt)
+      , (cmd === .litBV CodecCmd.POLY_HI,   defaultResp ++ polyHiSt)
+      , (cmd === .litBV CodecCmd.MODE,      defaultResp ++ modeSt)
+      , (cmd === .litBV CodecCmd.FEED,      feedOut)
+      , (cmd === .litBV CodecCmd.NRZI_DEC,  decOut)
+      , (cmd === .litBV CodecCmd.STUFF_BIT, stfOut)
+      , (cmd === .litBV CodecCmd.CRC_RAW,   rawOut)
+      ] (defaultResp ++ stateBits)
 
-  Signal.mux valid activeOut (defaultResp ++ stateBits)
+  HExpr.mux valid activeOut (defaultResp ++ stateBits)
 
-/-- Sequential registered shared codec module (Sparkle `Signal.loop` + `Signal.register`). -/
-def plumbCodec {dom : DomainConfig}
-    (softRst : Signal dom Bool)
-    (valid   : Signal dom Bool)
-    (cmd     : Signal dom (BitVec 4))
-    (dataIn  : Signal dom (BitVec 8))
-    (bitIn   : Signal dom (BitVec 1)) : Signal dom (BitVec 48) :=
-  Signal.loop fun stateBits =>
-    let stepped := codecStepSig valid stateBits cmd dataIn bitIn
-    let nextState := stepped.map (BitVec.extractLsb' 0 48 ·)
-    Signal.register initCodecBits (Signal.mux softRst (Signal.lit dom initCodecBits) nextState)
+/-- Hierarchical combinational codec step module (`PlumbCodecStep`). -/
+def plumbCodecStepMod : HModule :=
+  let stepped := codecStepExpr
+    (bitRef "valid") (bvRef 48 "state_in") (bvRef 4 "cmd")
+    (bvRef 8 "data_in") (bvRef 1 "bit_in")
+  { name    := "PlumbCodecStep"
+    inputs  :=
+      [ { name := "valid",    ty := .bit }
+      , { name := "state_in", ty := .bv 48 }
+      , { name := "cmd",      ty := .bv 4 }
+      , { name := "data_in",  ty := .bv 8 }
+      , { name := "bit_in",   ty := .bv 1 } ]
+    wires   := [ { name := "stepped", ty := .bv 66, expr := stepped } ]
+    outputs :=
+      [ { name := "next_state", ty := .bv 48, expr := .bvSlice (bvRef 66 "stepped") 0 48 }
+      , { name := "resp",       ty := .bv 18, expr := .bvSlice (bvRef 66 "stepped") 48 18 } ] }
 
-#writeVerilogDesign codecStepSig "rtl/gen/plumb_codec_step.sv"
-#writeVerilogDesign plumbCodec "rtl/gen/plumb_codec.sv"
+/-- Standalone sequential `PlumbCodec` module (for Lean sequential induction & Yosys SAT). -/
+def plumbCodecMod : HModule :=
+  let stepped := codecStepExpr
+    (bitRef "valid") (bvRef 48 "state") (bvRef 4 "cmd")
+    (bvRef 8 "data_in") (bvRef 1 "bit_in")
+  { name    := "PlumbCodec"
+    inputs  :=
+      [ { name := "soft_rst", ty := .bit }
+      , { name := "valid",    ty := .bit }
+      , { name := "cmd",      ty := .bv 4 }
+      , { name := "data_in",  ty := .bv 8 }
+      , { name := "bit_in",   ty := .bv 1 } ]
+    wires   := [ { name := "stepped", ty := .bv 66, expr := stepped } ]
+    regs    := [ { name := "state", ty := .bv 48, init := initCodecBits } ]
+    rules   :=
+      [ { name    := "rule_step"
+          guard   := .litBit true
+          updates :=
+            [ .setReg "state" (.bv 48)
+                (.mux (bitRef "soft_rst") (.litBV initCodecBits) (.bvSlice (bvRef 66 "stepped") 0 48)) ] } ]
+    outputs :=
+      [ { name := "out",  ty := .bv 48, expr := bvRef 48 "state" }
+      , { name := "resp", ty := .bv 18, expr := .bvSlice (bvRef 66 "stepped") 48 18 } ] }
 
 end Plumb.RTL

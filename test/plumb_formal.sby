@@ -3,17 +3,19 @@ mode prove
 depth 12
 
 [engines]
-smtbmc z3
+abc pdr
 
 [script]
-read -formal -sv Plumb_RTL_plumbLane.sv Plumb_RTL_plumbCodec.sv Plumb_RTL_codecStepSig.sv Plumb_RTL_route16Sig.sv Plumb_RTL_eventXbarSig.sv tt_um_plumb.sv plumb_formal_top.sv
+read -formal -sv PlumbPinXbar.sv PlumbEventXbar.sv PlumbCodecStep.sv PlumbLaneStep.sv PlumbCore.sv tt_um_plumb.sv plumb_formal_top.sv
 prep -top plumb_formal_top
+flatten
+opt -fast
 
 [files]
-../src/Plumb_RTL_plumbLane.sv
-../src/Plumb_RTL_plumbCodec.sv
-../src/Plumb_RTL_codecStepSig.sv
-../src/Plumb_RTL_route16Sig.sv
-../src/Plumb_RTL_eventXbarSig.sv
+../src/PlumbPinXbar.sv
+../src/PlumbEventXbar.sv
+../src/PlumbCodecStep.sv
+../src/PlumbLaneStep.sv
+../src/PlumbCore.sv
 ../src/tt_um_plumb.sv
 plumb_formal_top.sv

@@ -1,5 +1,5 @@
 {
-  description = "Plumb: Formally verified, cycle-exact protocol emulator ASIC in Lean 4 + Sparkle";
+  description = "Plumb: Formally verified, cycle-exact protocol emulator ASIC in Lean 4 + LambdaHDL";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";

@@ -1,343 +1,288 @@
-import Sparkle
-import Sparkle.Compiler.Elab
+import LambdaHDL
 import Plumb.Spec.ISA
 
 /-!
-# Synthesizable Sparkle Protocol Lane (`Plumb.RTL.Lane`)
+# LambdaHDL Cycle-Exact Protocol Lane (`Plumb.RTL.Lane`)
 
-Implements the complete 16-bit cycle-exact Plumb protocol lane purely in Sparkle's
-Signal-DSL. Proven 100% bit-exact against `Plumb.Spec.stepLaneBits` in
-`Plumb.Proofs.LaneProofs` and emitted directly to SystemVerilog (`rtl/gen/plumb_lane.sv`).
+Clean-sheet deeply-embedded `LambdaHDL` implementation of Plumb's 16-opcode
+cycle-exact protocol processor:
+- `laneStepExpr`: pure combinational 72-bit next-state `HExpr` across all 16 opcodes
+- `plumbLaneStepMod` (`PlumbLaneStep`): instantiated 4× hierarchically inside `PlumbCore`!
+- `plumbLaneMod` (`PlumbLane`): standalone sequential lane module (for Lean induction & Yosys SAT)
 -/
 
 namespace Plumb.RTL
 
-open Sparkle.Core.Domain
-open Sparkle.Core.Signal
+open LambdaHDL HExpr
 open Plumb.Spec
 
-@[inline] def getRegSig {dom : DomainConfig}
-    (r0 r1 r2 r3 : Signal dom (BitVec 8))
-    (idx : Signal dom (BitVec 2)) : Signal dom (BitVec 8) :=
-  hw_cond r3
-    | (idx === (0#2 : BitVec 2)) => r0
-    | (idx === (1#2 : BitVec 2)) => r1
-    | (idx === (2#2 : BitVec 2)) => r2
+/-- Helper: pack all 13 lane state fields into the canonical 72-bit vector (left-associated to match `BitVec.append`). -/
+def packLaneExpr
+    (pc : HExpr (.bv 6))
+    (r0 r1 r2 r3 : HExpr (.bv 8))
+    (outPin outOe : HExpr (.bv 4))
+    (delay : HExpr (.bv 8))
+    (evtOut prevInPin : HExpr (.bv 4))
+    (carry : HExpr (.bv 1))
+    (hostTx : HExpr (.bv 8))
+    (hostTxVld : HExpr (.bv 1)) : HExpr (.bv 72) :=
+  bvCat (bvCat (bvCat (bvCat (bvCat (bvCat (bvCat (bvCat (bvCat (bvCat (bvCat (bvCat hostTxVld hostTx) carry) prevInPin) evtOut) delay) outOe) outPin) r3) r2) r1) r0) pc
 
-@[inline] def getBit4Sig {dom : DomainConfig}
-    (v : Signal dom (BitVec 4))
-    (idx : Signal dom (BitVec 2)) : Signal dom (BitVec 1) :=
-  hw_cond (v.map (BitVec.extractLsb' 3 1 ·))
-    | (idx === (0#2 : BitVec 2)) => v.map (BitVec.extractLsb' 0 1 ·)
-    | (idx === (1#2 : BitVec 2)) => v.map (BitVec.extractLsb' 1 1 ·)
-    | (idx === (2#2 : BitVec 2)) => v.map (BitVec.extractLsb' 2 1 ·)
+/-- Helper: update 1 bit of a 4-bit vector at 2-bit index `idx` (left-associated to match `BitVec.append`). -/
+def setBit4Expr (v : HExpr (.bv 4)) (idx : HExpr (.bv 2)) (b : HExpr (.bv 1)) : HExpr (.bv 4) :=
+  let b0 := HExpr.mux (idx === .litBV 0#2) b (.bvSlice v 0 1)
+  let b1 := HExpr.mux (idx === .litBV 1#2) b (.bvSlice v 1 1)
+  let b2 := HExpr.mux (idx === .litBV 2#2) b (.bvSlice v 2 1)
+  let b3 := HExpr.mux (idx === .litBV 3#2) b (.bvSlice v 3 1)
+  bvCat (bvCat (bvCat b3 b2) b1) b0
 
-@[inline] def setBit4Sig {dom : DomainConfig}
-    (v : Signal dom (BitVec 4))
-    (idx : Signal dom (BitVec 2))
-    (b : Signal dom (BitVec 1)) : Signal dom (BitVec 4) :=
-  let b0 := Signal.mux (idx === (0#2 : BitVec 2)) b (v.map (BitVec.extractLsb' 0 1 ·))
-  let b1 := Signal.mux (idx === (1#2 : BitVec 2)) b (v.map (BitVec.extractLsb' 1 1 ·))
-  let b2 := Signal.mux (idx === (2#2 : BitVec 2)) b (v.map (BitVec.extractLsb' 2 1 ·))
-  let b3 := Signal.mux (idx === (3#2 : BitVec 2)) b (v.map (BitVec.extractLsb' 3 1 ·))
-  b3 ++ b2 ++ b1 ++ b0
+/-- Helper: read 1 bit of a 4-bit vector at 2-bit index `idx`. -/
+def getBit4Expr (v : HExpr (.bv 4)) (idx : HExpr (.bv 2)) : HExpr (.bv 1) :=
+  mux4 idx (.bvSlice v 0 1) (.bvSlice v 1 1) (.bvSlice v 2 1) (.bvSlice v 3 1)
 
-@[inline] def packLaneSig {dom : DomainConfig}
-    (pc : Signal dom (BitVec 6))
-    (r0 r1 r2 r3 : Signal dom (BitVec 8))
-    (outPin outOe : Signal dom (BitVec 4))
-    (delay : Signal dom (BitVec 8))
-    (evtOut prevInPin : Signal dom (BitVec 4))
-    (carry : Signal dom (BitVec 1))
-    (hostTx : Signal dom (BitVec 8))
-    (hostTxVld : Signal dom (BitVec 1)) : Signal dom (BitVec 72) :=
-  hostTxVld ++ hostTx ++ carry ++ prevInPin ++ evtOut ++ delay ++
-  outOe ++ outPin ++ r3 ++ r2 ++ r1 ++ r0 ++ pc
+/-- Combinational 72-bit lane next-state expression in `LambdaHDL` `HExpr`. -/
+def laneStepExpr
+    (en        : HExpr .bit)
+    (stateBits : HExpr (.bv 72))
+    (inst      : HExpr (.bv 16))
+    (inPin     : HExpr (.bv 4))
+    (evtIn     : HExpr (.bv 4))
+    (hostRx    : HExpr (.bv 8))
+    (hostRxVld : HExpr (.bv 1))
+    (crespBits : HExpr (.bv 18)) : HExpr (.bv 72) :=
+  let pc        := HExpr.bvSlice stateBits 0  6
+  let r0        := HExpr.bvSlice stateBits 6  8
+  let r1        := HExpr.bvSlice stateBits 14 8
+  let r2        := HExpr.bvSlice stateBits 22 8
+  let r3        := HExpr.bvSlice stateBits 30 8
+  let outPin    := HExpr.bvSlice stateBits 38 4
+  let outOe     := HExpr.bvSlice stateBits 42 4
+  let delay     := HExpr.bvSlice stateBits 46 8
+  let prevInPin := HExpr.bvSlice stateBits 58 4
+  let carry     := HExpr.bvSlice stateBits 62 1
+  let hostTx    := HExpr.bvSlice stateBits 63 8
 
-@[inline] def packLaneWithReg {dom : DomainConfig}
-    (pc : Signal dom (BitVec 6))
-    (r0 r1 r2 r3 : Signal dom (BitVec 8))
-    (rd : Signal dom (BitVec 2))
-    (rdVal : Signal dom (BitVec 8))
-    (outPin outOe : Signal dom (BitVec 4))
-    (delay : Signal dom (BitVec 8))
-    (evtOut prevInPin : Signal dom (BitVec 4))
-    (carry : Signal dom (BitVec 1))
-    (hostTx : Signal dom (BitVec 8))
-    (hostTxVld : Signal dom (BitVec 1)) : Signal dom (BitVec 72) :=
-  let nr0 := Signal.mux (rd === (0#2 : BitVec 2)) rdVal r0
-  let nr1 := Signal.mux (rd === (1#2 : BitVec 2)) rdVal r1
-  let nr2 := Signal.mux (rd === (2#2 : BitVec 2)) rdVal r2
-  let nr3 := Signal.mux (rd === (3#2 : BitVec 2)) rdVal r3
-  packLaneSig pc nr0 nr1 nr2 nr3 outPin outOe delay evtOut prevInPin carry hostTx hostTxVld
+  let cOutBit   := HExpr.bvSlice crespBits 0  1
+  let cStuffReq := HExpr.bvSlice crespBits 1  1
+  let cCrcLo    := HExpr.bvSlice crespBits 2  8
+  let cCrcHi    := HExpr.bvSlice crespBits 10 8
 
-/-- Synthesizable single-cycle combinational transition of a Plumb protocol lane. -/
-def laneStepSig {dom : DomainConfig}
-    (en        : Signal dom Bool)
-    (stateBits : Signal dom (BitVec 72))
-    (inst      : Signal dom (BitVec 16))
-    (inPin     : Signal dom (BitVec 4))
-    (evtIn     : Signal dom (BitVec 4))
-    (hostRx    : Signal dom (BitVec 8))
-    (hostRxVld : Signal dom (BitVec 1))
-    (crespBits : Signal dom (BitVec 18)) : Signal dom (BitVec 72) :=
-  -- Unpack current 72-bit lane state
-  let pc        := stateBits.map (BitVec.extractLsb' 0  6 ·)
-  let r0        := stateBits.map (BitVec.extractLsb' 6  8 ·)
-  let r1        := stateBits.map (BitVec.extractLsb' 14 8 ·)
-  let r2        := stateBits.map (BitVec.extractLsb' 22 8 ·)
-  let r3        := stateBits.map (BitVec.extractLsb' 30 8 ·)
-  let outPin    := stateBits.map (BitVec.extractLsb' 38 4 ·)
-  let outOe     := stateBits.map (BitVec.extractLsb' 42 4 ·)
-  let delay     := stateBits.map (BitVec.extractLsb' 46 8 ·)
-  let prevInPin := stateBits.map (BitVec.extractLsb' 58 4 ·)
-  let carry     := stateBits.map (BitVec.extractLsb' 62 1 ·)
-  let hostTx    := stateBits.map (BitVec.extractLsb' 63 8 ·)
+  let op   := HExpr.bvSlice inst 12 4
+  let rd   := HExpr.bvSlice inst 10 2
+  let rs   := HExpr.bvSlice inst 8  2
+  let imm  := HExpr.bvSlice inst 0  8
+  let pc1  := pc + .litBV 1#6
 
-  -- Unpack 18-bit codec response
-  let cOutBit   := crespBits.map (BitVec.extractLsb' 0  1 ·)
-  let cStuffReq := crespBits.map (BitVec.extractLsb' 1  1 ·)
-  let cCrcLo    := crespBits.map (BitVec.extractLsb' 2  8 ·)
-  let cCrcHi    := crespBits.map (BitVec.extractLsb' 10 8 ·)
+  let vrd := mux4 rd r0 r1 r2 r3
+  let vrs := mux4 rs r0 r1 r2 r3
 
-  -- Decode 16-bit instruction
-  let op   := inst.map (BitVec.extractLsb' 12 4 ·)
-  let rd   := inst.map (BitVec.extractLsb' 10 2 ·)
-  let rs   := inst.map (BitVec.extractLsb' 8  2 ·)
-  let imm  := inst.map (BitVec.extractLsb' 0  8 ·)
-  let pc1  := pc + (1#6 : BitVec 6)
-  let vrd  := getRegSig r0 r1 r2 r3 rd
-  let vrs  := getRegSig r0 r1 r2 r3 rs
+  let packWriteRd (pcN : HExpr (.bv 6)) (rdVal : HExpr (.bv 8))
+      (opN oeN : HExpr (.bv 4)) (dlyN : HExpr (.bv 8)) (cyN : HExpr (.bv 1)) : HExpr (.bv 72) :=
+    let r0' := HExpr.mux (rd === .litBV 0#2) rdVal r0
+    let r1' := HExpr.mux (rd === .litBV 1#2) rdVal r1
+    let r2' := HExpr.mux (rd === .litBV 2#2) rdVal r2
+    let r3' := HExpr.mux (rd === .litBV 3#2) rdVal r3
+    packLaneExpr pcN r0' r1' r2' r3' opN oeN dlyN (.litBV 0#4) inPin cyN hostTx (.litBV 0#1)
 
-  let zEvt : Signal dom (BitVec 4) := Signal.lit dom 0#4
-  let zVld : Signal dom (BitVec 1) := Signal.lit dom 0#1
+  let delayStall := packLaneExpr pc  r0 r1 r2 r3 outPin outOe (delay - .litBV 1#8) (.litBV 0#4) inPin carry hostTx (.litBV 0#1)
+  let baseState  := packLaneExpr pc1 r0 r1 r2 r3 outPin outOe delay (.litBV 0#4) inPin carry hostTx (.litBV 0#1)
 
-  -- Stall state when delay != 0
-  let delayStall :=
-    packLaneSig pc r0 r1 r2 r3 outPin outOe (delay - (1#8 : BitVec 8)) zEvt inPin carry hostTx zVld
+  -- 0x0: NOP / DELAY
+  let stNop := packLaneExpr pc1 r0 r1 r2 r3 outPin outOe imm (.litBV 0#4) inPin carry hostTx (.litBV 0#1)
+  -- 0x1: LDI
+  let stLdi := packWriteRd pc1 imm outPin outOe delay carry
 
-  -- Base state (pc+1, evtOut=0, prevInPin=inPin, hostTxVld=0)
-  let baseState :=
-    packLaneSig pc1 r0 r1 r2 r3 outPin outOe delay zEvt inPin carry hostTx zVld
-
-  -- Op.NOP / DELAY
-  let stNop :=
-    packLaneSig pc1 r0 r1 r2 r3 outPin outOe imm zEvt inPin carry hostTx zVld
-
-  -- Op.LDI
-  let stLdi :=
-    packLaneWithReg pc1 r0 r1 r2 r3 rd imm outPin outOe delay zEvt inPin carry hostTx zVld
-
-  -- Op.ALU
-  let sub  := imm.map (BitVec.extractLsb' 0 4 ·)
-  let vrd9 : Signal dom (BitVec 9) := (0#1 : BitVec 1) ++ vrd
-  let vrs9 : Signal dom (BitVec 9) := (0#1 : BitVec 1) ++ vrs
+  -- 0x2: ALU
+  let sub  := bvSlice imm 0 4
+  let vrd9 := bvCat (litBV 0#1) vrd
+  let vrs9 := bvCat (litBV 0#1) vrs
   let add9 := vrd9 + vrs9
   let sub9 := vrd9 - vrs9
-  let inc9 := vrd9 + (1#9 : BitVec 9)
-  let ultBit := sub9.map (BitVec.extractLsb' 8 1 ·)
+  let inc9 := vrd9 + litBV 1#9
+  let ultBit := bvSlice sub9 8 1
+
   let aluRes :=
-    hw_cond vrd
-      | (sub === AluSub.MOV)  => vrs
-      | (sub === AluSub.ADD)  => add9.map (BitVec.extractLsb' 0 8 ·)
-      | (sub === AluSub.SUB)  => vrd - vrs
-      | (sub === AluSub.AND)  => vrd &&& vrs
-      | (sub === AluSub.OR)   => vrd ||| vrs
-      | (sub === AluSub.XOR)  => vrd ^^^ vrs
-      | (sub === AluSub.INC)  => inc9.map (BitVec.extractLsb' 0 8 ·)
-      | (sub === AluSub.DEC)  => vrd - (1#8 : BitVec 8)
-      | (sub === AluSub.SHL)  => (vrd.map (BitVec.extractLsb' 0 7 ·)) ++ (0#1 : BitVec 1)
-      | (sub === AluSub.SHR)  => (0#1 : BitVec 1) ++ (vrd.map (BitVec.extractLsb' 1 7 ·))
-      | (sub === AluSub.SHLC) => (vrd.map (BitVec.extractLsb' 0 7 ·)) ++ carry
-      | (sub === AluSub.SHRC) => carry ++ (vrd.map (BitVec.extractLsb' 1 7 ·))
-      | (sub === AluSub.NOT)  => ~~~vrd
+    priorityMux
+      [ (sub === litBV AluSub.MOV,  vrs)
+      , (sub === litBV AluSub.ADD,  bvSlice add9 0 8)
+      , (sub === litBV AluSub.SUB,  vrd - vrs)
+      , (sub === litBV AluSub.AND,  vrd &&& vrs)
+      , (sub === litBV AluSub.OR,   vrd ||| vrs)
+      , (sub === litBV AluSub.XOR,  vrd ^^^ vrs)
+      , (sub === litBV AluSub.INC,  bvSlice inc9 0 8)
+      , (sub === litBV AluSub.DEC,  vrd - litBV 1#8)
+      , (sub === litBV AluSub.SHL,  bvCat (bvSlice vrd 0 7) (litBV 0#1))
+      , (sub === litBV AluSub.SHR,  bvCat (litBV 0#1) (bvSlice vrd 1 7))
+      , (sub === litBV AluSub.SHLC, bvCat (bvSlice vrd 0 7) carry)
+      , (sub === litBV AluSub.SHRC, bvCat carry (bvSlice vrd 1 7))
+      , (sub === litBV AluSub.NOT,  ~~~vrd)
+      ] vrd
+
   let aluCarry :=
-    hw_cond carry
-      | (sub === AluSub.ADD)   => add9.map (BitVec.extractLsb' 8 1 ·)
-      | (sub === AluSub.SUB)   => ultBit
-      | (sub === AluSub.INC)   => inc9.map (BitVec.extractLsb' 8 1 ·)
-      | (sub === AluSub.DEC)   => Signal.mux (vrd === (0#8 : BitVec 8)) (Signal.lit dom 1#1) (Signal.lit dom 0#1)
-      | (sub === AluSub.SHL)   => vrd.map (BitVec.extractLsb' 7 1 ·)
-      | (sub === AluSub.SHR)   => vrd.map (BitVec.extractLsb' 0 1 ·)
-      | (sub === AluSub.SHLC)  => vrd.map (BitVec.extractLsb' 7 1 ·)
-      | (sub === AluSub.SHRC)  => vrd.map (BitVec.extractLsb' 0 1 ·)
-      | (sub === AluSub.CMPEQ) => Signal.mux (vrd === vrs) (Signal.lit dom 1#1) (Signal.lit dom 0#1)
-      | (sub === AluSub.CMPLT) => ultBit
-      | (sub === AluSub.SETC)  => imm.map (BitVec.extractLsb' 4 1 ·)
-  let stAlu :=
-    packLaneWithReg pc1 r0 r1 r2 r3 rd aluRes outPin outOe delay zEvt inPin aluCarry hostTx zVld
+    priorityMux
+      [ (sub === litBV AluSub.ADD,   bvSlice add9 8 1)
+      , (sub === litBV AluSub.SUB,   ultBit)
+      , (sub === litBV AluSub.INC,   bvSlice inc9 8 1)
+      , (sub === litBV AluSub.DEC,   HExpr.mux (vrd === litBV 0#8) (litBV 1#1) (litBV 0#1))
+      , (sub === litBV AluSub.SHL,   bvSlice vrd 7 1)
+      , (sub === litBV AluSub.SHR,   bvSlice vrd 0 1)
+      , (sub === litBV AluSub.SHLC,  bvSlice vrd 7 1)
+      , (sub === litBV AluSub.SHRC,  bvSlice vrd 0 1)
+      , (sub === litBV AluSub.CMPEQ, HExpr.mux (vrd === vrs) (litBV 1#1) (litBV 0#1))
+      , (sub === litBV AluSub.CMPLT, ultBit)
+      , (sub === litBV AluSub.SETC,  bvSlice imm 4 1)
+      ] carry
 
-  -- Op.ADDI
-  let imm9 : Signal dom (BitVec 9) := (0#1 : BitVec 1) ++ imm
-  let addi9 := vrd9 + imm9
-  let stAddi :=
-    packLaneWithReg pc1 r0 r1 r2 r3 rd
-      (addi9.map (BitVec.extractLsb' 0 8 ·))
-      outPin outOe delay zEvt inPin
-      (addi9.map (BitVec.extractLsb' 8 1 ·))
-      hostTx zVld
+  let stAlu := packWriteRd pc1 aluRes outPin outOe delay aluCarry
 
-  -- Op.SETPIN / Op.SETOE
-  let hi4 := imm.map (BitVec.extractLsb' 4 4 ·)
-  let lo4 := imm.map (BitVec.extractLsb' 0 4 ·)
-  let stSetPin :=
-    packLaneSig pc1 r0 r1 r2 r3 ((outPin &&& (~~~lo4)) ||| (hi4 &&& lo4)) outOe delay zEvt inPin carry hostTx zVld
-  let stSetOe :=
-    packLaneSig pc1 r0 r1 r2 r3 outPin ((outOe &&& (~~~lo4)) ||| (hi4 &&& lo4)) delay zEvt inPin carry hostTx zVld
+  -- 0x3: ADDI
+  let addi9  := vrd9 + bvCat (litBV 0#1) imm
+  let stAddi := packWriteRd pc1 (bvSlice addi9 0 8) outPin outOe delay (bvSlice addi9 8 1)
 
-  -- Op.OUTBIT
-  let obMsb   := imm.map (BitVec.extractLsb' 0 1 ·)
-  let obOeSel := imm.map (BitVec.extractLsb' 1 1 ·)
-  let obDly   : Signal dom (BitVec 8) := (0#2 : BitVec 2) ++ (imm.map (BitVec.extractLsb' 2 6 ·))
-  let obBit   := Signal.mux (obMsb === (1#1 : BitVec 1))
-                   (vrd.map (BitVec.extractLsb' 7 1 ·))
-                   (vrd.map (BitVec.extractLsb' 0 1 ·))
-  let obShift := Signal.mux (obMsb === (1#1 : BitVec 1))
-                   ((vrd.map (BitVec.extractLsb' 0 7 ·)) ++ (0#1 : BitVec 1))
-                   ((0#1 : BitVec 1) ++ (vrd.map (BitVec.extractLsb' 1 7 ·)))
-  let obNewPin := Signal.mux (obOeSel === (1#1 : BitVec 1)) outPin (setBit4Sig outPin rs obBit)
-  let obNewOe  := Signal.mux (obOeSel === (1#1 : BitVec 1)) (setBit4Sig outOe rs obBit) outOe
-  let stOutBit :=
-    packLaneWithReg pc1 r0 r1 r2 r3 rd obShift obNewPin obNewOe obDly zEvt inPin obBit hostTx zVld
+  -- 0x4: SETPIN / 0x5: SETOE
+  let hi4      := bvSlice imm 4 4
+  let lo4      := bvSlice imm 0 4
+  let stSetPin := packLaneExpr pc1 r0 r1 r2 r3 ((outPin &&& ~~~lo4) ||| (hi4 &&& lo4)) outOe delay (litBV 0#4) inPin carry hostTx (litBV 0#1)
+  let stSetOe  := packLaneExpr pc1 r0 r1 r2 r3 outPin ((outOe  &&& ~~~lo4) ||| (hi4 &&& lo4)) delay (litBV 0#4) inPin carry hostTx (litBV 0#1)
 
-  -- Op.INBIT
-  let ibBit   := getBit4Sig inPin rs
-  let ibShift := Signal.mux (obMsb === (1#1 : BitVec 1))
-                   ((vrd.map (BitVec.extractLsb' 0 7 ·)) ++ ibBit)
-                   (ibBit ++ (vrd.map (BitVec.extractLsb' 1 7 ·)))
-  let ibVal   := Signal.mux (obOeSel === (1#1 : BitVec 1)) vrd ibShift
-  let stInBit :=
-    packLaneWithReg pc1 r0 r1 r2 r3 rd ibVal outPin outOe obDly zEvt inPin ibBit hostTx zVld
+  -- 0x6: OUTBIT
+  let obMsb   := bvSlice imm 0 1 === litBV 1#1
+  let obOeSel := bvSlice imm 1 1 === litBV 1#1
+  let obDly   := bvCat (litBV 0#2) (bvSlice imm 2 6)
+  let obBit   := HExpr.mux obMsb (bvSlice vrd 7 1) (bvSlice vrd 0 1)
+  let obShift : HExpr (.bv 8) := HExpr.mux (t := .bv 8) obMsb (bvCat (bvSlice vrd 0 7) (litBV 0#1)) (bvCat (litBV 0#1) (bvSlice vrd 1 7))
+  let obPinN  := HExpr.mux obOeSel outPin (setBit4Expr outPin rs obBit)
+  let obOeN   := HExpr.mux obOeSel (setBit4Expr outOe rs obBit) outOe
+  let stOutBit := packWriteRd pc1 obShift obPinN obOeN obDly obBit
 
-  -- Op.WAITPIN
-  let wpCur  := getBit4Sig inPin rs
-  let wpPrev := getBit4Sig prevInPin rs
-  let wpRise := Signal.mux (wpPrev === (0#1 : BitVec 1)) (wpCur === (1#1 : BitVec 1)) (Signal.lit dom false)
-  let wpFall := Signal.mux (wpPrev === (1#1 : BitVec 1)) (wpCur === (0#1 : BitVec 1)) (Signal.lit dom false)
-  let wpMet  :=
-    hw_cond wpFall
-      | (rd === (0#2 : BitVec 2)) => (wpCur === (0#1 : BitVec 1))
-      | (rd === (1#2 : BitVec 2)) => (wpCur === (1#1 : BitVec 1))
-      | (rd === (2#2 : BitVec 2)) => wpRise
-  let stWaitPin :=
-    Signal.mux wpMet
-      (packLaneSig pc1 r0 r1 r2 r3 outPin outOe imm zEvt inPin carry hostTx zVld)
-      (packLaneSig pc  r0 r1 r2 r3 outPin outOe delay zEvt inPin carry hostTx zVld)
+  -- 0x7: INBIT
+  let ibBit    := getBit4Expr inPin rs
+  let ibShift : HExpr (.bv 8) := HExpr.mux (t := .bv 8) obMsb (bvCat (bvSlice vrd 0 7) ibBit) (bvCat ibBit (bvSlice vrd 1 7))
+  let ibVal    := HExpr.mux obOeSel vrd ibShift
+  let stInBit  := packWriteRd pc1 ibVal outPin outOe obDly ibBit
 
-  -- Op.JMP
-  let target := imm.map (BitVec.extractLsb' 0 6 ·)
-  let vrsNz  := Signal.mux (vrs === (0#8 : BitVec 8)) (Signal.lit dom false) (Signal.lit dom true)
-  let jmpTaken :=
-    hw_cond (carry === (1#1 : BitVec 1))
-      | (rd === (0#2 : BitVec 2)) => Signal.lit dom true
-      | (rd === (1#2 : BitVec 2)) => vrsNz
-      | (rd === (2#2 : BitVec 2)) => (vrs === (0#8 : BitVec 8))
-  let stJmp :=
-    packLaneSig (Signal.mux jmpTaken target pc1) r0 r1 r2 r3 outPin outOe delay zEvt inPin carry hostTx zVld
+  -- 0x8: WAITPIN
+  let wpCur   := getBit4Expr inPin rs
+  let wpPrev  := getBit4Expr prevInPin rs
+  let wpRise  := (wpPrev === litBV 0#1) &&& (wpCur === litBV 1#1)
+  let wpFall  := (wpPrev === litBV 1#1) &&& (wpCur === litBV 0#1)
+  let wpMet   := mux4 rd (wpCur === litBV 0#1) (wpCur === litBV 1#1) wpRise wpFall
+  let stWaitPin := HExpr.mux wpMet
+    (packLaneExpr pc1 r0 r1 r2 r3 outPin outOe imm   (litBV 0#4) inPin carry hostTx (litBV 0#1))
+    (packLaneExpr pc  r0 r1 r2 r3 outPin outOe delay (litBV 0#4) inPin carry hostTx (litBV 0#1))
 
-  -- Op.DJNZ
-  let decV   := vrd - (1#8 : BitVec 8)
-  let djnzPc := Signal.mux (decV === (0#8 : BitVec 8)) pc1 target
-  let stDjnz :=
-    packLaneWithReg djnzPc r0 r1 r2 r3 rd decV outPin outOe delay zEvt inPin carry hostTx zVld
+  -- 0x9: JMP
+  let target   := bvSlice imm 0 6
+  let jmpTaken := mux4 rd (litBit true) (~~~(vrs === litBV 0#8)) (vrs === litBV 0#8) (carry === litBV 1#1)
+  let stJmp    := packLaneExpr (HExpr.mux jmpTaken target pc1) r0 r1 r2 r3 outPin outOe delay (litBV 0#4) inPin carry hostTx (litBV 0#1)
 
-  -- Op.WAITR
-  let stWaitR :=
-    packLaneSig pc1 r0 r1 r2 r3 outPin outOe vrd zEvt inPin carry hostTx zVld
+  -- 0xA: DJNZ
+  let decV   := vrd - litBV 1#8
+  let djPc   := HExpr.mux (decV === litBV 0#8) pc1 target
+  let stDjnz := packWriteRd djPc decV outPin outOe delay carry
 
-  -- Op.EVTOUT
-  let stEvtOut :=
-    packLaneSig pc1 r0 r1 r2 r3 outPin outOe delay lo4 inPin carry hostTx zVld
+  -- 0xB: WAITR
+  let stWaitR := packLaneExpr pc1 r0 r1 r2 r3 outPin outOe vrd (litBV 0#4) inPin carry hostTx (litBV 0#1)
 
-  -- Op.WAITEVT
-  let evtMasked := evtIn &&& lo4
-  let evtHit    := Signal.mux (evtMasked === (0#4 : BitVec 4)) (Signal.lit dom false) (Signal.lit dom true)
-  let stWaitEvt0 :=
-    Signal.mux evtHit baseState
-      (packLaneSig pc r0 r1 r2 r3 outPin outOe delay zEvt inPin carry hostTx zVld)
-  let stWaitEvt1 :=
-    packLaneSig pc1 r0 r1 r2 r3 outPin outOe delay zEvt inPin
-      (Signal.mux evtHit (Signal.lit dom 1#1) (Signal.lit dom 0#1)) hostTx zVld
-  let stWaitEvt2 :=
-    packLaneSig pc1 r0 r1 r2 ((0#4 : BitVec 4) ++ evtIn) outPin outOe delay zEvt inPin carry hostTx zVld
+  -- 0xC: EVTOUT
+  let stEvtOut := packLaneExpr pc1 r0 r1 r2 r3 outPin outOe delay lo4 inPin carry hostTx (litBV 0#1)
+
+  -- 0xD: WAITEVT
+  let evtHit := ~~~((evtIn &&& lo4) === litBV 0#4)
   let stWaitEvt :=
-    hw_cond stWaitEvt2
-      | (rd === (0#2 : BitVec 2)) => stWaitEvt0
-      | (rd === (1#2 : BitVec 2)) => stWaitEvt1
+    priorityMux
+      [ (rd === litBV 0#2, HExpr.mux evtHit baseState
+          (packLaneExpr pc r0 r1 r2 r3 outPin outOe delay (litBV 0#4) inPin carry hostTx (litBV 0#1)))
+      , (rd === litBV 1#2,
+          packLaneExpr pc1 r0 r1 r2 r3 outPin outOe delay (litBV 0#4) inPin
+            (HExpr.mux evtHit (litBV 1#1) (litBV 0#1)) hostTx (litBV 0#1))
+      ] (packLaneExpr pc1 r0 r1 r2 (bvCat (litBV 0#4) evtIn) outPin outOe delay (litBV 0#4) inPin carry hostTx (litBV 0#1))
 
-  -- Op.CODEC
-  let stCodecFeed :=
-    packLaneSig pc1 r0 r1 r2 ((r3.map (BitVec.extractLsb' 1 7 ·)) ++ cStuffReq)
-      outPin outOe delay zEvt inPin cOutBit hostTx zVld
-  let stCodecLo :=
-    packLaneWithReg pc1 r0 r1 r2 r3 rd cCrcLo outPin outOe delay zEvt inPin carry hostTx zVld
-  let stCodecHi :=
-    packLaneWithReg pc1 r0 r1 r2 r3 rd cCrcHi outPin outOe delay zEvt inPin carry hostTx zVld
-  let stCodecBit :=
-    packLaneSig pc1 r0 r1 r2 r3 outPin outOe delay zEvt inPin cOutBit hostTx zVld
+  -- 0xE: CODEC
+  let stCodecFeed := packLaneExpr pc1 r0 r1 r2 (bvCat (bvSlice r3 1 7) cStuffReq) outPin outOe delay (litBV 0#4) inPin cOutBit hostTx (litBV 0#1)
+  let stCodecLo   := packWriteRd pc1 cCrcLo outPin outOe delay carry
+  let stCodecHi   := packWriteRd pc1 cCrcHi outPin outOe delay carry
+  let stCodecBit  := packLaneExpr pc1 r0 r1 r2 r3 outPin outOe delay (litBV 0#4) inPin cOutBit hostTx (litBV 0#1)
   let stCodec :=
-    hw_cond baseState
-      | (sub === CodecCmd.FEED)      => stCodecFeed
-      | (sub === CodecCmd.CRC_LO)    => stCodecLo
-      | (sub === CodecCmd.CRC_HI)    => stCodecHi
-      | (sub === CodecCmd.NRZI_DEC)  => stCodecBit
-      | (sub === CodecCmd.STUFF_BIT) => stCodecBit
-      | (sub === CodecCmd.CRC_RAW)   => stCodecBit
+    priorityMux
+      [ (sub === litBV CodecCmd.FEED,      stCodecFeed)
+      , (sub === litBV CodecCmd.CRC_LO,    stCodecLo)
+      , (sub === litBV CodecCmd.CRC_HI,    stCodecHi)
+      , (sub === litBV CodecCmd.NRZI_DEC,  stCodecBit)
+      , (sub === litBV CodecCmd.STUFF_BIT, stCodecBit)
+      , (sub === litBV CodecCmd.CRC_RAW,   stCodecBit)
+      ] baseState
 
-  -- Op.HOST_IO
-  let stHost0 :=
-    packLaneSig pc1 r0 r1 r2 r3 outPin outOe delay zEvt inPin carry vrd (Signal.lit dom 1#1)
-  let stHost1 :=
-    packLaneWithReg pc1 r0 r1 r2 r3 rd hostRx outPin outOe delay zEvt inPin hostRxVld hostTx zVld
-  let stHost2 :=
-    packLaneWithReg pc1 r0 r1 r2 r3 rd ((0#4 : BitVec 4) ++ inPin) outPin outOe delay zEvt inPin carry hostTx zVld
-  let stHost3 :=
-    packLaneSig pc1 r0 r1 r2 r3
-      (vrd.map (BitVec.extractLsb' 0 4 ·))
-      (vrd.map (BitVec.extractLsb' 4 4 ·))
-      delay zEvt inPin carry hostTx zVld
+  -- 0xF: HOST_IO
   let stHost :=
-    hw_cond stHost3
-      | (rs === (0#2 : BitVec 2)) => stHost0
-      | (rs === (1#2 : BitVec 2)) => stHost1
-      | (rs === (2#2 : BitVec 2)) => stHost2
+    mux4 rs
+      (packLaneExpr pc1 r0 r1 r2 r3 outPin outOe delay (litBV 0#4) inPin carry vrd (litBV 1#1))
+      (packWriteRd pc1 hostRx outPin outOe delay hostRxVld)
+      (packWriteRd pc1 (bvCat (litBV 0#4) inPin) outPin outOe delay carry)
+      (packLaneExpr pc1 r0 r1 r2 r3 (bvSlice vrd 0 4) (bvSlice vrd 4 4) delay (litBV 0#4) inPin carry hostTx (litBV 0#1))
 
   let execState :=
-    hw_cond stHost
-      | (op === Op.NOP)     => stNop
-      | (op === Op.LDI)     => stLdi
-      | (op === Op.ALU)     => stAlu
-      | (op === Op.ADDI)    => stAddi
-      | (op === Op.SETPIN)  => stSetPin
-      | (op === Op.SETOE)   => stSetOe
-      | (op === Op.OUTBIT)  => stOutBit
-      | (op === Op.INBIT)   => stInBit
-      | (op === Op.WAITPIN) => stWaitPin
-      | (op === Op.JMP)     => stJmp
-      | (op === Op.DJNZ)    => stDjnz
-      | (op === Op.WAITR)   => stWaitR
-      | (op === Op.EVTOUT)  => stEvtOut
-      | (op === Op.WAITEVT) => stWaitEvt
-      | (op === Op.CODEC)   => stCodec
+    priorityMux
+      [ (op === .litBV Op.NOP,     stNop)
+      , (op === .litBV Op.LDI,     stLdi)
+      , (op === .litBV Op.ALU,     stAlu)
+      , (op === .litBV Op.ADDI,    stAddi)
+      , (op === .litBV Op.SETPIN,  stSetPin)
+      , (op === .litBV Op.SETOE,   stSetOe)
+      , (op === .litBV Op.OUTBIT,  stOutBit)
+      , (op === .litBV Op.INBIT,   stInBit)
+      , (op === .litBV Op.WAITPIN, stWaitPin)
+      , (op === .litBV Op.JMP,     stJmp)
+      , (op === .litBV Op.DJNZ,    stDjnz)
+      , (op === .litBV Op.WAITR,   stWaitR)
+      , (op === .litBV Op.EVTOUT,  stEvtOut)
+      , (op === .litBV Op.WAITEVT, stWaitEvt)
+      , (op === .litBV Op.CODEC,   stCodec)
+      ] stHost
 
-  let activeState := Signal.mux (delay === (0#8 : BitVec 8)) execState delayStall
-  Signal.mux en activeState stateBits
+  let activeState := HExpr.mux (delay === .litBV 0#8) execState delayStall
+  HExpr.mux en activeState stateBits
 
-/-- Sequential registered Plumb protocol lane (`Signal.loop` + `Signal.register`). -/
-def plumbLane {dom : DomainConfig}
-    (softRst   : Signal dom Bool)
-    (en        : Signal dom Bool)
-    (inst      : Signal dom (BitVec 16))
-    (inPin     : Signal dom (BitVec 4))
-    (evtIn     : Signal dom (BitVec 4))
-    (hostRx    : Signal dom (BitVec 8))
-    (hostRxVld : Signal dom (BitVec 1))
-    (crespBits : Signal dom (BitVec 18)) : Signal dom (BitVec 72) :=
-  Signal.loop fun stateBits =>
-    let nextState := laneStepSig en stateBits inst inPin evtIn hostRx hostRxVld crespBits
-    Signal.register 0#72 (Signal.mux softRst (Signal.lit dom 0#72) nextState)
+/-- Hierarchical combinational lane stepper (`PlumbLaneStep`, instantiated 4× in `PlumbCore`). -/
+def plumbLaneStepMod : HModule :=
+  let nextSt := laneStepExpr
+    (bitRef "en") (bvRef 72 "state_in") (bvRef 16 "inst")
+    (bvRef 4 "in_pin") (bvRef 4 "evt_in")
+    (bvRef 8 "host_rx") (bvRef 1 "host_rx_vld") (bvRef 18 "cresp_bits")
+  { name    := "PlumbLaneStep"
+    inputs  :=
+      [ { name := "en",          ty := .bit }
+      , { name := "state_in",    ty := .bv 72 }
+      , { name := "inst",        ty := .bv 16 }
+      , { name := "in_pin",      ty := .bv 4 }
+      , { name := "evt_in",      ty := .bv 4 }
+      , { name := "host_rx",     ty := .bv 8 }
+      , { name := "host_rx_vld", ty := .bv 1 }
+      , { name := "cresp_bits",  ty := .bv 18 } ]
+    outputs := [ { name := "next_state", ty := .bv 72, expr := nextSt } ] }
 
-#writeVerilogDesign laneStepSig "rtl/gen/plumb_lane_step.sv"
-#writeVerilogDesign plumbLane "rtl/gen/plumb_lane.sv"
+/-- Standalone sequential `PlumbLane` module (for Lean sequential induction & Yosys SAT). -/
+def plumbLaneMod : HModule :=
+  let nextSt := laneStepExpr
+    (bitRef "en") (bvRef 72 "state") (bvRef 16 "inst")
+    (bvRef 4 "in_pin") (bvRef 4 "evt_in")
+    (bvRef 8 "host_rx") (bvRef 1 "host_rx_vld") (bvRef 18 "cresp_bits")
+  { name    := "PlumbLane"
+    inputs  :=
+      [ { name := "soft_rst",    ty := .bit }
+      , { name := "en",          ty := .bit }
+      , { name := "inst",        ty := .bv 16 }
+      , { name := "in_pin",      ty := .bv 4 }
+      , { name := "evt_in",      ty := .bv 4 }
+      , { name := "host_rx",     ty := .bv 8 }
+      , { name := "host_rx_vld", ty := .bv 1 }
+      , { name := "cresp_bits",  ty := .bv 18 } ]
+    regs    := [ { name := "state", ty := .bv 72, init := 0#72 } ]
+    rules   :=
+      [ { name    := "rule_step"
+          guard   := .litBit true
+          updates :=
+            [ .setReg "state" (.bv 72) (.mux (bitRef "soft_rst") (.litBV 0#72) nextSt) ] } ]
+    outputs := [ { name := "out", ty := .bv 72, expr := bvRef 72 "state" } ] }
 
 end Plumb.RTL

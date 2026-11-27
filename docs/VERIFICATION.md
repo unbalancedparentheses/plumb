@@ -1,6 +1,6 @@
 # Plumb — End-to-End Verification Report
 
-Plumb closes the full formal verification chain from **Concrete & assembled protocol firmware waveforms** down through the **Lean 4 ISA & full-chip model**, **Sparkle-generated SystemVerilog**, **Tiny Tapeout sanitized `src/*.sv`**, **Yosys SAT equivalence**, **post-synthesis gate-level simulation**, **100,066-cycle 100%-ISA-coverage differential fuzzing**, and **SymbiYosys unbounded k-induction**.
+Plumb closes the full formal verification chain from **Concrete & assembled protocol firmware waveforms** down through the **Lean 4 ISA & full-chip model**, **LambdaHDL-generated hierarchical SystemVerilog + FIRRTL 4.0**, **Tiny Tapeout sanitized `src/*.sv`**, **Yosys SAT equivalence**, **post-synthesis gate-level simulation**, **100,066-cycle 100%-ISA-coverage differential fuzzing**, and **SymbiYosys IC3/PDR unbounded proofs**.
 
 All results below are reproducible locally in one command:
 
@@ -10,26 +10,28 @@ nix develop --command make all
 
 ---
 
-## 1. Machine-Checked Lean 4 Proof Suite (24 Headline Theorems — `0 sorry`, `0 sorryAx`)
+## 1. Machine-Checked Lean 4 Proof Suite (26 Headline Theorems — `0 sorry`, `0 sorryAx`)
 
 Audited mechanically by the Lean 4 kernel via `lean/Plumb/Proofs/AxiomAudit.lean`:
 
 | Module | Theorem | Guarantee |
 | --- | --- | --- |
-| `LaneProofs` | `laneStepSig_eq_spec` | Sparkle `laneStepSig` equals `Plumb.Spec.stepLaneBits` across **all 16 opcodes**, **all 72-bit states**, **all inputs**, and **all cycles `t`** |
-| `LaneProofs` | `plumbLane_eq_spec` | **Sequential induction over `∀ t : Nat`:** Sparkle `Signal.loop` + `Signal.register` module `plumbLane` matches the ISA recurrence at every cycle `t ≥ 0` |
+| `LambdaHDL.Proofs` | `eval_opt` | **Unconditional HDL optimizer soundness:** `HExpr.opt` preserves exact evaluation for EVERY `HExpr` across all bitwidths, muxes, and environments |
+| `SystemProofs` | `plumbDesign_wf` | **Full-chip static well-formedness (`rfl`):** `LambdaHDL.Check.checkDesign plumbDesign = .ok ()` — zero combinational loops, zero undefined signals, exact port/type ABI across all 5 modules (`PlumbCore` + 4 submodules) |
+| `LaneProofs` | `laneStepExpr_eq_spec` | Optimized LambdaHDL `laneStepExpr.opt` (emitted to `PlumbLaneStep`) equals `Plumb.Spec.stepLaneBits` across **all 16 opcodes**, **all 72-bit states**, and **all inputs** |
+| `LaneProofs` | `plumbLaneMod_eq_spec` | **Sequential induction over `∀ t : Nat`:** stepping `plumbLaneMod` via `LambdaHDL.stepModule` matches `laneTrace` at every cycle `t ≥ 0` |
 | `LaneProofs` | `delay_preserves_state` | Multi-cycle `delay` stalls strictly preserve `pc`, `outPin`, and `outOe` while decrementing `delay` by 1/cycle |
-| `CodecProofs` | `codecStepSig_eq_spec` | Sparkle `codecStepSig` equals `Plumb.Spec.stepCodecBits` for all states, commands, data, and bit inputs |
-| `CodecProofs` | `plumbCodec_eq_spec` | **Sequential induction over `∀ t : Nat`:** Sparkle `plumbCodec` matches `codecTrace` at every cycle `t ≥ 0` |
+| `CodecProofs` | `codecStepExpr_eq_spec` | Optimized LambdaHDL `codecStepExpr.opt` (emitted to `PlumbCodecStep`) equals `Plumb.Spec.stepCodecBits` for all states, commands, data, and bit inputs |
+| `CodecProofs` | `plumbCodecMod_eq_spec` | **Sequential induction over `∀ t : Nat`:** stepping `plumbCodecMod` via `LambdaHDL.stepModule` matches `codecTrace` at every cycle `t ≥ 0` |
 | `CodecProofs` | `nrzi_decode_encode` | `nrziDecodeBit prev (nrziEncodeBit prev b) = b` for all `prev, b` |
 | `CodecProofs` | `usb_crc5_zero_token` | USB 1.1 CRC5 (`poly=0x0014, init=0x001F`) exact token checksum (`0x02`) and residue (`0x06`) |
 | `CodecProofs` | `usb_crc16_universal_residue` | For **all 65,536** 16-bit remainders `rem`, appending `~rem` LSB-first through `poly=0xA001` yields the USB 1.1 magic residue `0xB001` |
 | `CodecProofs` | `usb_bitstuff_after_six_ones` | 6 consecutive `1` bits assert `stuffReq = 1`; `STUFF_BIT` toggles NRZI, clears `onesCnt`/`stuffReq`, and preserves `crc` |
 | `CodecProofs` | `manchester_codec_two_step` | Two `CODEC_FEED` steps in Manchester mode (`0x8`) emit exact IEEE 802.3 `(~~~b, b)` and restore phase `nrziState = 1` |
-| `CrossbarProofs` | `route16Sig_eq_spec` | Sparkle 16×16 Pin Crossbar equals `Plumb.Spec.route16` for all inputs & configs |
+| `CrossbarProofs` | `route16Expr_eq_spec` | Optimized LambdaHDL `route16Expr.opt` (emitted to `PlumbPinXbar`) equals `Plumb.Spec.route16` for all inputs & configs |
 | `CrossbarProofs` | `route16_identity` | Default reset crossbar (`0xFEDCBA9876543210`) is the exact identity map on all 16 pins |
 | `CrossbarProofs` | `setSel64_readback` | Reprogramming any channel `idx` writes exact 4-bit selector `val` without disturbing other channels |
-| `CrossbarProofs` | `eventXbarSig_eq_spec` | Sparkle Event Crossbar equals `Plumb.Spec.eventXbar` |
+| `CrossbarProofs` | `eventXbarExpr_eq_spec` | Optimized LambdaHDL `eventXbarExpr.opt` (emitted to `PlumbEventXbar`) equals `Plumb.Spec.eventXbar` |
 | `FirmwareProofs` | `uartTx_waveform_exact` | **Universal over all 256 bytes `b : BitVec 8`:** exact `START=0`, `b[0]..b[7]` LSB-first at 4-cycle spacing, and `STOP=1` |
 | `FirmwareProofs` | `uartRx_waveform_exact` | **Universal over all 256 bytes `b : BitVec 8`:** 8N1 UART input waveform recovers exact `b` in `hostTx` with `hostTxVld = 1` |
 | `FirmwareProofs` | `spiMaster_waveform_exact` | **Universal over all 256 bytes `b : BitVec 8`:** exact MSB-first `MOSI = b[7-k]`, `SCLK=1`, `CS_n=0` on every rising edge, and `CS_n=1` at end |
@@ -66,7 +68,7 @@ Every single cycle compares `(uo_out, uio_out, uio_oe)` bit-for-bit against comp
 | `test_13_usb_ls_8byte_hid_keyboard_report` | **Full 8-Byte USB 1.1 HID Boot Keyboard Report** (`00000b0000000000` + hardware CRC16 `residue == 0xB001`, 64/64 inst!) | PASS |
 | `test_14_4lane_simultaneous_kitchen_sink` | **All 4 Lanes Concurrent:** UART (`0x55`) + WS2812B (`0xC9`) + Open-Drain I2C (`0x7E`) + Full-Duplex SPI (`0xB4/0x2D`) | PASS |
 
-All 14 tests pass identically across **Verilator RTL**, **Icarus Verilog `-g2012` (`tb.fst`)**, AND **Yosys post-synthesis gate-level simulation with `--x-initial unique` randomized ASIC FF power-up** (**~68,000+ cycles** per simulator, 0 divergent bits).
+All 14 tests pass identically across **Verilator RTL**, **Icarus Verilog `-g2012` (`tb.fst`)**, AND **Yosys post-synthesis gate-level simulation with `--x-initial unique` randomized ASIC FF power-up** (**67,437 cycles** per simulator, 0 divergent bits).
 
 ---
 
@@ -88,10 +90,10 @@ Executed via C++ Verilator (`test/fuzz_100k.cpp`) against compiled Lean 4 `plumb
 
 ---
 
-## 4. Yosys Synthesis, 6 SAT Equivalence Proofs & SymbiYosys k-Induction
+## 4. Yosys Synthesis, 6 SAT Equivalence Proofs & SymbiYosys IC3/PDR
 
 - **Lint:** `verilator --lint-only -Wall --top-module tt_um_plumb src/*.sv` → **0 warnings, 0 errors**.
-- **Synthesis:** **24,894** generic Yosys primitive cells (**4,634 FFs** — ~15K–17K IHP `sg13g2` stdcells inside the ~32K-cell `8×4` tile budget).
-- **6 SAT Proofs (`test/run_yosys_checks.sh`):** Combinational & sequential temporal-induction SAT equivalence across `laneStepSig`, `codecStepSig`, `route16Sig`, `eventXbarSig`, `plumbLane`, `plumbCodec`, AND raw Sparkle `rtl/gen/*.sv` ≡ Tiny Tapeout `src/*.sv`.
-- **SymbiYosys (`smtbmc z3`, `mode prove`, depth 12):** `successful proof by k-induction. DONE (PASS, rc=0)` proving safe config Hi-Z, reset identity, run-mode IMEM/crossbar immutability, and disabled-lane isolation across **all 4 lanes (`lane0_st..lane3_st`)**.
-- **ULX3S 85F FPGA P&R (`nextpnr-ecp5`):** **51.67 MHz** (`PASS` at 25 MHz), `13%` LUT4s (`11,615/83,640`), `5%` DFFs (`4,630/83,640`).
+- **Synthesis:** **30,413** generic Yosys primitive cells (**4,663 FFs** — ~15K–18K IHP `sg13g2` stdcells inside the ~32K-cell `8×4` tile budget).
+- **6 SAT Proofs (`test/run_yosys_checks.sh`):** Combinational & sequential temporal-induction SAT equivalence across `PlumbLaneStep`, `PlumbCodecStep`, `PlumbPinXbar`, `PlumbEventXbar`, sequential `PlumbLane`, sequential `PlumbCodec`, AND raw LambdaHDL `rtl/gen/plumb_design.sv` ≡ Tiny Tapeout `src/*.sv`.
+- **SymbiYosys (`abc pdr`, `mode prove`):** `Property proved. Time = 2.36 sec — DONE (PASS, rc=0)` proving all 15 safety assertions unboundedly (`∀ t ≥ 0`): config Hi-Z, reset identity, run-mode IMEM/crossbar immutability, and disabled-lane isolation across **all 4 lanes (`lane0_st..lane3_st`)**.
+- **ULX3S 85F FPGA P&R (`nextpnr-ecp5`):** **51.17 MHz** (`PASS` at 25 MHz), `13%` LUT4s (`11,644/83,640`), `5%` DFFs (`4,654/83,640`).

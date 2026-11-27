@@ -14,12 +14,12 @@ A general-purpose protocol emulator faces two opposing pressures:
 1. **Flexibility:** Fixed UART, SPI, and I2C peripherals cannot adapt after tapeout when a user invents a new wire protocol, changes framing, or needs cycle-accurate fault injection.
 2. **Trust:** Programmable silicon is notoriously easy to get subtly wrong—off-by-one shift edges, bit-stuffing drift across CRC boundaries, crossbar glitches during host loading, or flip-flops powering up non-zero on real ASIC silicon.
 
-**Plumb** resolves both with a single design decision: **design the ISA and microarchitecture specifically for machine-checked proof in Lean 4**, and generate the synthesizable SystemVerilog directly from the same Lean 4 codebase via **Sparkle**.
+**Plumb** resolves both with a single design decision: **design the ISA and microarchitecture specifically for machine-checked proof in Lean 4**, and generate the entire synthesizable 4-lane chip hierarchy directly from the same Lean 4 codebase via **LambdaHDL** (emitting both SystemVerilog and FIRRTL 4.0).
 
 Instead of writing Verilog first and bolting on tests later, Plumb's **Lean 4 executable ISA specification** is the single source of truth from which we prove:
 
-- **Upward (Firmware → Wire Waveforms):** Actual 16-bit Plumb firmware programs produce mathematically exact UART TX, UART RX, SPI Mode-0, Open-Drain I2C, and MitM waveforms across **all 256 possible payload bytes (`∀ b : BitVec 8`)**.
-- **Downward (ISA → Sparkle RTL → Gates):** Every Sparkle hardware module (`plumbLane`, `plumbCodec`, `route16Sig`, `eventXbarSig`) is proven cycle-exact against the Lean 4 spec by mathematical induction over **`∀ t : Nat`**, then proven **SAT-equivalent** through Yosys sanitization and gate synthesis, and finally verified by **SymbiYosys unbounded k-induction** and **38,023 cycles** of bit-exact Lean 4 lockstep simulation on both RTL and randomized-FF post-synthesis gate netlists.
+- **Upward (Firmware → Wire Waveforms):** Actual 16-bit Plumb firmware programs produce mathematically exact UART TX, UART RX, SPI Mode-0, Open-Drain I2C, WS2812B, and MitM waveforms across **all 256 possible payload bytes (`∀ b : BitVec 8`)**.
+- **Downward (ISA → LambdaHDL RTL → Gates):** Every LambdaHDL hardware module (`PlumbLaneStep`/`PlumbLane`, `PlumbCodecStep`/`PlumbCodec`, `PlumbPinXbar`, `PlumbEventXbar`, and the full 4-lane `PlumbCore`) is statically verified acyclic & well-typed (`plumbDesign_wf`), proven cycle-exact through `LambdaHDL`'s AST optimizer (`eval_opt`) and mathematical induction over **`∀ t : Nat`**, then proven **SAT-equivalent** through Yosys sanitization and gate synthesis, and finally verified by **SymbiYosys IC3/PDR unbounded safety proofs** and **167,000+ cycles** of bit-exact Lean 4 lockstep simulation across Verilator, Icarus `-g2012`, randomized-FF gate netlists, and a 100k-cycle C++ differential fuzzer.
 
 ---
 
@@ -100,7 +100,10 @@ All protocols below run as **reprogrammable software** loaded over SPI after res
 
 Plumb verifies every layer of the stack with **zero `sorry` / zero `sorryAx`** (audited mechanically by Lean 4's kernel via `Plumb.Proofs.AxiomAudit`):
 
-1. **24 Machine-Checked Lean 4 Theorems (`lean/Plumb/Proofs/`):**
+1. **26 Machine-Checked Lean 4 Theorems (`lean/Plumb/Proofs/`):**
+   - **Full-Chip HDL Compiler & Structural Soundness:**
+     - `LambdaHDL.Proofs.eval_opt` — proves `LambdaHDL`'s algebraic/peephole AST optimizer preserves exact semantics unconditionally for all expressions.
+     - `plumbDesign_wf` — proves by pure kernel `rfl` that `LambdaHDL.Check.checkDesign plumbDesign = .ok ()` (zero combinational loops, zero undefined/ill-typed signals, exact port ABI across `PlumbCore` + all 4 submodules).
    - **Firmware → Wire Waveforms (Universal over `∀ b : BitVec 8`):**
      - `uartTx_waveform_exact` — proves exact START, all 8 LSB-first data bits at exact 4-cycle spacing, and STOP for all 256 bytes.
      - `uartRx_waveform_exact` — proves falling-edge capture and exact recovery of all 256 bytes into `hostTx`.
@@ -113,18 +116,18 @@ Plumb verifies every layer of the stack with **zero `sorry` / zero `sorryAx`** (
    - **Hardware Codec Math:**
      - `usb_crc16_universal_residue` — proves that for **all 65,536** 16-bit remainders, appending `~crc` LSB-first through `poly = 0xA001` yields the USB 1.1 magic residue `0xB001`.
      - `usb_crc5_zero_token`, `nrzi_decode_encode`, `usb_bitstuff_after_six_ones`, `manchester_codec_two_step`.
-   - **Sparkle RTL ≡ Lean ISA Spec (`∀ t : Nat`):**
-     - `laneStepSig_eq_spec` (all 16 opcodes), `plumbLane_eq_spec` (sequential `Signal.loop` induction), `delay_preserves_state`.
-     - `codecStepSig_eq_spec`, `plumbCodec_eq_spec` (sequential induction).
-     - `route16Sig_eq_spec`, `route16_identity`, `setSel64_readback`, `eventXbarSig_eq_spec`.
+   - **LambdaHDL RTL ≡ Lean ISA Spec (`∀ t : Nat`):**
+     - `laneStepExpr_eq_spec` (all 16 opcodes), `plumbLaneMod_eq_spec` (sequential `stepModule` induction), `delay_preserves_state`.
+     - `codecStepExpr_eq_spec`, `plumbCodecMod_eq_spec` (sequential `stepModule` induction).
+     - `route16Expr_eq_spec`, `route16_identity`, `setSel64_readback`, `eventXbarExpr_eq_spec`.
 2. **Verified Assembler Cross-Check (`scripts/verify_asm_match.py`):**
    Mechanically confirms `firmware/plumb_asm.py` emits bit-identical 16-bit words to the Lean ROMs proven in `FirmwareProofs.lean` and checks all 13 shipped `.pasm` programs fit within 64 instructions.
 3. **Yosys SAT Equivalence (`test/run_yosys_checks.sh`, 6 SAT proofs):**
-   Proves combinational and sequential temporal-induction equivalence from raw Sparkle `rtl/gen/*.sv` → lint-clean Tiny Tapeout `src/*.sv` → Yosys synthesized gate netlists.
-4. **SymbiYosys Unbounded k-Induction (`test/plumb_formal.sby`, `smtbmc z3`):**
-   Proves chip-level safety invariants globally over all input sequences: `cfg_mode ⇒ uio_oe == 0`, deterministic reset to identity crossbars (`0xFEDCBA9876543210`) & disabled lanes, **IMEM & crossbar immutability during run mode**, and **disabled-lane state isolation across all 4 lanes (`lane0_st..lane3_st`)**.
-5. **164,000+ Cycles of Bit-Exact Lean 4 Lockstep Verification (0 Divergent Bits):**
-   - **14/14 cocotb protocol & concurrency tests (~64,000+ cycles)** running across Verilator RTL, Icarus Verilog (`-g2012` + `tb.fst`), AND Yosys post-synthesis gate-level simulation with `--x-initial unique` randomized ASIC flip-flop power-up.
+   Proves combinational and sequential temporal-induction equivalence from raw LambdaHDL `rtl/gen/plumb_design.sv` → lint-clean Tiny Tapeout `src/*.sv` → Yosys synthesized gate netlists.
+4. **SymbiYosys Unbounded IC3/PDR (`test/plumb_formal.sby`, `abc pdr`):**
+   Proves all 15 chip-level safety assertions unboundedly (`∀ t ≥ 0`, `2.36s`, `DONE (PASS, rc=0)`): `cfg_mode ⇒ uio_oe == 0`, deterministic reset to identity crossbars (`0xFEDCBA9876543210`) & disabled lanes, **IMEM & crossbar immutability during run mode**, and **disabled-lane state isolation across all 4 lanes (`lane0_st..lane3_st`)**.
+5. **167,500+ Cycles of Bit-Exact Lean 4 Lockstep Verification (0 Divergent Bits):**
+   - **14/14 cocotb protocol & concurrency tests (67,437 cycles each)** running across Verilator RTL, Icarus Verilog (`-g2012` + `tb.fst`), AND Yosys post-synthesis gate-level simulation with `--x-initial unique` randomized ASIC flip-flop power-up.
    - **100,066-cycle C++ Verilator vs Lean 4 Differential Fuzzer (`test/fuzz_100k.cpp`):** achieves **100% functional ISA coverage** across all 16 opcodes, 16 ALU sub-ops, 10 Codec commands, 4 `WAITPIN`, 4 `JMP`, 3 `WAITEVT`, 4 `HOST_IO`, and 7 SPI Loader commands with **zero divergent bits**.
 
 ---
@@ -141,8 +144,8 @@ Plumb verifies every layer of the stack with **zero `sorry` / zero `sorryAx`** (
 ## 6. Silicon Area, FPGA Validation & Bring-Up Plan
 
 - **Lint & Tiny Tapeout Readiness:** `src/*.sv` passes `verilator --lint-only -Wall` with **0 warnings, 0 errors** and `iverilog -g2012` cleanly; configured for Tiny Tapeout IHP CMOS5L (`8×4` tiles, `src/config.json`, `info.yaml`, `docs/info.md`, `.github/workflows/{gds,test,docs}.yaml`).
-- **Synthesis Footprint:** Full 4-lane `tt_um_plumb` synthesizes to **24,894** generic Yosys primitive cells (**4,634 FFs**), mapping to ~15K–17K IHP `sg13g2` standard cells (~50–65% utilization of the ~32K-cell `8×4` tile budget, with comfortable routing headroom).
-- **FPGA Place & Route (ULX3S 85F, Lattice ECP5):** Places and routes via open-source `yosys synth_ecp5` + `nextpnr-ecp5` using **13% LUT4s** (`11,615 / 83,640`) and **5% DFFs** (`4,630 / 83,640`), closing timing at **51.67 MHz** (over 2× the 25 MHz board clock, with onboard `US2` 1.5 kΩ `D-` pull-up wired for Low-Speed USB hardware demos).
+- **Synthesis Footprint:** Full 4-lane `tt_um_plumb` (`PlumbCore` + 4×`PlumbLaneStep` + `PlumbCodecStep` + 3×`PlumbPinXbar` + `PlumbEventXbar`) synthesizes to **30,413** generic Yosys primitive cells (**4,663 FFs**), mapping to ~15K–18K IHP `sg13g2` standard cells (~50–60% utilization of the ~32K-cell `8×4` tile budget, with comfortable routing headroom).
+- **FPGA Place & Route (ULX3S 85F, Lattice ECP5):** Places and routes via open-source `yosys synth_ecp5` + `nextpnr-ecp5` using **13% LUT4s** (`11,644 / 83,640`) and **5% DFFs** (`4,654 / 83,640`), closing timing at **51.17 MHz** (over 2× the 25 MHz board clock, with onboard `US2` 1.5 kΩ `D-` pull-up wired for Low-Speed USB hardware demos).
 - **Next Hardware Milestone:** Once the ULX3S 85F boards, RP2350 Pico 2 hosts, and DSLogic Plus 400 MHz logic analyzer arrive in Buenos Aires, we will run the exact same `usb_ls_rx.pasm` + `usb_ls_tx.pasm` firmware on live silicon against a Linux PC (`lsusb` + HID keystroke capture) and capture real oscilloscope/logic-analyzer traces alongside IHP CMOS5L LibreLane GDS/STA sign-off.
 
 ---
@@ -151,5 +154,5 @@ Plumb verifies every layer of the stack with **zero `sorry` / zero `sorryAx`** (
 
 In the spirit of Jane Street's request for transparency on AI-assisted hardware design:
 
-- **Where AI assisted:** Architecture iteration, Sparkle RTL scaffolding, Lean 4 proof tactic engineering, assembly firmware prototyping, cocotb testbench authoring, and documentation drafting were developed collaboratively with AI coding assistants (Antigravity / LLM agents).
-- **Why verification is the centerpiece:** Zero lines of RTL, firmware, or documentation are trusted on faith. Every core datapath claim is checked by independent, non-AI authorities: the **Lean 4 kernel** (18 theorems, zero `sorryAx`), **Yosys SAT / ABC**, **Z3 via SymbiYosys**, **Verilator + Icarus Verilog**, **independent Python protocol decoders / Virtual USB 1.1 Host**, and **`nextpnr-ecp5`** FPGA timing closure. Whenever a subtle bug appeared (such as Sparkle async reset polarity, Verilog declaration initializers, or hierarchical formal wire resolution), the formal tools and lockstep harness caught it immediately and mechanically.
+- **Where AI assisted:** Architecture iteration, LambdaHDL RTL authoring, Lean 4 proof tactic engineering, assembly firmware prototyping, cocotb testbench authoring, and documentation drafting were developed collaboratively with AI coding assistants (Antigravity / LLM agents).
+- **Why verification is the centerpiece:** Zero lines of RTL, firmware, or documentation are trusted on faith. Every core datapath claim is checked by independent, non-AI authorities: the **Lean 4 kernel** (26 theorems, zero `sorryAx`), **Yosys SAT / ABC**, **SymbiYosys IC3/PDR (`abc pdr`)**, **Verilator + Icarus Verilog**, **independent Python protocol decoders / Virtual USB 1.1 Host**, and **`nextpnr-ecp5`** FPGA timing closure. Whenever a subtle bug appeared (such as unreset `combLUT` IMEMs producing `X` under 4-state Icarus random-jump fuzzing, or `HExpr.bvCat` associativity vs `BitVec.append`), the formal tools and lockstep harness caught it immediately and mechanically.

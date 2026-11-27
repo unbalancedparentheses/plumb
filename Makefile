@@ -1,11 +1,14 @@
-.PHONY: all lean sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat formal fpga-ulx3s clean
+.PHONY: all lean emit sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat formal fpga-ulx3s clean
 
-all: lean sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k yosys-sat gate-sim formal
+all: lean emit sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k yosys-sat gate-sim formal
 
 lean:
-	lake build Plumb plumb-golden plumb-smoke
+	lake build Plumb plumb-emit plumb-golden plumb-smoke
 
-sync-src:
+emit: lean
+	lake exe plumb-emit
+
+sync-src: emit
 	python3 scripts/sync_tt_src.py
 	verilator --lint-only -Wall --top-module tt_um_plumb src/*.sv
 

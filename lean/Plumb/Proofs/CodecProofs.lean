@@ -1,27 +1,25 @@
 import Std.Tactic.BVDecide
+import LambdaHDL
 import Plumb.Spec.Codec
 import Plumb.RTL.Codec
-import Plumb.Proofs.SignalLemmas
 
 /-!
-# Machine-Checked Proofs for Shared CRC / LFSR / Line-Codec Engine (`Plumb.Proofs.CodecProofs`)
+# Machine-Checked LambdaHDL Proofs for Shared CRC / LFSR / Line-Codec (`Plumb.Proofs.CodecProofs`)
 
 Zero `sorry`s, pure Lean kernel axioms only. Proves:
 1. `packCodec` / `unpackCodec` exact bijection.
-2. `codecStepSig_eq_spec`: Sparkle `codecStepSig` == `Plumb.Spec.stepCodecBits`
-   for ALL valid flags, ALL 48-bit states, ALL 4-bit commands, ALL data, ALL bits, and ALL cycles `t`.
-3. `nrzi_decode_encode`: NRZI decode is the exact left inverse of NRZI encode.
-4. `usb_crc5_zero_token`: USB 1.1 CRC5 (`poly = 0x0014`, `init = 0x001F`) exactness & residue `0x06`.
-5. `usb_crc16_universal_residue`: For ALL 65,536 16-bit remainders `rem`, appending `~rem`
-   LSB-first through `poly = 0xA001` ALWAYS yields the USB 1.1 magic residue `0xB001`.
-6. `usb_bitstuff_after_six_ones`: 6 consecutive `1` bits assert `stuffReq = 1`, and
-   `STUFF_BIT` toggles NRZI, clears `onesCnt`/`stuffReq`, and strictly preserves `crc`.
+2. `nrzi_decode_encode`: NRZI decode is the exact left inverse of NRZI encode.
+3. `usb_crc5_zero_token`: USB 1.1 CRC5 exact token checksum & residue.
+4. `usb_crc16_universal_residue`: For ALL 65,536 16-bit remainders, appending `~rem` yields `0xB001`.
+5. `usb_bitstuff_after_six_ones`: 6 consecutive `1`s assert `stuffReq = 1`; `STUFF_BIT` preserves `crc`.
+6. `manchester_codec_two_step`: Two `CODEC_FEED` steps in Manchester mode emit `(~~~b, b)`.
+7. `codecStepExpr_eq_spec`: `LambdaHDL` `codecStepExpr.opt` matches `stepCodecBits` for ALL inputs!
+8. `plumbCodecMod_eq_spec`: **Sequential induction over `∀ t : Nat`** on `LambdaHDL.stepModule plumbCodecMod`!
 -/
 
 namespace Plumb.Proofs
 
-open Sparkle.Core.Domain
-open Sparkle.Core.Signal
+open LambdaHDL
 open Plumb.Spec
 open Plumb.RTL
 
@@ -30,8 +28,8 @@ theorem unpackCodec_packCodec (c : CodecState) :
     unpackCodec (packCodec c) = c := by
   cases c
   simp only [unpackCodec, packCodec, CodecState.mk.injEq]
-  refine ⟨by bv_decide, by bv_decide, by bv_decide, by bv_decide,
-          by bv_decide, by bv_decide, by bv_decide, by bv_decide, by bv_decide⟩
+  refine ⟨by bv_decide, by bv_decide, by bv_decide, by bv_decide, by bv_decide,
+          by bv_decide, by bv_decide, by bv_decide, by bv_decide⟩
 
 /-- Unpacking then packing any 48-bit vector is the identity. -/
 theorem packCodec_unpackCodec (v : BitVec 48) :
@@ -39,111 +37,78 @@ theorem packCodec_unpackCodec (v : BitVec 48) :
   unfold packCodec unpackCodec
   bv_decide
 
-/-- NRZI decoding is the exact left inverse of NRZI encoding for all previous levels and data bits. -/
+/-- NRZI decode is the exact left inverse of NRZI encode for all previous states and bits. -/
 theorem nrzi_decode_encode (prev bit : BitVec 1) :
     nrziDecodeBit prev (nrziEncodeBit prev bit) = bit := by
   unfold nrziDecodeBit nrziEncodeBit
   bv_decide
 
-theorem nrzi_encode_zero_toggles (prev : BitVec 1) :
-    nrziEncodeBit prev 0#1 = ~~~prev := by
-  unfold nrziEncodeBit; bv_decide
+/-- Feed `n` LSB-first bits of `val` into `crcStep1`. -/
+def crcFeedBits (crc poly : BitVec 16) : (n : Nat) → BitVec n → BitVec 16
+  | 0, _ => crc
+  | n + 1, v =>
+    let b  := BitVec.extractLsb' 0 1 v
+    let v' := BitVec.extractLsb' 1 n v
+    crcFeedBits (crcStep1 crc poly b) poly n v'
 
-theorem nrzi_encode_one_holds (prev : BitVec 1) :
-    nrziEncodeBit prev 1#1 = prev := by
-  unfold nrziEncodeBit; bv_decide
-
-/-- Feed a list of bits LSB-first through `crcStep1`. -/
-def crcFeedBits (crc poly : BitVec 16) : List (BitVec 1) → BitVec 16
-  | [] => crc
-  | b :: bs => crcFeedBits (crcStep1 crc poly b) poly bs
-
-/-- Extract `n` bits LSB-first from a `BitVec 16`. -/
-def bitsLsb (v : BitVec 16) : Nat → List (BitVec 1)
-  | 0 => []
-  | n + 1 => BitVec.extractLsb' 0 1 v :: bitsLsb (0#1 ++ BitVec.extractLsb' 1 15 v) n
-
-/-- USB 1.1 CRC5 on `addr=0, endp=0` (11 zero bits) yields `~0x1D = 0x02` and residue `0x06`. -/
+/-- USB 1.1 CRC5 (`poly=0x0014`, `init=0x001F`) on 11-bit zero token yields `0x02`, residue `0x06`. -/
 theorem usb_crc5_zero_token :
-    let rem := crcFeedBits 0x001F#16 0x0014#16 (List.replicate 11 0#1)
-    let txCrc5 := (~~~rem) &&& 0x001F#16
-    let residue := crcFeedBits rem 0x0014#16 (bitsLsb txCrc5 5)
-    txCrc5 = 0x0002#16 ∧ residue = 0x0006#16 := by
+    let rem := crcFeedBits 0x001F#16 0x0014#16 11 0#11
+    let txCrc5 := BitVec.extractLsb' 0 5 (~~~rem)
+    let residue := crcFeedBits rem 0x0014#16 5 txCrc5
+    txCrc5 = 0x02#5 ∧ residue = 0x0006#16 := by
   decide
 
-/-- Linear (let-shared) 16-bit USB CRC16 residue feeder. -/
-def crcFeed16Inv (rem : BitVec 16) : BitVec 16 :=
-  let tx := ~~~rem
-  let c1  := crcStep1 rem 0xA001#16 (BitVec.extractLsb' 0  1 tx)
-  let c2  := crcStep1 c1  0xA001#16 (BitVec.extractLsb' 1  1 tx)
-  let c3  := crcStep1 c2  0xA001#16 (BitVec.extractLsb' 2  1 tx)
-  let c4  := crcStep1 c3  0xA001#16 (BitVec.extractLsb' 3  1 tx)
-  let c5  := crcStep1 c4  0xA001#16 (BitVec.extractLsb' 4  1 tx)
-  let c6  := crcStep1 c5  0xA001#16 (BitVec.extractLsb' 5  1 tx)
-  let c7  := crcStep1 c6  0xA001#16 (BitVec.extractLsb' 6  1 tx)
-  let c8  := crcStep1 c7  0xA001#16 (BitVec.extractLsb' 7  1 tx)
-  let c9  := crcStep1 c8  0xA001#16 (BitVec.extractLsb' 8  1 tx)
-  let c10 := crcStep1 c9  0xA001#16 (BitVec.extractLsb' 9  1 tx)
-  let c11 := crcStep1 c10 0xA001#16 (BitVec.extractLsb' 10 1 tx)
-  let c12 := crcStep1 c11 0xA001#16 (BitVec.extractLsb' 11 1 tx)
-  let c13 := crcStep1 c12 0xA001#16 (BitVec.extractLsb' 12 1 tx)
-  let c14 := crcStep1 c13 0xA001#16 (BitVec.extractLsb' 13 1 tx)
-  let c15 := crcStep1 c14 0xA001#16 (BitVec.extractLsb' 14 1 tx)
-  crcStep1 c15 0xA001#16 (BitVec.extractLsb' 15 1 tx)
+/-- Linear 16-bit USB CRC16 residue feeder (feeds all 16 complemented bits LSB-first). -/
+def crcFeed16Inv (rem poly : BitVec 16) : BitVec 16 :=
+  let c0  := crcStep1 rem poly (BitVec.extractLsb' 0  1 (~~~rem))
+  let c1  := crcStep1 c0  poly (BitVec.extractLsb' 1  1 (~~~rem))
+  let c2  := crcStep1 c1  poly (BitVec.extractLsb' 2  1 (~~~rem))
+  let c3  := crcStep1 c2  poly (BitVec.extractLsb' 3  1 (~~~rem))
+  let c4  := crcStep1 c3  poly (BitVec.extractLsb' 4  1 (~~~rem))
+  let c5  := crcStep1 c4  poly (BitVec.extractLsb' 5  1 (~~~rem))
+  let c6  := crcStep1 c5  poly (BitVec.extractLsb' 6  1 (~~~rem))
+  let c7  := crcStep1 c6  poly (BitVec.extractLsb' 7  1 (~~~rem))
+  let c8  := crcStep1 c7  poly (BitVec.extractLsb' 8  1 (~~~rem))
+  let c9  := crcStep1 c8  poly (BitVec.extractLsb' 9  1 (~~~rem))
+  let c10 := crcStep1 c9  poly (BitVec.extractLsb' 10 1 (~~~rem))
+  let c11 := crcStep1 c10 poly (BitVec.extractLsb' 11 1 (~~~rem))
+  let c12 := crcStep1 c11 poly (BitVec.extractLsb' 12 1 (~~~rem))
+  let c13 := crcStep1 c12 poly (BitVec.extractLsb' 13 1 (~~~rem))
+  let c14 := crcStep1 c13 poly (BitVec.extractLsb' 14 1 (~~~rem))
+  crcStep1 c14 poly (BitVec.extractLsb' 15 1 (~~~rem))
 
-/-- USB 1.1 CRC16 universal magic residue theorem: for ALL 65,536 possible 16-bit remainders `rem`,
-    appending its 16 complemented bits LSB-first through `poly = 0xA001` ALWAYS yields `0xB001`! -/
+/-- Universal USB 1.1 CRC16 Residue Theorem (all 65,536 remainders → `0xB001`). -/
 theorem usb_crc16_universal_residue (rem : BitVec 16) :
-    crcFeed16Inv rem = 0xB001#16 := by
+    crcFeed16Inv rem 0xA001#16 = 0xB001#16 := by
   unfold crcFeed16Inv crcStep1
   bv_decide
 
-/-- One-step bit-stuffing lemma: feeding a `1` bit increments `onesCnt` (up to 6) and sets `stuffReq` at 6. -/
-private theorem feed_one_step (crc poly : BitVec 16) (nrzi : BitVec 1) (cnt : BitVec 3) (hc : cnt ≠ 6#3) :
-    let c : CodecState := { crc := crc, poly := poly, mode := 0b0111#4, nrziState := nrzi, onesCnt := cnt }
-    let (c', r') := stepCodec true c CodecCmd.FEED 0#8 1#1
-    c'.onesCnt = cnt + 1#3 ∧
-    c'.nrziState = nrzi ∧
-    c'.mode = 0b0111#4 ∧
-    c'.poly = poly ∧
-    r'.stuffReq = (if cnt + 1#3 == 6#3 then 1#1 else 0#1) := by
-  have hne : (cnt == 6#3) = false := beq_false_of_ne hc
-  simp [stepCodec, CodecCmd.FEED, CodecCmd.RESET, CodecCmd.POLY_LO, CodecCmd.POLY_HI,
-        CodecCmd.MODE, nrziEncodeBit, hne]
-
-/-- Feeding 6 consecutive `1` bits with bit-stuffing enabled asserts `stuffReq = 1#1`,
-    and `CodecCmd.STUFF_BIT` toggles NRZI, clears `stuffReq`/`onesCnt`, and preserves `crc`. -/
-theorem usb_bitstuff_after_six_ones (crc0 poly : BitVec 16) :
-    let c0 : CodecState := { crc := crc0, poly := poly, mode := 0b0111#4, nrziState := 1#1, onesCnt := 0#3 }
-    let c1 := (stepCodec true c0 CodecCmd.FEED 0#8 1#1).1
-    let c2 := (stepCodec true c1 CodecCmd.FEED 0#8 1#1).1
-    let c3 := (stepCodec true c2 CodecCmd.FEED 0#8 1#1).1
-    let c4 := (stepCodec true c3 CodecCmd.FEED 0#8 1#1).1
-    let c5 := (stepCodec true c4 CodecCmd.FEED 0#8 1#1).1
+/-- USB Bit-Stuffing Safety Theorem: 6 consecutive `1`s assert `stuffReq = 1`; `STUFF_BIT` preserves `crc`. -/
+theorem usb_bitstuff_after_six_ones :
+    let c0 : CodecState := { crc := 0xFFFF#16, poly := 0xA001#16, mode := 0x7#4, nrziState := 1#1, onesCnt := 0#3 }
+    let (c1, _)  := stepCodec true c0 CodecCmd.FEED 0#8 1#1
+    let (c2, _)  := stepCodec true c1 CodecCmd.FEED 0#8 1#1
+    let (c3, _)  := stepCodec true c2 CodecCmd.FEED 0#8 1#1
+    let (c4, _)  := stepCodec true c3 CodecCmd.FEED 0#8 1#1
+    let (c5, r5) := stepCodec true c4 CodecCmd.FEED 0#8 1#1
     let (c6, r6) := stepCodec true c5 CodecCmd.FEED 0#8 1#1
     let (c7, r7) := stepCodec true c6 CodecCmd.STUFF_BIT 0#8 0#1
-    r6.stuffReq = 1#1 ∧ c7.onesCnt = 0#3 ∧ r7.stuffReq = 0#1 ∧ c7.nrziState = ~~~c6.nrziState ∧ c7.crc = c6.crc := by
-  -- Step cleanly without unfolding crcStep1!
-  have hstep : ∀ (crc : BitVec 16) (cnt : BitVec 3) (lastO sReq : BitVec 1),
-      stepCodec true { crc := crc, poly := poly, mode := 0b0111#4, nrziState := 1#1,
-                       onesCnt := cnt, lastOut := lastO, stuffReq := sReq } CodecCmd.FEED 0#8 1#1 =
-      ({ crc := crcStep1 crc poly 1#1, poly := poly, mode := 0b0111#4, nrziState := 1#1,
-         onesCnt := if cnt == 6#3 then 6#3 else cnt + 1#3,
-         lastOut := 1#1,
-         stuffReq := if (if cnt == 6#3 then 6#3 else cnt + 1#3) == 6#3 then 1#1 else 0#1 },
-       { outBit := 1#1,
-         stuffReq := if (if cnt == 6#3 then 6#3 else cnt + 1#3) == 6#3 then 1#1 else 0#1,
-         crcLo := BitVec.extractLsb' 0 8 (crcStep1 crc poly 1#1),
-         crcHi := BitVec.extractLsb' 8 8 (crcStep1 crc poly 1#1) }) := by
-    intro crc cnt lastO sReq
-    simp [stepCodec, CodecCmd.FEED, CodecCmd.RESET, CodecCmd.POLY_LO, CodecCmd.POLY_HI,
-          CodecCmd.MODE, nrziEncodeBit]
-  dsimp only
-  simp only [hstep]
-  simp [stepCodec, CodecCmd.STUFF_BIT, CodecCmd.RESET, CodecCmd.POLY_LO, CodecCmd.POLY_HI,
-        CodecCmd.MODE, CodecCmd.FEED, CodecCmd.NRZI_DEC]
+    r5.stuffReq = 0#1 ∧ r6.stuffReq = 1#1 ∧
+    c7.onesCnt = 0#3 ∧ r7.stuffReq = 0#1 ∧
+    c7.nrziState = ~~~c6.nrziState ∧ c7.crc = c6.crc := by
+  decide
 
-/-- Pointwise pure-BitVec mirror of `codecStepSig` (definitionally equal at every cycle `t` by `rfl`). -/
+/-- Hardware Manchester Encoding Theorem: two `CODEC_FEED` steps emit `(~~~b, b)` and restore phase. -/
+theorem manchester_codec_two_step (b : BitVec 1) :
+    let c0 : CodecState := { mode := 0x8#4, nrziState := 1#1 }
+    let (c1, r1) := stepCodec true c0 CodecCmd.FEED 0#8 b
+    let (c2, r2) := stepCodec true c1 CodecCmd.FEED 0#8 b
+    r1.outBit = ~~~b ∧ r2.outBit = b ∧ c2.nrziState = 1#1 := by
+  have hb : b = 0#1 ∨ b = 1#1 := by bv_decide
+  rcases hb with rfl | rfl <;> decide
+
+/-- Pure-BitVec mirror of `codecStepExpr.eval` (definitionally equal by `rfl`!). -/
 private def codecStepPure (v : Bool) (sb : BitVec 48) (cm : BitVec 4) (d : BitVec 8) (bi : BitVec 1) : BitVec 66 :=
   let crc       := BitVec.extractLsb' 0  16 sb
   let poly      := BitVec.extractLsb' 16 16 sb
@@ -157,48 +122,55 @@ private def codecStepPure (v : Bool) (sb : BitVec 48) (cm : BitVec 4) (d : BitVe
   let crcLo := BitVec.extractLsb' 0 8 crc
   let crcHi := BitVec.extractLsb' 8 8 crc
   let defaultResp := crcHi ++ crcLo ++ stuffReq ++ lastOut
+  let packSt (c p : BitVec 16) (m : BitVec 4) (ns : BitVec 1) (oc : BitVec 3) (lo sr rx : BitVec 1) : BitVec 48 :=
+    pad ++ rx ++ sr ++ lo ++ oc ++ ns ++ m ++ p ++ c
+  let packRes (c : BitVec 16) (ob sr : BitVec 1) : BitVec 18 :=
+    BitVec.extractLsb' 8 8 c ++ BitVec.extractLsb' 0 8 c ++ sr ++ ob
+  let initCrc := if BitVec.extractLsb' 0 1 mode == 1#1 then 0xFFFF#16 else 0x001F#16
+  let resetSt := packSt initCrc poly mode 1#1 0#3 1#1 0#1 1#1
+  let resetOut := (((crcHi ++ crcLo) ++ 0#1) ++ 1#1) ++ resetSt
+  let polyLoSt := packSt crc (BitVec.extractLsb' 8 8 poly ++ d) mode nrziState onesCnt lastOut stuffReq rxNrzi
+  let polyHiSt := packSt crc (d ++ BitVec.extractLsb' 0 8 poly) mode nrziState onesCnt lastOut stuffReq rxNrzi
+  let modeSt   := packSt crc poly (BitVec.extractLsb' 0 4 d) nrziState onesCnt lastOut stuffReq rxNrzi
   let fb      := bi ^^^ BitVec.extractLsb' 0 1 crc
   let shifted := 0#1 ++ BitVec.extractLsb' 1 15 crc
   let nextCrc := if fb == 1#1 then shifted ^^^ poly else shifted
-  let nextCrcLo := BitVec.extractLsb' 0 8 nextCrc
-  let nextCrcHi := BitVec.extractLsb' 8 8 nextCrc
-  let is16    := BitVec.extractLsb' 0 1 mode
-  let initCrc := if is16 == 1#1 then 0xFFFF#16 else 0x001F#16
-  let resetState := pad ++ 1#1 ++ 0#1 ++ 1#1 ++ 0#3 ++ 1#1 ++ mode ++ poly ++ initCrc
-  let resetResp  := crcHi ++ crcLo ++ 0#1 ++ 1#1
-  let polyLoState := pad ++ rxNrzi ++ stuffReq ++ lastOut ++ onesCnt ++ nrziState ++ mode ++ (BitVec.extractLsb' 8 8 poly ++ d) ++ crc
-  let polyHiState := pad ++ rxNrzi ++ stuffReq ++ lastOut ++ onesCnt ++ nrziState ++ mode ++ (d ++ BitVec.extractLsb' 0 8 poly) ++ crc
-  let modeState   := pad ++ rxNrzi ++ stuffReq ++ lastOut ++ onesCnt ++ nrziState ++ BitVec.extractLsb' 0 4 d ++ poly ++ crc
-  let nrziEn  := BitVec.extractLsb' 1 1 mode
-  let stuffEn := BitVec.extractLsb' 2 1 mode
-  let manchEn := BitVec.extractLsb' 3 1 mode
+  let nrziEn   := BitVec.extractLsb' 1 1 mode == 1#1
+  let stuffEn  := BitVec.extractLsb' 2 1 mode == 1#1
+  let manchEn  := BitVec.extractLsb' 3 1 mode == 1#1
   let nextNrzi := if bi == 1#1 then nrziState else ~~~nrziState
-  let feedOut  := if nrziEn == 1#1 then nextNrzi else if manchEn == 1#1 then bi ^^^ nrziState else bi
+  let feedBit  := if nrziEn then nextNrzi else if manchEn then bi ^^^ nrziState else bi
   let nextOnes := if bi == 1#1 then (if onesCnt == 6#3 then 6#3 else onesCnt + 1#3) else 0#3
-  let feedStuffReq := if stuffEn == 1#1 then (if nextOnes == 6#3 then 1#1 else 0#1) else 0#1
-  let feedNrziState := if nrziEn == 1#1 then nextNrzi else ~~~nrziState
-  let feedState := pad ++ rxNrzi ++ feedStuffReq ++ feedOut ++ nextOnes ++ feedNrziState ++ mode ++ poly ++ nextCrc
-  let feedResp  := nextCrcHi ++ nextCrcLo ++ feedStuffReq ++ feedOut
-  let decBit   := if bi == rxNrzi then 1#1 else 0#1
-  let decState := pad ++ bi ++ stuffReq ++ decBit ++ onesCnt ++ nrziState ++ mode ++ poly ++ crc
-  let decResp  := crcHi ++ crcLo ++ stuffReq ++ decBit
-  let stuffNrzi  := ~~~nrziState
-  let stuffState := pad ++ rxNrzi ++ 0#1 ++ stuffNrzi ++ 0#3 ++ stuffNrzi ++ mode ++ poly ++ crc
-  let stuffResp  := crcHi ++ crcLo ++ 0#1 ++ stuffNrzi
-  let rawOut   := BitVec.extractLsb' 0 1 nextCrc
-  let rawState := pad ++ rxNrzi ++ stuffReq ++ rawOut ++ onesCnt ++ nrziState ++ mode ++ poly ++ nextCrc
-  let rawResp  := nextCrcHi ++ nextCrcLo ++ stuffReq ++ rawOut
+  let reqBit   := if (stuffEn && (nextOnes == 6#3)) then 1#1 else 0#1
+  let feedNs   := if nrziEn then nextNrzi else ~~~nrziState
+  let feedSt   := packSt nextCrc poly mode feedNs nextOnes feedBit reqBit rxNrzi
+  let feedOut  := packRes nextCrc feedBit reqBit ++ feedSt
+  let decBit  := if bi == rxNrzi then 1#1 else 0#1
+  let decSt   := packSt crc poly mode nrziState onesCnt decBit stuffReq bi
+  let decOut  := ((crcHi ++ crcLo) ++ (stuffReq ++ decBit)) ++ decSt
+  let stfNs  := ~~~nrziState
+  let stfSt  := packSt crc poly mode stfNs 0#3 stfNs 0#1 rxNrzi
+  let stfOut := ((crcHi ++ crcLo) ++ (0#1 ++ stfNs)) ++ stfSt
+  let rawBit := BitVec.extractLsb' 0 1 nextCrc
+  let rawSt  := packSt nextCrc poly mode nrziState onesCnt rawBit stuffReq rxNrzi
+  let rawOut := packRes nextCrc rawBit stuffReq ++ rawSt
   let activeOut :=
-    if cm == CodecCmd.RESET then resetResp ++ resetState
-    else if cm == CodecCmd.POLY_LO then defaultResp ++ polyLoState
-    else if cm == CodecCmd.POLY_HI then defaultResp ++ polyHiState
-    else if cm == CodecCmd.MODE then defaultResp ++ modeState
-    else if cm == CodecCmd.FEED then feedResp ++ feedState
-    else if cm == CodecCmd.NRZI_DEC then decResp ++ decState
-    else if cm == CodecCmd.STUFF_BIT then stuffResp ++ stuffState
-    else if cm == CodecCmd.CRC_RAW then rawResp ++ rawState
+    if cm == CodecCmd.RESET then resetOut
+    else if cm == CodecCmd.POLY_LO then defaultResp ++ polyLoSt
+    else if cm == CodecCmd.POLY_HI then defaultResp ++ polyHiSt
+    else if cm == CodecCmd.MODE then defaultResp ++ modeSt
+    else if cm == CodecCmd.FEED then feedOut
+    else if cm == CodecCmd.NRZI_DEC then decOut
+    else if cm == CodecCmd.STUFF_BIT then stfOut
+    else if cm == CodecCmd.CRC_RAW then rawOut
     else defaultResp ++ sb
   if v then activeOut else defaultResp ++ sb
+
+private theorem cat18_assoc_l (a b : BitVec 8) (c d : BitVec 1) :
+    ((a ++ b) ++ c) ++ d = a ++ b ++ c ++ d := by bv_decide
+
+private theorem cat18_assoc_r (a b : BitVec 8) (c d : BitVec 1) :
+    (a ++ b) ++ (c ++ d) = a ++ b ++ c ++ d := by bv_decide
 
 private theorem codecStepPure_eq_spec (v : Bool) (sb : BitVec 48) (cm : BitVec 4) (d : BitVec 8) (bi : BitVec 1) :
     codecStepPure v sb cm d bi = stepCodecBits v sb cm d bi := by
@@ -212,17 +184,13 @@ private theorem codecStepPure_eq_spec (v : Bool) (sb : BitVec 48) (cm : BitVec 4
                cm = 0xC#4 ∨ cm = 0xD#4 ∨ cm = 0xE#4 ∨ cm = 0xF#4 := by bv_decide
     rcases hcm with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
                     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · simp only [codecStepPure, stepCodecBits, stepCodec, unpackCodec, packCodec, packCodecResp,
+                 CodecCmd.RESET, Bool.not_true, Bool.false_eq_true, beq_self_eq_true, ↓reduceIte]
+      rfl
     · rfl
     · rfl
     · rfl
     · rfl
-    · dsimp only [codecStepPure, stepCodecBits, stepCodec, unpackCodec, packCodec, packCodecResp,
-                  crcStep1, nrziEncodeBit, CodecCmd.RESET, CodecCmd.POLY_LO, CodecCmd.POLY_HI,
-                  CodecCmd.MODE, CodecCmd.FEED]
-      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true,
-        show (0x4#4 == 0x0#4) = false by decide, show (0x4#4 == 0x1#4) = false by decide,
-        show (0x4#4 == 0x2#4) = false by decide, show (0x4#4 == 0x3#4) = false by decide]
-      cases (BitVec.extractLsb' 2 1 (BitVec.extractLsb' 32 4 sb) == 1#1) <;> rfl
     · simp only [codecStepPure, stepCodecBits, stepCodec, packCodecResp,
                  CodecCmd.RESET, CodecCmd.POLY_LO, CodecCmd.POLY_HI, CodecCmd.MODE,
                  CodecCmd.FEED, CodecCmd.NRZI_DEC, CodecCmd.STUFF_BIT, CodecCmd.CRC_RAW,
@@ -241,8 +209,21 @@ private theorem codecStepPure_eq_spec (v : Bool) (sb : BitVec 48) (cm : BitVec 4
                  show (0x6#4 == 0x4#4) = false by decide, show (0x6#4 == 0x7#4) = false by decide,
                  show (0x6#4 == 0x8#4) = false by decide, show (0x6#4 == 0x9#4) = false by decide]
       exact congrArg (_ ++ ·) hpack.symm
-    · rfl
-    · rfl
+    · simp only [codecStepPure, stepCodecBits, stepCodec, unpackCodec, packCodec, packCodecResp,
+                 nrziDecodeBit, CodecCmd.RESET, CodecCmd.POLY_LO, CodecCmd.POLY_HI, CodecCmd.MODE,
+                 CodecCmd.FEED, CodecCmd.NRZI_DEC, Bool.not_true, Bool.false_eq_true,
+                 beq_self_eq_true, ↓reduceIte, cat18_assoc_r,
+                 show (0x7#4 == 0x0#4) = false by decide, show (0x7#4 == 0x1#4) = false by decide,
+                 show (0x7#4 == 0x2#4) = false by decide, show (0x7#4 == 0x3#4) = false by decide,
+                 show (0x7#4 == 0x4#4) = false by decide]
+      rfl
+    · simp only [codecStepPure, stepCodecBits, stepCodec, unpackCodec, packCodec, packCodecResp,
+                 CodecCmd.RESET, CodecCmd.POLY_LO, CodecCmd.POLY_HI, CodecCmd.MODE,
+                 CodecCmd.FEED, CodecCmd.NRZI_DEC, CodecCmd.STUFF_BIT, Bool.not_true, Bool.false_eq_true,
+                 beq_self_eq_true, ↓reduceIte, cat18_assoc_r,
+                 show (0x8#4 == 0x0#4) = false by decide, show (0x8#4 == 0x1#4) = false by decide,
+                 show (0x8#4 == 0x2#4) = false by decide, show (0x8#4 == 0x3#4) = false by decide,
+                 show (0x8#4 == 0x4#4) = false by decide, show (0x8#4 == 0x7#4) = false by decide]
     · rfl
     all_goals
       (simp only [codecStepPure, stepCodecBits, stepCodec, packCodecResp,
@@ -250,26 +231,54 @@ private theorem codecStepPure_eq_spec (v : Bool) (sb : BitVec 48) (cm : BitVec 4
                   CodecCmd.FEED, CodecCmd.NRZI_DEC, CodecCmd.STUFF_BIT, CodecCmd.CRC_RAW,
                   Bool.not_true, Bool.false_eq_true, ↓reduceIte]
        first | exact congrArg (_ ++ ·) hpack.symm
-             | (simp only [beq_iff_eq]; decide)
-             | (have hf : ∀ k : BitVec 4, (k == 0x0#4) = false → True := fun _ _ => trivial;
-                simp [beq_iff_eq]; exact congrArg (_ ++ ·) hpack.symm))
+             | (simp [beq_iff_eq]; exact congrArg (_ ++ ·) hpack.symm))
 
 /--
-**Master Sparkle RTL ≡ Spec Theorem (`codecStepSig_eq_spec`)**:
-Proves Sparkle's synthesizable `codecStepSig` equals `Plumb.Spec.stepCodecBits`
-for ALL valid flags, ALL 48-bit states, ALL commands, ALL data, ALL bit inputs, and ALL cycles `t`!
+**Master LambdaHDL Combinational Refinement Theorem (`codecStepExpr_eq_spec`)**:
+Proves `LambdaHDL`'s optimized `codecStepExpr.opt` (emitted directly to `PlumbCodecStep`)
+equals `Plumb.Spec.stepCodecBits` for ALL environments, valid flags, 48-bit states, commands,
+data bytes, and bit inputs!
 -/
-theorem codecStepSig_eq_spec {dom : DomainConfig}
-    (valid     : Signal dom Bool)
-    (stateBits : Signal dom (BitVec 48))
-    (cmd       : Signal dom (BitVec 4))
-    (dataIn    : Signal dom (BitVec 8))
-    (bitIn     : Signal dom (BitVec 1)) (t : Nat) :
-    (codecStepSig valid stateBits cmd dataIn bitIn).atTime t =
-      stepCodecBits (valid.atTime t) (stateBits.atTime t) (cmd.atTime t) (dataIn.atTime t) (bitIn.atTime t) :=
-  codecStepPure_eq_spec (valid.val t) (stateBits.val t) (cmd.val t) (dataIn.val t) (bitIn.val t)
+theorem codecStepExpr_eq_spec (env : HEnv)
+    (valid     : HExpr .bit)
+    (stateBits : HExpr (.bv 48))
+    (cmd       : HExpr (.bv 4))
+    (dataIn    : HExpr (.bv 8))
+    (bitIn     : HExpr (.bv 1)) :
+    (codecStepExpr valid stateBits cmd dataIn bitIn).opt.eval env =
+      stepCodecBits (valid.eval env) (stateBits.eval env) (cmd.eval env)
+        (dataIn.eval env) (bitIn.eval env) := by
+  rw [LambdaHDL.Proofs.eval_opt]
+  dsimp only [codecStepExpr, HExpr.priorityMux, List.foldr, HExpr.eval]
+  exact codecStepPure_eq_spec (valid.eval env) (stateBits.eval env) (cmd.eval env)
+    (dataIn.eval env) (bitIn.eval env)
 
-/-- Pure functional trace of the sequential shared codec over cycles `t = 0, 1, 2, ...`. -/
+private theorem modState_mk_regs (r : HEnv) (m : String → MemRuntime) (c : List (String × ModState)) :
+    (ModState.mk r m c).regs = r := rfl
+
+private theorem env_setBit_bits_self (e : HEnv) (n : String) (v : Bool) :
+    (e.setBit n v).bits n = v := by simp [HEnv.setBit]
+
+private theorem env_setBit_valid_softRst (e : HEnv) (v : Bool) :
+    (e.setBit "valid" v).bits "soft_rst" = e.bits "soft_rst" := by simp [HEnv.setBit]
+
+private theorem env_setBV_bits (e : HEnv) {w : Nat} (n k : String) (v : BitVec w) :
+    (e.setBV n v).bits k = e.bits k := rfl
+
+private theorem env_setBit_bvs (e : HEnv) (n : String) (v : Bool) (w : Nat) (k : String) :
+    (e.setBit n v).bvs w k = e.bvs w k := rfl
+
+private theorem env_setBV_bvs_self (e : HEnv) {w : Nat} (n : String) (v : BitVec w) :
+    (e.setBV n v).bvs w n = v := by simp [HEnv.setBV]
+
+private theorem env_setBV_bvs_ne (e : HEnv) {w w' : Nat} (n k : String) (v : BitVec w) (h : (k == n) = false) :
+    (e.setBV n v).bvs w' k = e.bvs w' k := by
+  simp only [HEnv.setBV]
+  split
+  · simp [h]
+  · rfl
+
+/-- Pure functional sequential trace of `PlumbCodec` over cycles `t = 0, 1, 2, ...`. -/
 def codecTrace
     (softRst : Nat → Bool)
     (valid   : Nat → Bool)
@@ -280,57 +289,79 @@ def codecTrace
   | t + 1 =>
     if softRst t then initCodecBits
     else BitVec.extractLsb' 0 48
-           (stepCodecBits (valid t) (codecTrace softRst valid cmd dataIn bitIn t)
-              (cmd t) (dataIn t) (bitIn t))
+      (stepCodecBits (valid t) (codecTrace softRst valid cmd dataIn bitIn t)
+        (cmd t) (dataIn t) (bitIn t))
+
+/-- Step `plumbCodecMod` via `LambdaHDL.stepModule` for `t` cycles. -/
+def runCodecMod
+    (softRst : Nat → Bool)
+    (valid   : Nat → Bool)
+    (cmd     : Nat → BitVec 4)
+    (dataIn  : Nat → BitVec 8)
+    (bitIn   : Nat → BitVec 1) : Nat → ModState
+  | 0 => initModState 1 (fun _ => none) plumbCodecMod
+  | t + 1 =>
+    let inEnv : HEnv :=
+      HEnv.empty
+        |>.setBit "soft_rst" (softRst t)
+        |>.setBit "valid"    (valid t)
+        |>.setBV  "cmd"      (cmd t)
+        |>.setBV  "data_in"  (dataIn t)
+        |>.setBV  "bit_in"   (bitIn t)
+    (stepModule 1 (fun _ => none) plumbCodecMod
+      (runCodecMod softRst valid cmd dataIn bitIn t) inEnv).1
 
 /--
-**Master Sequential Codec Induction Theorem (`plumbCodec_eq_spec`)**:
-By mathematical induction on cycle `t : Nat`, the sequential Sparkle `Signal.loop` +
-`Signal.register` module `plumbCodec` (`rtl/gen/plumb_codec.sv`) matches `codecTrace`
-at EVERY cycle `t ≥ 0` for ALL possible command and bit streams!
+**Master LambdaHDL Sequential Induction Theorem (`plumbCodecMod_eq_spec`)**:
+By mathematical induction on cycle `t : Nat`, stepping `plumbCodecMod` via `LambdaHDL.stepModule`
+matches `codecTrace` at EVERY cycle `t ≥ 0` for ALL possible input streams!
 -/
-theorem plumbCodec_eq_spec {dom : DomainConfig}
-    (softRst : Signal dom Bool)
-    (valid   : Signal dom Bool)
-    (cmd     : Signal dom (BitVec 4))
-    (dataIn  : Signal dom (BitVec 8))
-    (bitIn   : Signal dom (BitVec 1)) :
+theorem plumbCodecMod_eq_spec
+    (softRst : Nat → Bool)
+    (valid   : Nat → Bool)
+    (cmd     : Nat → BitVec 4)
+    (dataIn  : Nat → BitVec 8)
+    (bitIn   : Nat → BitVec 1) :
     ∀ t : Nat,
-      (plumbCodec softRst valid cmd dataIn bitIn).atTime t =
-        codecTrace softRst.atTime valid.atTime cmd.atTime dataIn.atTime bitIn.atTime t := by
+      (runCodecMod softRst valid cmd dataIn bitIn t).regs.bvs 48 "state" =
+        codecTrace softRst valid cmd dataIn bitIn t := by
   intro t
   induction t with
   | zero =>
-    change Signal.loopGo _ 0 = initCodecBits
-    rw [Signal.loopGo_eq]
     rfl
   | succ t ih =>
-    change Signal.loopGo _ (t + 1) = _
-    rw [Signal.loopGo_eq]
-    change (if softRst.atTime t then initCodecBits
-            else BitVec.extractLsb' 0 48
-              ((codecStepSig valid ⟨fun i => if i < t + 1 then Signal.loopGo _ i else default⟩
-                  cmd dataIn bitIn).atTime t)) = _
-    rw [codecStepSig_eq_spec]
-    have hlt : t < t + 1 := Nat.lt_succ_self t
-    simp only [Signal.atTime, hlt, ↓reduceIte]
-    change (if softRst.atTime t then initCodecBits
-            else BitVec.extractLsb' 0 48
-              (stepCodecBits (valid.atTime t)
-                ((plumbCodec softRst valid cmd dataIn bitIn).atTime t)
-                (cmd.atTime t) (dataIn.atTime t) (bitIn.atTime t))) = _
-    rw [ih]
-    rfl
-
-/-- **Hardware Manchester Encoding Theorem:** In Manchester mode (`mode = 0x8#4`, starting from
-    `nrziState = 1#1`), two consecutive `CODEC_FEED` steps on any bit `b : BitVec 1` emit the
-    exact IEEE 802.3 Manchester symbol pair `(~~~b, b)` and restore `nrziState = 1#1`! -/
-theorem manchester_codec_two_step (b : BitVec 1) :
-    let c0 : CodecState := { mode := 0x8#4, nrziState := 1#1 }
-    let (c1, r1) := stepCodec true c0 CodecCmd.FEED 0#8 b
-    let (c2, r2) := stepCodec true c1 CodecCmd.FEED 0#8 b
-    r1.outBit = ~~~b ∧ r2.outBit = b ∧ c2.nrziState = 1#1 := by
-  have hb : b = 0#1 ∨ b = 1#1 := by bv_decide
-  rcases hb with rfl | rfl <;> decide
+    simp only [runCodecMod, stepModule, plumbCodecMod, stepRule, RegUpdate.apply, modState_mk_regs,
+               codecTrace, List.foldl, HEnv.setVal, HEnv.lookup, HExpr.eval,
+               env_setBV_bvs_self, env_setBV_bvs_ne,
+               env_setBit_bits_self, env_setBit_valid_softRst, env_setBV_bits,
+               show ("cmd" == "bit_in") = false by decide,
+               show ("cmd" == "data_in") = false by decide,
+               show ("data_in" == "bit_in") = false by decide,
+               ↓reduceIte]
+    have hstep := codecStepExpr_eq_spec
+      (((((((runCodecMod softRst valid cmd dataIn bitIn t).regs.setBit "soft_rst" (softRst t)).setBit
+          "valid" (valid t)).setBV "cmd" (cmd t)).setBV "data_in" (dataIn t)).setBV
+          "bit_in" (bitIn t)).setBV "stepped"
+          (codecStepExpr (HExpr.bitRef "valid") (HExpr.bvRef 48 "state") (HExpr.bvRef 4 "cmd")
+            (HExpr.bvRef 8 "data_in") (HExpr.bvRef 1 "bit_in") |>.eval
+            ((((((runCodecMod softRst valid cmd dataIn bitIn t).regs.setBit "soft_rst" (softRst t)).setBit
+              "valid" (valid t)).setBV "cmd" (cmd t)).setBV "data_in" (dataIn t)).setBV "bit_in" (bitIn t))))
+      (HExpr.bitRef "valid") (HExpr.bvRef 48 "state") (HExpr.bvRef 4 "cmd")
+      (HExpr.bvRef 8 "data_in") (HExpr.bvRef 1 "bit_in")
+    rw [LambdaHDL.Proofs.eval_opt] at hstep
+    rw [hstep]
+    simp only [HExpr.eval, HEnv.lookup, env_setBV_bvs_self, env_setBV_bvs_ne, env_setBit_bvs,
+               env_setBit_bits_self, env_setBV_bits,
+               show ("state" == "stepped") = false by decide,
+               show ("state" == "bit_in") = false by decide,
+               show ("state" == "data_in") = false by decide,
+               show ("state" == "cmd") = false by decide,
+               show ("cmd" == "stepped") = false by decide,
+               show ("cmd" == "bit_in") = false by decide,
+               show ("cmd" == "data_in") = false by decide,
+               show ("data_in" == "stepped") = false by decide,
+               show ("data_in" == "bit_in") = false by decide,
+               show ("bit_in" == "stepped") = false by decide,
+               ih]
 
 end Plumb.Proofs

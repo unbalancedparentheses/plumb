@@ -17,10 +17,11 @@
 
 ## 2. Local Toolchain Installation
 
-### Lean 4 + Sparkle
+### Lean 4 + LambdaHDL
 ```bash
-curl https://elan.lean-lang.org/elan-init.sh -sSf | sh
-# Then add Sparkle (https://github.com/Verilean/sparkle) as a Lake dependency in lean/lakefile.lean
+nix develop
+# Or install via elan (Lean 4.32.1); lakefile.lean pulls LambdaHDL automatically:
+#   https://github.com/unbalancedparentheses/lambda-hdl
 ```
 
 ### Simulation & Testbench (`cocotb` + `pytest`)
@@ -50,7 +51,7 @@ source oss-cad-suite/environment
 - **Silicon delivery:** Tiny Tapeout lists **TTIHP27a** shipping around **Q1 2028** (not 2027).
 - **Software is required:** An assembler/toolchain plus example programs is an explicit competition deliverable, not an optional bonus.
 - **Registering ≠ entering:** The Google Form is for updates only; actual entry happens through the final submission form published later.
-- **Open question to test in Week 0–1:** Confirm Sparkle-generated Verilog passes the Tiny Tapeout IHP LibreLane flow and precheck cleanly.
+- **Open question to test in Week 0–1:** Confirm LambdaHDL-generated SystemVerilog passes the Tiny Tapeout IHP LibreLane flow and precheck cleanly.
 
 ---
 
@@ -60,7 +61,7 @@ source oss-cad-suite/environment
 - Tiny Tapeout competition page, pinouts, Pmod specs, FPGA-to-ASIC guide, shuttle schedule: https://tinytapeout.com
 - IHP Verilog submission template: https://github.com/TinyTapeout/ttihp-verilog-template
 - Adding an IHP SRAM macro to a CMOS5L tile (Ken Pettit): search Tiny Tapeout / Ken Pettit CMOS5L SRAM walkthrough
-- Sparkle (Lean 4 HDL): https://github.com/Verilean/sparkle
+- LambdaHDL (Lean 4 HDL): https://github.com/unbalancedparentheses/lambda-hdl
 - Concrete (LambdaClass verified systems language): https://github.com/lambdaclass/concrete
 
 ---
@@ -69,7 +70,6 @@ source oss-cad-suite/environment
 
 Useful collaborators, advisors, and prior-art references in Lean-verified hardware:
 
-- **Junji Hashimoto** (`@junjihashimoto3` / `Verilean/sparkle`) — Creator of Sparkle; top priority contact for Sparkle + Tiny Tapeout flow questions.
 - **Satnam Singh** (`@satnam6502`, Harmonic) — Lean hardware DSL with layout proofs (Ruby/Lava lineage).
 - **Jason Hickey** (`github.com/jyh`) — SaltWorks & Lean-to-SAT Tiny Tapeout designs; direct real-silicon lessons on what fails when parts aren't verified.
 - **LFG Labs (`leanSilicon LSC-1`)** (`github.com/lfglabs-dev/lean-silicon`) — Lean-verified coprocessor running on ULX3S and targeting Tiny Tapeout.

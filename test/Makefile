@@ -10,11 +10,11 @@ TOPLEVEL_LANG ?= verilog
 
 SRC_DIR = $(CURDIR)/../src
 PROJECT_SOURCES = \
-	Plumb_RTL_plumbLane.sv \
-	Plumb_RTL_plumbCodec.sv \
-	Plumb_RTL_codecStepSig.sv \
-	Plumb_RTL_route16Sig.sv \
-	Plumb_RTL_eventXbarSig.sv \
+	PlumbPinXbar.sv \
+	PlumbEventXbar.sv \
+	PlumbCodecStep.sv \
+	PlumbLaneStep.sv \
+	PlumbCore.sv \
 	tt_um_plumb.sv
 
 ifneq ($(GATES),yes)

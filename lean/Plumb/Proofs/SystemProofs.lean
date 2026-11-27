@@ -1,4 +1,6 @@
+import LambdaHDL
 import Plumb.Spec.System
+import Plumb.RTL.System
 
 /-!
 # Full-Chip System Safety Proofs (`Plumb.Proofs.SystemProofs`)
@@ -79,5 +81,16 @@ theorem stepChip_disabled_lanes_isolated (st : ChipState) (uiIn uioIn : BitVec 8
     simp [this, stepLane]
   · intro h3; have : (BitVec.extractLsb' 3 1 st.laneEn == 1#1) = false := by rw [h3]; decide
     simp [this, stepLane]
+
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 800000 in
+/-- **Full-Chip LambdaHDL Static Well-Formedness Theorem (`plumbDesign_wf`)**:
+    Proves at Lean compile time that the ENTIRE hierarchical 4-lane `LambdaHDL` ASIC
+    (`PlumbCore` + 4 × `PlumbLaneStep` + `PlumbCodecStep` + 3 × `PlumbPinXbar` + `PlumbEventXbar`
+    + 4 × 64×16 `combLUT` IMEMs) has zero duplicate declarations, zero undefined/ill-typed
+    references, zero combinational loops, and exact submodule port/type agreement! -/
+theorem plumbDesign_wf :
+    LambdaHDL.Check.checkDesign Plumb.RTL.plumbDesign = .ok () :=
+  rfl
 
 end Plumb.Proofs

@@ -1,77 +1,65 @@
 import Std.Tactic.BVDecide
+import LambdaHDL
 import Plumb.Spec.Crossbar
 import Plumb.RTL.Crossbar
 
 /-!
-# Machine-Checked Proofs for Pin Crossbar & Inter-Lane Event Crossbar (`Plumb.Proofs.CrossbarProofs`)
+# Machine-Checked LambdaHDL Proofs for Pin & Event Crossbars (`Plumb.Proofs.CrossbarProofs`)
 
 Zero `sorry`s, pure Lean kernel axioms only. Proves:
-1. Bit-exact equivalence between Sparkle `route16Sig` / `eventXbarSig` and `Plumb.Spec.Crossbar`.
+1. Bit-exact equivalence between `LambdaHDL` `route16Expr` / `eventXbarExpr` (and their
+   optimized ASTs via `LambdaHDL.Proofs.eval_opt`) and `Plumb.Spec.Crossbar`.
 2. Reset identity routing (`route16 src identitySel64 = src`).
-3. Crossbar channel isolation (non-interference between unselected pins).
-4. Reprogramming readback (`setSel64` sets the exact 4-bit channel cleanly).
+3. Crossbar channel isolation & `setSel64` reprogramming readback.
 -/
 
 namespace Plumb.Proofs
 
-open Sparkle.Core.Domain
-open Sparkle.Core.Signal
+open LambdaHDL
 open Plumb.Spec
 open Plumb.RTL
 
 private theorem mux16_bv_eq (bits : BitVec 16) (sel : BitVec 4) :
-    (if sel == 0x0#4 then BitVec.extractLsb' 0 1 bits
-     else if sel == 0x1#4 then BitVec.extractLsb' 1 1 bits
-     else if sel == 0x2#4 then BitVec.extractLsb' 2 1 bits
-     else if sel == 0x3#4 then BitVec.extractLsb' 3 1 bits
-     else if sel == 0x4#4 then BitVec.extractLsb' 4 1 bits
-     else if sel == 0x5#4 then BitVec.extractLsb' 5 1 bits
-     else if sel == 0x6#4 then BitVec.extractLsb' 6 1 bits
-     else if sel == 0x7#4 then BitVec.extractLsb' 7 1 bits
-     else if sel == 0x8#4 then BitVec.extractLsb' 8 1 bits
-     else if sel == 0x9#4 then BitVec.extractLsb' 9 1 bits
-     else if sel == 0xA#4 then BitVec.extractLsb' 10 1 bits
-     else if sel == 0xB#4 then BitVec.extractLsb' 11 1 bits
-     else if sel == 0xC#4 then BitVec.extractLsb' 12 1 bits
-     else if sel == 0xD#4 then BitVec.extractLsb' 13 1 bits
-     else if sel == 0xE#4 then BitVec.extractLsb' 14 1 bits
+    (if (sel == 0x0#4) = true then BitVec.extractLsb' 0 1 bits
+     else if (sel == 0x1#4) = true then BitVec.extractLsb' 1 1 bits
+     else if (sel == 0x2#4) = true then BitVec.extractLsb' 2 1 bits
+     else if (sel == 0x3#4) = true then BitVec.extractLsb' 3 1 bits
+     else if (sel == 0x4#4) = true then BitVec.extractLsb' 4 1 bits
+     else if (sel == 0x5#4) = true then BitVec.extractLsb' 5 1 bits
+     else if (sel == 0x6#4) = true then BitVec.extractLsb' 6 1 bits
+     else if (sel == 0x7#4) = true then BitVec.extractLsb' 7 1 bits
+     else if (sel == 0x8#4) = true then BitVec.extractLsb' 8 1 bits
+     else if (sel == 0x9#4) = true then BitVec.extractLsb' 9 1 bits
+     else if (sel == 0xA#4) = true then BitVec.extractLsb' 10 1 bits
+     else if (sel == 0xB#4) = true then BitVec.extractLsb' 11 1 bits
+     else if (sel == 0xC#4) = true then BitVec.extractLsb' 12 1 bits
+     else if (sel == 0xD#4) = true then BitVec.extractLsb' 13 1 bits
+     else if (sel == 0xE#4) = true then BitVec.extractLsb' 14 1 bits
      else BitVec.extractLsb' 15 1 bits) = mux16 bits sel := by
   unfold mux16
   bv_decide
 
-/-- Sparkle `mux16Sig` matches `Plumb.Spec.mux16` for ALL 16-bit vectors, selectors, and cycles `t`. -/
-theorem mux16Sig_eq_spec {dom : DomainConfig}
-    (bits : Signal dom (BitVec 16))
-    (sel  : Signal dom (BitVec 4)) (t : Nat) :
-    (mux16Sig bits sel).atTime t = mux16 (bits.atTime t) (sel.atTime t) := by
-  exact mux16_bv_eq (bits.val t) (sel.val t)
+/-- `LambdaHDL` `mux16Expr` evaluates identically to `Plumb.Spec.mux16` for ALL environments. -/
+theorem mux16Expr_eq_spec (env : HEnv) (bits : HExpr (.bv 16)) (sel : HExpr (.bv 4)) :
+    (mux16Expr bits sel).eval env = mux16 (bits.eval env) (sel.eval env) := by
+  dsimp only [mux16Expr, HExpr.priorityMux, List.foldr, HExpr.eval]
+  exact mux16_bv_eq (bits.eval env) (sel.eval env)
 
-/-- Sparkle `route16Sig` matches `Plumb.Spec.route16` for ALL inputs, routing configs, and cycles `t`. -/
-theorem route16Sig_eq_spec {dom : DomainConfig}
-    (src   : Signal dom (BitVec 16))
-    (sel64 : Signal dom (BitVec 64)) (t : Nat) :
-    (route16Sig src sel64).atTime t = route16 (src.atTime t) (sel64.atTime t) := by
-  unfold route16Sig
-  change
-    ((mux16Sig src (sel64.map (BitVec.extractLsb' 60 4 ·))).atTime t ++
-     (mux16Sig src (sel64.map (BitVec.extractLsb' 56 4 ·))).atTime t ++
-     (mux16Sig src (sel64.map (BitVec.extractLsb' 52 4 ·))).atTime t ++
-     (mux16Sig src (sel64.map (BitVec.extractLsb' 48 4 ·))).atTime t ++
-     (mux16Sig src (sel64.map (BitVec.extractLsb' 44 4 ·))).atTime t ++
-     (mux16Sig src (sel64.map (BitVec.extractLsb' 40 4 ·))).atTime t ++
-     (mux16Sig src (sel64.map (BitVec.extractLsb' 36 4 ·))).atTime t ++
-     (mux16Sig src (sel64.map (BitVec.extractLsb' 32 4 ·))).atTime t ++
-     (mux16Sig src (sel64.map (BitVec.extractLsb' 28 4 ·))).atTime t ++
-     (mux16Sig src (sel64.map (BitVec.extractLsb' 24 4 ·))).atTime t ++
-     (mux16Sig src (sel64.map (BitVec.extractLsb' 20 4 ·))).atTime t ++
-     (mux16Sig src (sel64.map (BitVec.extractLsb' 16 4 ·))).atTime t ++
-     (mux16Sig src (sel64.map (BitVec.extractLsb' 12 4 ·))).atTime t ++
-     (mux16Sig src (sel64.map (BitVec.extractLsb' 8  4 ·))).atTime t ++
-     (mux16Sig src (sel64.map (BitVec.extractLsb' 4  4 ·))).atTime t ++
-     (mux16Sig src (sel64.map (BitVec.extractLsb' 0  4 ·))).atTime t) =
-    route16 (src.atTime t) (sel64.atTime t)
-  simp only [mux16Sig_eq_spec]
-  rfl
+private theorem cat16_assoc (b15 b14 b13 b12 b11 b10 b9 b8 b7 b6 b5 b4 b3 b2 b1 b0 : BitVec 1) :
+    b15 ++ (b14 ++ (b13 ++ (b12 ++ (b11 ++ (b10 ++ (b9 ++ (b8 ++
+    (b7 ++ (b6 ++ (b5 ++ (b4 ++ (b3 ++ (b2 ++ (b1 ++ b0)))))))))))))) =
+    b15 ++ b14 ++ b13 ++ b12 ++ b11 ++ b10 ++ b9 ++ b8 ++
+    b7 ++ b6 ++ b5 ++ b4 ++ b3 ++ b2 ++ b1 ++ b0 := by
+  bv_decide
+
+/-- `LambdaHDL` `route16Expr` (and its optimized IR emitted to `PlumbPinXbar`) matches
+    `Plumb.Spec.route16` for ALL 16-bit inputs and ALL 64-bit routing tables! -/
+theorem route16Expr_eq_spec (env : HEnv) (src : HExpr (.bv 16)) (sel64 : HExpr (.bv 64)) :
+    (route16Expr src sel64).opt.eval env = route16 (src.eval env) (sel64.eval env) := by
+  rw [LambdaHDL.Proofs.eval_opt]
+  dsimp only [route16Expr, route16, HExpr.eval]
+  simp only [mux16Expr_eq_spec, HExpr.eval]
+  apply cat16_assoc
 
 /-- Default reset crossbar (`identitySel64`) is the exact identity permutation on all 16 pins. -/
 theorem route16_identity (src : BitVec 16) :
@@ -96,11 +84,12 @@ theorem setSel64_readback (sel64 : BitVec 64) (idx val : BitVec 4) :
   rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
                 rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> bv_decide
 
-/-- Sparkle `eventXbarSig` matches `Plumb.Spec.eventXbar` at every cycle `t`. -/
-theorem eventXbarSig_eq_spec {dom : DomainConfig}
-    (e0 e1 e2 e3 : Signal dom (BitVec 4)) (t : Nat) :
-    (eventXbarSig e0 e1 e2 e3).atTime t =
-      eventXbar (e0.atTime t) (e1.atTime t) (e2.atTime t) (e3.atTime t) := by
+/-- `LambdaHDL` `eventXbarExpr` (and its optimized IR emitted to `PlumbEventXbar`)
+    matches `Plumb.Spec.eventXbar` for ALL environments! -/
+theorem eventXbarExpr_eq_spec (env : HEnv) (e0 e1 e2 e3 : HExpr (.bv 4)) :
+    (eventXbarExpr e0 e1 e2 e3).opt.eval env =
+      eventXbar (e0.eval env) (e1.eval env) (e2.eval env) (e3.eval env) := by
+  rw [LambdaHDL.Proofs.eval_opt]
   rfl
 
 /-- Any lane asserting an event mask guarantees that mask appears on the global event bus. -/

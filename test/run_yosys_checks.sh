@@ -4,10 +4,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-SRCS="src/Plumb_RTL_plumbLane.sv src/Plumb_RTL_plumbCodec.sv src/Plumb_RTL_codecStepSig.sv src/Plumb_RTL_route16Sig.sv src/Plumb_RTL_eventXbarSig.sv src/tt_um_plumb.sv"
+SRCS="src/PlumbPinXbar.sv src/PlumbEventXbar.sv src/PlumbCodecStep.sv src/PlumbLaneStep.sv src/PlumbCore.sv src/tt_um_plumb.sv"
 mkdir -p build/yosys
 
-echo "=== [1/6] Synthesizing full tt_um_plumb ASIC (src/*.sv) and writing post-synthesis gate netlist ==="
+echo "=== [1/6] Synthesizing full tt_um_plumb ASIC (LambdaHDL src/*.sv) and writing gate netlist ==="
 yosys -p "
   read_verilog -sv $SRCS
   hierarchy -check -top tt_um_plumb
@@ -17,121 +17,125 @@ yosys -p "
 " > build/yosys/synth_stat.txt
 tail -n 35 build/yosys/synth_stat.txt
 
-echo "=== [2/6] Yosys SAT Equivalence: Plumb_RTL_laneStepSig (RTL === Gate Netlist) ==="
+echo "=== [2/6] Yosys SAT Equivalence: PlumbLaneStep (RTL === Gate Netlist) ==="
 yosys -q -p "
   read_verilog -sv rtl/gen/plumb_lane_step.sv
-  prep -top Plumb_RTL_laneStepSig
+  prep -top PlumbLaneStep
   design -stash gold
   read_verilog -sv rtl/gen/plumb_lane_step.sv
-  synth -top Plumb_RTL_laneStepSig
+  synth -top PlumbLaneStep
   design -stash gate
-  design -copy-from gold -as gold Plumb_RTL_laneStepSig
-  design -copy-from gate -as gate Plumb_RTL_laneStepSig
+  design -copy-from gold -as gold PlumbLaneStep
+  design -copy-from gate -as gate PlumbLaneStep
   miter -equiv -flatten -make_assert gold gate miter
   sat -verify -prove-asserts -show-inputs -show-outputs miter
 "
-echo "PASS: Plumb_RTL_laneStepSig RTL === Synthesized Gate Netlist (SAT proven!)"
+echo "PASS: PlumbLaneStep RTL === Synthesized Gate Netlist (SAT proven!)"
 
-echo "=== [3/6] Yosys SAT Equivalence: Plumb_RTL_codecStepSig (RTL === Gate Netlist) ==="
+echo "=== [3/6] Yosys SAT Equivalence: PlumbCodecStep (RTL === Gate Netlist) ==="
 yosys -q -p "
   read_verilog -sv rtl/gen/plumb_codec_step.sv
-  prep -top Plumb_RTL_codecStepSig
+  prep -top PlumbCodecStep
   design -stash gold
   read_verilog -sv rtl/gen/plumb_codec_step.sv
-  synth -top Plumb_RTL_codecStepSig
+  synth -top PlumbCodecStep
   design -stash gate
-  design -copy-from gold -as gold Plumb_RTL_codecStepSig
-  design -copy-from gate -as gate Plumb_RTL_codecStepSig
+  design -copy-from gold -as gold PlumbCodecStep
+  design -copy-from gate -as gate PlumbCodecStep
   miter -equiv -flatten -make_assert gold gate miter
   sat -verify -prove-asserts -show-inputs -show-outputs miter
 "
-echo "PASS: Plumb_RTL_codecStepSig RTL === Synthesized Gate Netlist (SAT proven!)"
+echo "PASS: PlumbCodecStep RTL === Synthesized Gate Netlist (SAT proven!)"
 
-echo "=== [4/6] Yosys SAT Equivalence: Pin Crossbar & Event Crossbar (RTL === Gate Netlist) ==="
+echo "=== [4/6] Yosys SAT Equivalence: PlumbPinXbar & PlumbEventXbar (RTL === Gate Netlist) ==="
 yosys -q -p "
   read_verilog -sv rtl/gen/plumb_pin_xbar.sv
-  prep -top Plumb_RTL_route16Sig
+  prep -top PlumbPinXbar
   design -stash gold
   read_verilog -sv rtl/gen/plumb_pin_xbar.sv
-  synth -top Plumb_RTL_route16Sig
+  synth -top PlumbPinXbar
   design -stash gate
-  design -copy-from gold -as gold Plumb_RTL_route16Sig
-  design -copy-from gate -as gate Plumb_RTL_route16Sig
+  design -copy-from gold -as gold PlumbPinXbar
+  design -copy-from gate -as gate PlumbPinXbar
   miter -equiv -flatten -make_assert gold gate miter
   sat -verify -prove-asserts -show-inputs -show-outputs miter
 "
 yosys -q -p "
   read_verilog -sv rtl/gen/plumb_event_xbar.sv
-  prep -top Plumb_RTL_eventXbarSig
+  prep -top PlumbEventXbar
   design -stash gold
   read_verilog -sv rtl/gen/plumb_event_xbar.sv
-  synth -top Plumb_RTL_eventXbarSig
+  synth -top PlumbEventXbar
   design -stash gate
-  design -copy-from gold -as gold Plumb_RTL_eventXbarSig
-  design -copy-from gate -as gate Plumb_RTL_eventXbarSig
+  design -copy-from gold -as gold PlumbEventXbar
+  design -copy-from gate -as gate PlumbEventXbar
   miter -equiv -flatten -make_assert gold gate miter
   sat -verify -prove-asserts -show-inputs -show-outputs miter
 "
-echo "PASS: Pin Crossbar & Event Crossbar RTL === Synthesized Gate Netlist (SAT proven!)"
+echo "PASS: PlumbPinXbar & PlumbEventXbar RTL === Synthesized Gate Netlist (SAT proven!)"
 
-echo "=== [5/6] Yosys Sequential SAT Equivalence: Plumb_RTL_plumbLane & Plumb_RTL_plumbCodec ==="
+echo "=== [5/6] Yosys Sequential SAT Induction: PlumbLane & PlumbCodec (RTL === Gate Netlist) ==="
 yosys -q -p "
   read_verilog -sv rtl/gen/plumb_lane.sv
-  prep -top Plumb_RTL_plumbLane
-  async2sync
+  prep -top PlumbLane
   design -stash gold
   read_verilog -sv rtl/gen/plumb_lane.sv
-  synth -top Plumb_RTL_plumbLane
-  async2sync
+  synth -top PlumbLane
   design -stash gate
-  design -copy-from gold -as gold Plumb_RTL_plumbLane
-  design -copy-from gate -as gate Plumb_RTL_plumbLane
+  design -copy-from gold -as gold PlumbLane
+  design -copy-from gate -as gate PlumbLane
   miter -equiv -flatten -make_assert gold gate miter
   sat -tempinduct -verify -prove-asserts -set-init-zero miter
 "
 yosys -q -p "
   read_verilog -sv rtl/gen/plumb_codec.sv
-  prep -top Plumb_RTL_plumbCodec
-  async2sync
+  prep -top PlumbCodec
   design -stash gold
   read_verilog -sv rtl/gen/plumb_codec.sv
-  synth -top Plumb_RTL_plumbCodec
-  async2sync
+  synth -top PlumbCodec
   design -stash gate
-  design -copy-from gold -as gold Plumb_RTL_plumbCodec
-  design -copy-from gate -as gate Plumb_RTL_plumbCodec
+  design -copy-from gold -as gold PlumbCodec
+  design -copy-from gate -as gate PlumbCodec
   miter -equiv -flatten -make_assert gold gate miter
-  sat -tempinduct -verify -prove-asserts -set-init-zero miter
+  sat -tempinduct -seq 2 -set-at 1 in_reset 1 -verify -prove-asserts miter
 "
-echo "PASS: Sequential Plumb_RTL_plumbLane & Plumb_RTL_plumbCodec RTL === Gate Netlist (SAT induction proven!)"
+echo "PASS: Sequential PlumbLane & PlumbCodec RTL === Gate Netlist (SAT induction proven!)"
 
-echo "=== [6/6] Yosys SAT Equivalence: Sparkle raw rtl/gen/*.sv === Tiny Tapeout sanitized src/*.sv ==="
+echo "=== [6/6] Yosys SAT Equivalence: Raw LambdaHDL rtl/gen/plumb_design.sv === Sanitized src/*.sv ==="
 yosys -q -p "
-  read_verilog -sv rtl/gen/plumb_lane.sv
-  prep -top Plumb_RTL_plumbLane
-  async2sync
+  read_verilog -sv rtl/gen/plumb_design.sv
+  prep -top PlumbLaneStep
   design -stash gold
-  read_verilog -sv src/Plumb_RTL_plumbLane.sv
-  prep -top Plumb_RTL_plumbLane
-  async2sync
+  read_verilog -sv src/PlumbLaneStep.sv
+  prep -top PlumbLaneStep
   design -stash gate
-  design -copy-from gold -as gold Plumb_RTL_plumbLane
-  design -copy-from gate -as gate Plumb_RTL_plumbLane
+  design -copy-from gold -as gold PlumbLaneStep
+  design -copy-from gate -as gate PlumbLaneStep
   miter -equiv -flatten -make_assert gold gate miter
-  sat -tempinduct -verify -prove-asserts -set-init-zero miter
+  sat -verify -prove-asserts -show-inputs -show-outputs miter
 "
 yosys -q -p "
-  read_verilog -sv rtl/gen/plumb_codec.sv
-  prep -top Plumb_RTL_plumbCodec
-  async2sync
+  read_verilog -sv rtl/gen/plumb_design.sv
+  prep -top PlumbCodecStep
   design -stash gold
-  read_verilog -sv src/Plumb_RTL_plumbCodec.sv
-  prep -top Plumb_RTL_plumbCodec
-  async2sync
+  read_verilog -sv src/PlumbCodecStep.sv
+  prep -top PlumbCodecStep
   design -stash gate
-  design -copy-from gold -as gold Plumb_RTL_plumbCodec
-  design -copy-from gate -as gate Plumb_RTL_plumbCodec
+  design -copy-from gold -as gold PlumbCodecStep
+  design -copy-from gate -as gate PlumbCodecStep
   miter -equiv -flatten -make_assert gold gate miter
-  sat -tempinduct -seq 2 -set-at 1 in_rst 1 -verify -prove-asserts miter
+  sat -verify -prove-asserts -show-inputs -show-outputs miter
 "
-echo "PASS: Sanitized Tiny Tapeout src/*.sv === Raw Sparkle rtl/gen/*.sv (SAT induction proven!)"
+yosys -q -p "
+  read_verilog -sv rtl/gen/plumb_design.sv
+  prep -top PlumbPinXbar
+  design -stash gold
+  read_verilog -sv src/PlumbPinXbar.sv
+  prep -top PlumbPinXbar
+  design -stash gate
+  design -copy-from gold -as gold PlumbPinXbar
+  design -copy-from gate -as gate PlumbPinXbar
+  miter -equiv -flatten -make_assert gold gate miter
+  sat -verify -prove-asserts -show-inputs -show-outputs miter
+"
+echo "PASS: Sanitized Tiny Tapeout src/*.sv === Raw LambdaHDL rtl/gen/plumb_design.sv (SAT proven!)"

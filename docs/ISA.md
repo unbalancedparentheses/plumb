@@ -5,7 +5,7 @@
 
 Plumb is a 4-lane, cycle-exact, 16-bit protocol processor architecture designed so that:
 1. Every instruction has a **deterministic, provable cycle count** (`1` cycle unless explicit `delay` or `WAIT*` stall).
-2. All lane execution, pin routing, event signaling, and line-coding semantics are formalized in **Lean 4** and proven bit-exact against **Sparkle** RTL.
+2. All lane execution, pin routing, event signaling, and line-coding semantics are formalized in **Lean 4** and proven bit-exact against **LambdaHDL** RTL.
 3. Common and stretch protocols (UART, SPI, I2C, Low-Speed USB, 1-Wire, MitM/fault injection) fit comfortably within 64 instructions per lane.
 
 ---

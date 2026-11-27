@@ -27,7 +27,7 @@
 | Rigol DHO804 oscilloscope (70 MHz, 4 ch) | 1 | $390 | Rigol NA / Amazon ($459 DigiKey list) | checked | Signal integrity & USB D+/D− edges (2-ch DHO802 is $314); silicon arrives ~Q1 2028 so not urgent for silicon itself |
 | Bench power supply with current limit | 1 | $75 | Amazon / local | estimate | Protects $235 ULX3S boards from wiring mistakes |
 | Pinecil V2 soldering iron ($26) + tips, flux, solder | 1 | $65 | pine64.com | estimate | Assembling Pmods and USB resistor networks |
-| Tang Nano 20K FPGA board | 2 | $86 | Amazon | checked | Cheap personal FPGA per contributor (Sparkle has targeted it) |
+| Tang Nano 20K FPGA board | 2 | $86 | Amazon | checked | Cheap personal FPGA per contributor (Gowin open-source toolchain) |
 | Digilent Cmod A7-35T FPGA board | 1 | $104 | DigiKey | checked | Xilinx cross-check (requires Vivado) |
 | 8-ch logic analyzer clones (sigrok-compatible) | 2 | $30 | Amazon / MercadoLibre | estimate | Cheap extra analyzers for UART/SPI/I2C |
 | Powered USB hub with per-port switches | 1 | $40 | Amazon | estimate | Protects host laptop ports during USB bring-up |

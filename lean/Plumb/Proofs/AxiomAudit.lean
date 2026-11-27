@@ -1,3 +1,4 @@
+import LambdaHDL
 import Plumb.Proofs.CrossbarProofs
 import Plumb.Proofs.CodecProofs
 import Plumb.Proofs.LaneProofs
@@ -7,23 +8,26 @@ import Plumb.Proofs.SystemProofs
 /-!
 # Formal Axiom Audit (`Plumb.Proofs.AxiomAudit`)
 
-Prints the exact axiom footprint of every headline theorem in Plumb so CI can
-mechanically verify that ZERO theorems depend on `sorryAx` or custom axioms.
+Prints the exact axiom footprint of every headline theorem in Plumb (26 theorems including
+`LambdaHDL.Proofs.eval_opt` and `plumbDesign_wf`) so CI mechanically verifies that
+ZERO theorems depend on `sorryAx` or custom axioms!
 -/
 
-#print axioms Plumb.Proofs.route16Sig_eq_spec
+#print axioms LambdaHDL.Proofs.eval_opt
+#print axioms Plumb.Proofs.plumbDesign_wf
+#print axioms Plumb.Proofs.route16Expr_eq_spec
 #print axioms Plumb.Proofs.route16_identity
 #print axioms Plumb.Proofs.setSel64_readback
-#print axioms Plumb.Proofs.eventXbarSig_eq_spec
-#print axioms Plumb.Proofs.codecStepSig_eq_spec
-#print axioms Plumb.Proofs.plumbCodec_eq_spec
+#print axioms Plumb.Proofs.eventXbarExpr_eq_spec
+#print axioms Plumb.Proofs.codecStepExpr_eq_spec
+#print axioms Plumb.Proofs.plumbCodecMod_eq_spec
 #print axioms Plumb.Proofs.nrzi_decode_encode
 #print axioms Plumb.Proofs.usb_crc5_zero_token
 #print axioms Plumb.Proofs.usb_crc16_universal_residue
 #print axioms Plumb.Proofs.usb_bitstuff_after_six_ones
 #print axioms Plumb.Proofs.manchester_codec_two_step
-#print axioms Plumb.Proofs.laneStepSig_eq_spec
-#print axioms Plumb.Proofs.plumbLane_eq_spec
+#print axioms Plumb.Proofs.laneStepExpr_eq_spec
+#print axioms Plumb.Proofs.plumbLaneMod_eq_spec
 #print axioms Plumb.Proofs.delay_preserves_state
 #print axioms Plumb.Proofs.uartTx_waveform_exact
 #print axioms Plumb.Proofs.spiMaster_waveform_exact

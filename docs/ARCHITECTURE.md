@@ -2,7 +2,7 @@
 
 ## 1. Tiny Tapeout Interface (`tt_um_plumb`)
 
-Plumb targets **Tiny Tapeout IHP 130nm CMOS5L** (`8×4` tiles, ~1.0 mm², ~32K logic cells, 60 MHz nominal clock):
+Plumb targets **Tiny Tapeout IHP 130nm CMOS5L** (`8×4` tiles, ~1.0 mm², ~32K logic cells, 50–60 MHz nominal clock):
 
 ```verilog
 module tt_um_plumb (
@@ -12,8 +12,8 @@ module tt_um_plumb (
     output wire [7:0] uio_out,  // Bidirectional outputs (phys out 8..15)
     output wire [7:0] uio_oe,   // Bidirectional OE (active high, phys out 8..15)
     input  wire       ena,      // Tiny Tapeout design enable
-    input  wire       clk,      // System clock (60 MHz target)
-    input  wire       rst_n     // Active-low reset
+    input  wire       clk,      // System clock (50 MHz nominal)
+    input  wire       rst_n     // Active-low synchronous reset
 );
 ```
 
@@ -28,30 +28,31 @@ Any lane's logical inputs or outputs can be dynamically rerouted to any of the 1
 
 ---
 
-## 2. Sparkle-Generated Verified Blocks
+## 2. Full-Chip LambdaHDL Hierarchy
 
-All core datapath and control blocks are written in **Sparkle (Lean 4 HDL)**, proven bit-exact against `lean/Plumb/Spec/*`, and emitted into `rtl/gen/`:
+The **entire** 4-lane chip hierarchy is written in **[LambdaHDL](https://github.com/unbalancedparentheses/lambda-hdl)** (deeply-embedded Lean 4 HDL), proven bit-exact against `lean/Plumb/Spec/*`, statically verified acyclic & well-typed by `LambdaHDL.Check.checkDesign` (`Plumb.Proofs.plumbDesign_wf`), and emitted directly to both **SystemVerilog** (`rtl/gen/plumb_design.sv`) and **FIRRTL 4.0** (`rtl/gen/plumb_design.fir`):
 
-| Module | Lean Source | Generated SV | Proof Theorem |
+| Module | Lean Source | Synced Tiny Tapeout SV | Proof Theorem |
 | --- | --- | --- | --- |
-| Protocol Lane (combinational step + sequential core) | `lean/Plumb/RTL/Lane.lean` | `rtl/gen/plumb_lane.sv` | `Plumb.Proofs.laneStepSig_eq_spec` & `plumbLane_eq_spec` |
-| Shared CRC / LFSR / Line-Codec | `lean/Plumb/RTL/Codec.lean` | `rtl/gen/plumb_codec.sv` | `Plumb.Proofs.codecStepSig_eq_spec` + algebraic proofs |
-| Pin Crossbar (16×16 in + 16×16 out/OE) | `lean/Plumb/RTL/Crossbar.lean` | `rtl/gen/plumb_crossbar.sv` | `Plumb.Proofs.crossbarSig_eq_spec` + isolation proofs |
-| Inter-Lane Event Crossbar | `lean/Plumb/RTL/Crossbar.lean` | `rtl/gen/plumb_event_xbar.sv` | `Plumb.Proofs.eventXbarSig_eq_spec` |
+| Full 4-Lane Core (`PlumbCore`) | `lean/Plumb/RTL/System.lean` | `src/PlumbCore.sv` | `Plumb.Proofs.plumbDesign_wf` + `SystemProofs.*` + SymbiYosys `abc pdr` |
+| Protocol Lane Stepper (`PlumbLaneStep`, 4×) | `lean/Plumb/RTL/Lane.lean` | `src/PlumbLaneStep.sv` | `Plumb.Proofs.laneStepExpr_eq_spec` & `plumbLaneMod_eq_spec` |
+| Shared CRC / LFSR / Line-Codec (`PlumbCodecStep`) | `lean/Plumb/RTL/Codec.lean` | `src/PlumbCodecStep.sv` | `Plumb.Proofs.codecStepExpr_eq_spec` & `plumbCodecMod_eq_spec` |
+| Pin Crossbar (`PlumbPinXbar`, 3×: In, Out, OE) | `lean/Plumb/RTL/Crossbar.lean` | `src/PlumbPinXbar.sv` | `Plumb.Proofs.route16Expr_eq_spec` + `route16_identity` + `setSel64_readback` |
+| Inter-Lane Event Crossbar (`PlumbEventXbar`) | `lean/Plumb/RTL/Crossbar.lean` | `src/PlumbEventXbar.sv` | `Plumb.Proofs.eventXbarExpr_eq_spec` |
 
-`rtl/tt_um_plumb.sv` instantiates 4 copies of `Plumb_RTL_plumbLane`, 1 copy of `Plumb_RTL_plumbCodec`, the pin & event crossbars, the 4 × 64 × 16-bit instruction memories, and the synchronous 32-bit SPI host loader.
+`rtl/tt_um_plumb.sv` is a thin 41-line Tiny Tapeout pin adapter instantiating `PlumbCore` (adapting active-low `rst_n` to `PlumbCore`'s synchronous `reset`).
 
 ---
 
 ## 3. Area & Timing Budget (IHP 130nm CMOS5L, 8×4 Tiles ≈ 32K Cells)
 
-| Block | Estimated State (FFs) | Notes |
+| Block | State (FFs) | Notes |
 | --- | --: | --- |
-| 4 × Protocol Lanes (Sparkle) | 288 FFs | 72 FFs/lane; compact 8-bit ALU + shift + delay |
-| 4 × 64 × 16-bit IMEM | 4,096 FFs | Single read port per lane; swappable for IHP SRAM macro |
-| Shared Codec Engine (Sparkle) | 48 FFs | CRC5/16 + NRZI + bit-stuff + Manchester |
-| Pin Crossbar Config | 128 FFs | 16×4-bit inSel + 16×4-bit outSel |
-| Host SPI Loader & Mailboxes | ~96 FFs | 32-bit shift reg + 4×8-bit hostRx + lane_en |
-| **Total Sequential** | **~4,656 FFs** | Leaves ample routing & combinational margin inside 32K cells |
+| 4 × Protocol Lanes (`PlumbLaneStep` + regs) | 288 FFs | 72 FFs/lane; compact 8-bit ALU + shift + delay |
+| 4 × 64 × 16-bit IMEM (`combLUT` w/ sync reset) | 4,096 FFs | Single read port per lane; swappable for IHP SRAM macro |
+| Shared Codec Engine (`PlumbCodecStep` + reg) | 48 FFs | CRC5/16 + NRZI + bit-stuff + Manchester |
+| Pin Crossbar Config (`in_sel64`, `out_sel64`) | 128 FFs | 16×4-bit inSel + 16×4-bit outSel |
+| Host SPI Loader & Mailboxes | 103 FFs | 31-bit shift reg + 5-bit cnt + 4×8-bit hostRx + lane_en + rb_lane |
+| **Measured Post-Synthesis Total (Yosys)** | **4,663 FFs** | **30,413** generic Yosys primitive cells (~15K–18K IHP `sg13g2` cells inside 32K budget) |
 
 Exact post-synthesis Yosys cell counts are measured automatically by `test/run_yosys_checks.sh`.
