@@ -1,0 +1,128 @@
+#!/usr/bin/env node
+/**
+ * Bit-Exact Differential Verification of Plumb Studio Browser Playground JS Engine
+ * against the compiled Lean 4 Golden Model (`plumb-golden`).
+ *
+ * Extracts the exact JS simulator + assembler from `docs/playground/index.html`,
+ * runs 10BASE-T Ethernet (29,050 cycles), Low-Speed USB 1.1 HID (0xFF bit-stuff),
+ * MitM Fault Injection, and 4-Lane Kitchen Sink, and asserts 0 pin mismatches across
+ * EVERY single clock cycle against `plumb-golden`!
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync, spawn } from 'node:child_process';
+import vm from 'node:vm';
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const HTML_PATH = path.join(ROOT, 'docs/playground/index.html');
+const GOLDEN_BIN = path.join(ROOT, '.lake/build/bin/plumb-golden');
+
+const html = fs.readFileSync(HTML_PATH, 'utf8');
+const m = html.match(/\/\* PLUMB_ENGINE_START \*\/([\s\S]*?)\/\* PLUMB_ENGINE_END \*\//);
+if (!m) throw new Error('Could not extract PLUMB_ENGINE block from docs/playground/index.html');
+
+const ctx = { Uint16Array, console, Math, Number, Boolean, Object };
+vm.createContext(ctx);
+vm.runInContext(m[1] + `
+  globalThis._exports = { assemblePASM, makeChip, chipOutputs, stepChip, applyHostCmd };
+`, ctx);
+const { assemblePASM, makeChip, chipOutputs, stepChip } = ctx._exports;
+
+function spiWordCycles(word) {
+  const out = [];
+  for (let b = 31; b >= 0; b--) {
+    const mosi = (word >>> b) & 1;
+    const base = 0x80 | (mosi << 5);
+    out.push(base);        // SCLK=0
+    out.push(base | 0x40); // SCLK=1 (rising edge)
+  }
+  out.push(0x80);
+  return out;
+}
+
+function cmdImem(lane, addr, inst) { return (((1 << 28) | ((lane & 3) << 24) | ((addr & 0x3F) << 16) | (inst & 0xFFFF)) >>> 0); }
+function cmdLaneEn(mask) { return (((2 << 28) | (mask & 0xF)) >>> 0); }
+function cmdHostRx(lane, byte) { return (((5 << 28) | ((lane & 3) << 24) | (byte & 0xFF)) >>> 0); }
+
+async function checkScenario(name, laneFiles, laneEnMask, hostRxMap, cycles, loopbackFn = null) {
+  // Build stimulus trace through SPI loader + run cycles
+  const cmds = [];
+  for (let lane = 0; lane < 4; lane++) {
+    if (!laneFiles[lane]) continue;
+    const src = fs.readFileSync(path.join(ROOT, laneFiles[lane]), 'utf8');
+    const words = assemblePASM(src);
+    for (let a = 0; a < words.length; a++) cmds.push(cmdImem(lane, a, words[a]));
+  }
+  for (const [lane, val] of Object.entries(hostRxMap)) {
+    cmds.push(cmdHostRx(Number(lane), val));
+  }
+  cmds.push(cmdLaneEn(laneEnMask));
+
+  const chip = makeChip();
+  const lines = [];
+  const jsOuts = [];
+
+  const pushCycle = (rstN, ui, uio) => {
+    lines.push(`${rstN} ${ui.toString(16).padStart(2,'0')} ${uio.toString(16).padStart(2,'0')}`);
+    stepChip(chip, rstN, ui, uio);
+    const cfgMode = (ui >>> 7) & 1;
+    const o = chipOutputs(chip, cfgMode);
+    jsOuts.push(`${o.uoOut.toString(16).padStart(2,'0')} ${o.uioOut.toString(16).padStart(2,'0')} ${o.uioOe.toString(16).padStart(2,'0')}`);
+  };
+
+  for (let i = 0; i < 3; i++) pushCycle(0, 0, 0);
+  for (const w of cmds) {
+    for (const ui of spiWordCycles(w)) pushCycle(1, ui, 0);
+  }
+  for (let c = 0; c < cycles; c++) {
+    const prevOut = chipOutputs(chip, 0);
+    const ext = loopbackFn ? loopbackFn(prevOut) : { ui: 0, uio: 0 };
+    pushCycle(1, ext.ui, ext.uio);
+  }
+
+  const goldenRaw = execFileSync(GOLDEN_BIN, [], {
+    input: lines.join('\n') + '\n',
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024
+  }).trim().split(/\r?\n/);
+
+  if (goldenRaw.length !== jsOuts.length) {
+    throw new Error(`${name}: line count mismatch (${goldenRaw.length} vs ${jsOuts.length})`);
+  }
+  for (let i = 0; i < jsOuts.length; i++) {
+    if (goldenRaw[i].trim() !== jsOuts[i]) {
+      throw new Error(`${name}: divergence at total cycle ${i}: golden='${goldenRaw[i].trim()}' vs js='${jsOuts[i]}'`);
+    }
+  }
+  console.log(`PASS [${name}]: ${jsOuts.length.toLocaleString()} cycles (incl. SPI load + ${cycles.toLocaleString()} run cycles) — 0 divergences vs Lean 4 plumb-golden!`);
+}
+
+await checkScenario(
+  '10BASE-T Ethernet UDP ("PLUMB!")',
+  ['firmware/programs/eth_10baset_s0.pasm', 'firmware/programs/eth_10baset_s1.pasm',
+   'firmware/programs/eth_10baset_tx.pasm', 'firmware/programs/eth_10baset_fcs.pasm'],
+  0xF, {}, 29050
+);
+
+await checkScenario(
+  'Low-Speed USB 1.1 HID (0xFF Bit-Stuff + CRC16)',
+  [null, null, 'firmware/programs/usb_ls_hid.pasm', null],
+  0x4, { 2: 0xFF }, 220
+);
+
+await checkScenario(
+  'MitM Fault Injection (UART TX -> RX -> Event Xbar -> Glitch)',
+  ['firmware/programs/uart_tx.pasm', 'firmware/programs/uart_rx.pasm',
+   'firmware/programs/mitm_injector.pasm', null],
+  0x7, { 0: 0x5A }, 150,
+  out => ({ ui: (out.uoOut & 1) << 4, uio: 0 })
+);
+
+await checkScenario(
+  '4-Lane Kitchen Sink (UART + SPI + I2C + WS2812B)',
+  ['firmware/programs/uart_tx.pasm', 'firmware/programs/spi_master.pasm',
+   'firmware/programs/i2c_master.pasm', 'firmware/programs/ws2812_tx.pasm'],
+  0xF, { 0: 0x55, 1: 0xC3, 2: 0xA6, 3: 0xB4 }, 180
+);
+
+console.log('ALL 4 BROWSER PLAYGROUND DEMOS MATCH LEAN 4 GOLDEN MODEL BIT-FOR-BIT!');

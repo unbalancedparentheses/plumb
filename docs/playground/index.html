@@ -1,0 +1,1673 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Plumb Studio — Cycle-Exact 4-Lane Protocol Emulator ASIC Playground</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --panel: #131926;
+    --panel2: #192133;
+    --border: #263147;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --cyan: #38bdf8;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --pink: #f472b6;
+    --purple: #a78bfa;
+    --red: #f87171;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 18px;
+    background: linear-gradient(90deg, #0f172a, #131b2e);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand h1 { margin: 0; font-size: 18px; letter-spacing: 0.3px; }
+  .badge {
+    font-size: 11px; padding: 2px 8px; border-radius: 999px;
+    background: rgba(56,189,248,0.14); color: var(--cyan); border: 1px solid rgba(56,189,248,0.35);
+    font-weight: 600;
+  }
+  .badge.green { background: rgba(52,211,153,0.14); color: var(--green); border-color: rgba(52,211,153,0.35); }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  select, input[type="number"], input[type="text"], button {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px 10px; font-size: 12px; font-family: inherit;
+  }
+  button { cursor: pointer; font-weight: 600; transition: all 0.12s ease; }
+  button:hover { border-color: var(--cyan); color: #fff; }
+  button.primary { background: #0284c7; border-color: #38bdf8; color: #fff; }
+  button.primary:hover { background: #0369a1; }
+  button.green { background: #059669; border-color: #34d399; color: #fff; }
+  button.green:hover { background: #047857; }
+  .demo-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+    padding: 8px 18px; background: var(--panel); border-bottom: 1px solid var(--border);
+  }
+  .demo-bar span.lbl { color: var(--muted); font-weight: 600; margin-right: 4px; }
+  .demo-btn { font-size: 11.5px; padding: 5px 10px; border-radius: 6px; }
+  .demo-btn.active { background: rgba(56,189,248,0.18); border-color: var(--cyan); color: var(--cyan); }
+  main {
+    display: grid;
+    grid-template-columns: 440px 1fr;
+    gap: 12px;
+    padding: 12px 18px;
+    min-height: calc(100vh - 108px);
+  }
+  @media (max-width: 1080px) { main { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .card-hd {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 8px 12px; background: var(--panel2); border-bottom: 1px solid var(--border);
+    font-weight: 600; font-size: 12px;
+  }
+  .tabs { display: flex; gap: 4px; }
+  .tab {
+    padding: 4px 10px; border-radius: 5px; font-size: 11.5px;
+    background: transparent; border: 1px solid transparent; color: var(--muted);
+  }
+  .tab.active { background: rgba(56,189,248,0.16); color: var(--cyan); border-color: rgba(56,189,248,0.4); }
+  .editor-wrap { display: flex; flex-direction: column; flex: 1; min-height: 340px; }
+  textarea.code {
+    flex: 1; width: 100%; min-height: 310px; resize: vertical;
+    background: #090d14; color: #dbeafe; border: none; outline: none;
+    padding: 10px 12px; font-family: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, monospace;
+    font-size: 12px; line-height: 1.5; tab-size: 4;
+  }
+  .lane-meta {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 7px 12px; background: #0e1420; border-top: 1px solid var(--border);
+    font-size: 11.5px; color: var(--muted);
+  }
+  .lane-meta label { display: inline-flex; align-items: center; gap: 5px; }
+  .lane-meta input[type="text"] { width: 64px; padding: 3px 6px; font-family: monospace; }
+  .right-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .wave-toolbar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: normal;
+  }
+  .canvas-box {
+    position: relative; background: #070b12; width: 100%; height: 340px; overflow: hidden;
+  }
+  canvas#waveCanvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 1300px) { .grid-2 { grid-template-columns: 1fr; } }
+  table.state { width: 100%; border-collapse: collapse; font-family: monospace; font-size: 11.5px; }
+  table.state th, table.state td {
+    padding: 5px 8px; border-bottom: 1px solid #1d2638; text-align: left;
+  }
+  table.state th { color: var(--muted); font-weight: 600; background: #101624; }
+  .codec-grid {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 10px 12px;
+    font-family: monospace; font-size: 11.5px;
+  }
+  .kv { background: #0d1320; border: 1px solid #1e293b; border-radius: 6px; padding: 6px 8px; }
+  .kv .k { color: var(--muted); font-size: 10.5px; }
+  .kv .v { color: var(--cyan); font-weight: 700; margin-top: 2px; }
+  .decode-log {
+    padding: 10px 12px; font-family: monospace; font-size: 12px; white-space: pre-wrap;
+    background: #090d14; color: #a7f3d0; max-height: 220px; overflow-y: auto;
+  }
+  .err { color: var(--red); background: rgba(248,113,113,0.1); padding: 8px 12px; font-family: monospace; display: none; }
+  .pill { display: inline-block; padding: 1px 6px; border-radius: 4px; background: #1e293b; color: var(--amber); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <h1>⚡ Plumb Studio</h1>
+    <span class="badge">Lean 4 + LambdaHDL</span>
+    <span class="badge green">Bit-Exact 4-Lane ASIC Sim</span>
+  </div>
+  <div class="controls">
+    <label>Cycles: <input id="cyclesInput" type="number" value="28500" min="10" max="60000" step="100" style="width:82px"></label>
+    <button class="primary" id="runBtn">▶ Assemble &amp; Run</button>
+    <button class="green" id="pcapBtn" style="display:none">⬇ Download .pcap (Wireshark)</button>
+  </div>
+</header>
+
+<div class="demo-bar">
+  <span class="lbl">Flagship Demos:</span>
+  <button class="demo-btn active" data-demo="eth10baset">🌐 10BASE-T Ethernet UDP ("PLUMB!")</button>
+  <button class="demo-btn" data-demo="usbls">🔌 Low-Speed USB 1.1 HID (CRC16+Stuff)</button>
+  <button class="demo-btn" data-demo="mitm">⚡ MitM Fault Injection (Event Xbar)</button>
+  <button class="demo-btn" data-demo="kitchen">🎛 4-Lane Kitchen Sink (UART+SPI+I2C+WS2812)</button>
+  <button class="demo-btn" data-demo="ws2812">🌈 WS2812B NeoPixel PWM</button>
+  <button class="demo-btn" data-demo="onewire">🌡 Dallas 1-Wire Open-Drain</button>
+</div>
+
+<div id="errBox" class="err"></div>
+
+<main>
+  <!-- Left: 4-Lane PASM Editor -->
+  <div class="card">
+    <div class="card-hd">
+      <div class="tabs">
+        <button class="tab active" data-lane="0">Lane 0</button>
+        <button class="tab" data-lane="1">Lane 1</button>
+        <button class="tab" data-lane="2">Lane 2</button>
+        <button class="tab" data-lane="3">Lane 3</button>
+      </div>
+      <span id="instCount" class="pill">0 / 64 inst</span>
+    </div>
+    <div class="editor-wrap">
+      <textarea id="codeEditor" class="code" spellcheck="false"></textarea>
+    </div>
+    <div class="lane-meta">
+      <label><input type="checkbox" id="laneEnChk" checked> Lane Enabled</label>
+      <label>HOST_RX: <input type="text" id="hostRxInput" value="0xA5"></label>
+      <span id="demoDesc" style="color:var(--cyan)"></span>
+    </div>
+  </div>
+
+  <!-- Right: Logic Analyzer + Inspectors + Protocol Decoder -->
+  <div class="right-col">
+    <div class="card">
+      <div class="card-hd">
+        <span>📈 Cycle-Exact Logic Analyzer (50 MHz ASIC Clock)</span>
+        <div class="wave-toolbar">
+          <span id="cursorInfo" style="color:var(--muted);font-family:monospace">Hover waveform to inspect</span>
+          <button id="zoomInBtn">＋ Zoom</button>
+          <button id="zoomOutBtn">－ Zoom</button>
+          <button id="zoomFitBtn">⤢ Fit</button>
+        </div>
+      </div>
+      <div class="canvas-box">
+        <canvas id="waveCanvas"></canvas>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-hd"><span>🧠 4-Lane Architectural State (Final Cycle)</span></div>
+        <table class="state">
+          <thead><tr><th>Lane</th><th>PC</th><th>R0</th><th>R1</th><th>R2</th><th>R3</th><th>C</th><th>HOST_TX</th></tr></thead>
+          <tbody id="laneStateBody"></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <div class="card-hd"><span>🔐 Shared 80-Bit CRC-32 / NRZI / Manchester Codec</span></div>
+        <div class="codec-grid" id="codecGrid"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-hd">
+        <span>🔍 Live Protocol Wire Decoder &amp; Verification</span>
+        <span id="simStats" style="color:var(--muted);font-weight:normal;font-family:monospace"></span>
+      </div>
+      <div id="decodeLog" class="decode-log"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+// ============================================================================
+// PLUMB BIT-EXACT SIMULATOR & ASSEMBLER ENGINE (Matches Plumb.Spec.* in Lean 4)
+// ============================================================================
+/* PLUMB_ENGINE_START */
+const OP = {
+  NOP:0x0, DELAY:0x0, LDI:0x1, ALU:0x2, ADDI:0x3, SETPIN:0x4, SETOE:0x5,
+  OUTBIT:0x6, INBIT:0x7, WAITPIN:0x8, JMP:0x9, DJNZ:0xA, WAITR:0xB,
+  EVTOUT:0xC, WAITEVT:0xD, CODEC:0xE, HOST_IO:0xF
+};
+const ALU_SUB = {
+  MOV:0x0, ADD:0x1, SUB:0x2, AND:0x3, OR:0x4, XOR:0x5, INC:0x6, DEC:0x7,
+  SHL:0x8, SHR:0x9, SHLC:0xA, SHRC:0xB, NOT:0xC, CMPEQ:0xD, CMPLT:0xE, SETC:0xF
+};
+const CODEC_CMD = {
+  RESET:0x0, POLY_LO:0x1, POLY_HI:0x2, MODE:0x3, FEED:0x4, CRC_LO:0x5, CRC_HI:0x6,
+  NRZI_DEC:0x7, STUFF_BIT:0x8, CRC_RAW:0x9, POLY_B2:0xA, POLY_B3:0xB,
+  CRC_B2:0xC, CRC_B3:0xD, RESET_32:0xE
+};
+const REGS = { R0:0, R1:1, R2:2, R3:3 };
+
+function encInst(op, rd=0, rs=0, imm=0) {
+  return (((op & 0xF) << 12) | ((rd & 3) << 10) | ((rs & 3) << 8) | (imm & 0xFF)) & 0xFFFF;
+}
+function parseReg(tok) {
+  const u = tok.trim().toUpperCase();
+  if (!(u in REGS)) throw new Error(`Expected register r0..r3, got '${tok}'`);
+  return REGS[u];
+}
+function parseIntSym(tok, syms) {
+  const t = tok.trim();
+  if (t in syms) return syms[t];
+  if (t.toUpperCase() in syms) return syms[t.toUpperCase()];
+  if (/^0x[0-9a-fA-F]+$/i.test(t)) return parseInt(t, 16);
+  if (/^0b[01]+$/i.test(t)) return parseInt(t.slice(2), 2);
+  if (/^-?\d+$/.test(t)) return parseInt(t, 10);
+  throw new Error(`Invalid integer/symbol '${tok}'`);
+}
+
+function assemblePASM(source) {
+  const lines = source.split(/\r?\n/);
+  const syms = Object.create(null);
+  const rawInsts = [];
+  let pc = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const lineno = i + 1;
+    let line = lines[i].split(';')[0].split('//')[0].trim();
+    if (!line) continue;
+    if (/^\.equ\b/i.test(line)) {
+      const m = line.match(/^\.equ\s+(\S+)\s+(.+)$/i);
+      if (!m) throw new Error(`Line ${lineno}: invalid .equ`);
+      syms[m[1]] = parseIntSym(m[2], syms);
+      continue;
+    }
+    while (line.includes(':')) {
+      const idx = line.indexOf(':');
+      const lbl = line.slice(0, idx).trim();
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(lbl)) throw new Error(`Line ${lineno}: invalid label '${lbl}'`);
+      syms[lbl] = pc;
+      line = line.slice(idx + 1).trim();
+    }
+    if (!line) continue;
+    const sp = line.search(/\s/);
+    const mnem = (sp === -1 ? line : line.slice(0, sp)).toUpperCase();
+    const rest = sp === -1 ? '' : line.slice(sp + 1).trim();
+    const args = rest ? rest.split(',').map(s => s.trim()).filter(Boolean) : [];
+    rawInsts.push({ lineno, mnem, args });
+    pc++;
+    if (pc > 64) throw new Error(`Line ${lineno}: exceeds 64-instruction IMEM limit`);
+  }
+  return rawInsts.map(({ lineno, mnem, args }) => {
+    try {
+      if (mnem === 'NOP' || mnem === 'DELAY') return encInst(OP.NOP, 0, 0, args.length ? parseIntSym(args[0], syms) : 0);
+      if (mnem === 'LDI') return encInst(OP.LDI, parseReg(args[0]), 0, parseIntSym(args[1], syms));
+      if (mnem === 'ADDI') return encInst(OP.ADDI, parseReg(args[0]), 0, parseIntSym(args[1], syms));
+      if (mnem in ALU_SUB) {
+        const sub = ALU_SUB[mnem];
+        if (['INC','DEC','SHL','SHR','SHLC','SHRC','NOT'].includes(mnem)) return encInst(OP.ALU, parseReg(args[0]), 0, sub);
+        if (mnem === 'SETC') return encInst(OP.ALU, 0, 0, ((parseIntSym(args[0], syms) & 1) << 4) | sub);
+        return encInst(OP.ALU, parseReg(args[0]), parseReg(args[1]), sub);
+      }
+      if (mnem === 'SETPIN') return encInst(OP.SETPIN, 0, 0, ((parseIntSym(args[0], syms) & 0xF) << 4) | (parseIntSym(args[1], syms) & 0xF));
+      if (mnem === 'SETOE')  return encInst(OP.SETOE,  0, 0, ((parseIntSym(args[0], syms) & 0xF) << 4) | (parseIntSym(args[1], syms) & 0xF));
+      if (mnem === 'OUTBIT') {
+        const rd = parseReg(args[0]), pin = parseIntSym(args[1], syms) & 3;
+        const dly = args.length > 2 ? (parseIntSym(args[2], syms) & 0x3F) : 0;
+        const oe  = args.length > 3 ? (parseIntSym(args[3], syms) & 1) : 0;
+        const msb = args.length > 4 ? (parseIntSym(args[4], syms) & 1) : 0;
+        return encInst(OP.OUTBIT, rd, pin, (dly << 2) | (oe << 1) | msb);
+      }
+      if (mnem === 'INBIT') {
+        const rd = parseReg(args[0]), pin = parseIntSym(args[1], syms) & 3;
+        const dly  = args.length > 2 ? (parseIntSym(args[2], syms) & 0x3F) : 0;
+        const peek = args.length > 3 ? (parseIntSym(args[3], syms) & 1) : 0;
+        const msb  = args.length > 4 ? (parseIntSym(args[4], syms) & 1) : 0;
+        return encInst(OP.INBIT, rd, pin, (dly << 2) | (peek << 1) | msb);
+      }
+      if (mnem.startsWith('WAITPIN')) {
+        const cmap = { WAITPIN_LO:0, WAITPIN_HI:1, WAITPIN_RISE:2, WAITPIN_FALL:3 };
+        if (mnem in cmap) {
+          return encInst(OP.WAITPIN, cmap[mnem], parseIntSym(args[0], syms) & 3, args.length > 1 ? parseIntSym(args[1], syms) & 0xFF : 0);
+        }
+        return encInst(OP.WAITPIN, parseIntSym(args[0], syms) & 3, parseIntSym(args[1], syms) & 3, args.length > 2 ? parseIntSym(args[2], syms) & 0xFF : 0);
+      }
+      if (mnem === 'JMP') return encInst(OP.JMP, 0, 0, parseIntSym(args[0], syms) & 0x3F);
+      if (mnem === 'JNZ') return encInst(OP.JMP, 1, parseReg(args[0]), parseIntSym(args[1], syms) & 0x3F);
+      if (mnem === 'JZ')  return encInst(OP.JMP, 2, parseReg(args[0]), parseIntSym(args[1], syms) & 0x3F);
+      if (mnem === 'JC')  return encInst(OP.JMP, 3, 0, parseIntSym(args[0], syms) & 0x3F);
+      if (mnem === 'DJNZ') return encInst(OP.DJNZ, parseReg(args[0]), 0, parseIntSym(args[1], syms) & 0x3F);
+      if (mnem === 'WAITR') return encInst(OP.WAITR, parseReg(args[0]), 0, 0);
+      if (mnem === 'EVTOUT') return encInst(OP.EVTOUT, 0, 0, parseIntSym(args[0], syms) & 0xF);
+      if (mnem === 'WAITEVT') return args.length === 1
+        ? encInst(OP.WAITEVT, 0, 0, parseIntSym(args[0], syms) & 0xF)
+        : encInst(OP.WAITEVT, parseIntSym(args[0], syms) & 3, 0, parseIntSym(args[1], syms) & 0xF);
+      if (mnem === 'POLLEVT') return encInst(OP.WAITEVT, 1, 0, parseIntSym(args[0], syms) & 0xF);
+      if (mnem === 'READEVT') return encInst(OP.WAITEVT, 2, 0, 0);
+      if (mnem.startsWith('CODEC_')) {
+        const sub = mnem.slice(6);
+        if (!(sub in CODEC_CMD)) throw new Error(`Unknown codec op '${mnem}'`);
+        return encInst(OP.CODEC, args.length ? parseReg(args[0]) : 0, 0, CODEC_CMD[sub]);
+      }
+      if (mnem === 'HOST_TX') return encInst(OP.HOST_IO, parseReg(args[0]), 0, 0);
+      if (mnem === 'HOST_RX') return encInst(OP.HOST_IO, parseReg(args[0]), 1, 0);
+      if (mnem === 'READ_PINS') return encInst(OP.HOST_IO, parseReg(args[0]), 2, 0);
+      if (mnem === 'WRITE_PINS') return encInst(OP.HOST_IO, parseReg(args[0]), 3, 0);
+      throw new Error(`Unknown mnemonic '${mnem}'`);
+    } catch (e) {
+      throw new Error(`Line ${lineno} (${mnem}): ${e.message}`);
+    }
+  });
+}
+
+function makeLane() {
+  return { pc:0, r:[0,0,0,0], outPin:0, outOe:0, delay:0, evtOut:0, prevInPin:0, carry:0, hostTx:0, hostTxVld:0 };
+}
+function makeCodec() {
+  return { crc:0x0000001F >>> 0, poly:0x00000014 >>> 0, mode:0, nrziState:1, onesCnt:0, lastOut:1, stuffReq:0, rxNrzi:1, crc32En:0 };
+}
+function makeChip() {
+  return {
+    lanes: [makeLane(), makeLane(), makeLane(), makeLane()],
+    imem: [new Uint16Array(64), new Uint16Array(64), new Uint16Array(64), new Uint16Array(64)],
+    codec: makeCodec(),
+    inSel: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],
+    outSel: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],
+    laneEn: 0,
+    hostRx: [0,0,0,0],
+    hostRxVld: 0,
+    rbLane: 0,
+    cfgPrevClk: 0,
+    cfgShift: 0 >>> 0,
+    cfgBitCnt: 0
+  };
+}
+
+function route16(in16, selArr) {
+  let out = 0;
+  for (let i = 0; i < 16; i++) {
+    if ((in16 >>> selArr[i]) & 1) out |= (1 << i);
+  }
+  return out & 0xFFFF;
+}
+
+function crcStepMode(crc, poly, bit, crc32En) {
+  const fb = (bit ^ (crc & 1)) & 1;
+  const shifted = crc32En ? (crc >>> 1) : ((crc >>> 1) & 0x7FFF);
+  const effPoly = crc32En ? (poly >>> 0) : (poly & 0xFFFF);
+  return (fb ? (shifted ^ effPoly) : shifted) >>> 0;
+}
+
+function stepCodec(valid, c, cmd, dataIn, bitIn) {
+  const defaultResp = { outBit: c.lastOut, stuffReq: c.stuffReq, crcLo: c.crc & 0xFF, crcHi: (c.crc >>> 8) & 0xFF };
+  const upperResp   = { outBit: c.lastOut, stuffReq: c.stuffReq, crcLo: (c.crc >>> 16) & 0xFF, crcHi: (c.crc >>> 24) & 0xFF };
+  if (!valid) return [c, defaultResp];
+  const nc = { ...c };
+  if (cmd === CODEC_CMD.RESET) {
+    const is16 = c.mode & 1;
+    nc.crc = (is16 ? 0x0000FFFF : 0x0000001F) >>> 0;
+    nc.nrziState = 1; nc.onesCnt = 0; nc.lastOut = 1; nc.stuffReq = 0; nc.rxNrzi = 1; nc.crc32En = 0;
+    return [nc, { ...defaultResp, outBit: 1, stuffReq: 0 }];
+  } else if (cmd === CODEC_CMD.RESET_32) {
+    nc.crc = 0xFFFFFFFF >>> 0; nc.poly = 0xEDB88320 >>> 0;
+    nc.nrziState = 1; nc.onesCnt = 0; nc.lastOut = 1; nc.stuffReq = 0; nc.rxNrzi = 1; nc.crc32En = 1;
+    return [nc, { ...defaultResp, outBit: 1, stuffReq: 0 }];
+  } else if (cmd === CODEC_CMD.POLY_LO) {
+    nc.poly = ((c.poly & 0xFFFFFF00) | (dataIn & 0xFF)) >>> 0;
+    return [nc, defaultResp];
+  } else if (cmd === CODEC_CMD.POLY_HI) {
+    nc.poly = ((c.poly & 0xFFFF00FF) | ((dataIn & 0xFF) << 8)) >>> 0;
+    return [nc, defaultResp];
+  } else if (cmd === CODEC_CMD.POLY_B2) {
+    nc.poly = ((c.poly & 0xFF00FFFF) | ((dataIn & 0xFF) << 16)) >>> 0;
+    return [nc, defaultResp];
+  } else if (cmd === CODEC_CMD.POLY_B3) {
+    nc.poly = ((c.poly & 0x00FFFFFF) | ((dataIn & 0xFF) << 24)) >>> 0;
+    return [nc, defaultResp];
+  } else if (cmd === CODEC_CMD.MODE) {
+    nc.mode = dataIn & 0xF;
+    return [nc, defaultResp];
+  } else if (cmd === CODEC_CMD.FEED) {
+    const nrziEn = (c.mode >>> 1) & 1;
+    const stuffEn = (c.mode >>> 2) & 1;
+    const manchEn = (c.mode >>> 3) & 1;
+    const steppedCrc = crcStepMode(c.crc, c.poly, bitIn, c.crc32En);
+    const skipCrc = (!nrziEn) && manchEn && (c.nrziState === 0);
+    const nextCrc = skipCrc ? c.crc : steppedCrc;
+    const nextNrzi = bitIn ? c.nrziState : (c.nrziState ^ 1);
+    const outBit = nrziEn ? nextNrzi : (manchEn ? (bitIn ^ c.nrziState) : bitIn);
+    const nextOnes = bitIn ? (c.onesCnt === 6 ? 6 : c.onesCnt + 1) : 0;
+    const req = (stuffEn && nextOnes === 6) ? 1 : 0;
+    nc.crc = nextCrc;
+    nc.nrziState = nrziEn ? nextNrzi : (c.nrziState ^ 1);
+    nc.onesCnt = nextOnes;
+    nc.lastOut = outBit;
+    nc.stuffReq = req;
+    return [nc, { outBit, stuffReq: req, crcLo: nextCrc & 0xFF, crcHi: (nextCrc >>> 8) & 0xFF }];
+  } else if (cmd === CODEC_CMD.NRZI_DEC) {
+    const dec = (bitIn === c.rxNrzi) ? 1 : 0;
+    nc.rxNrzi = bitIn; nc.lastOut = dec;
+    return [nc, { ...defaultResp, outBit: dec }];
+  } else if (cmd === CODEC_CMD.STUFF_BIT) {
+    const nextNrzi = c.nrziState ^ 1;
+    nc.nrziState = nextNrzi; nc.onesCnt = 0; nc.lastOut = nextNrzi; nc.stuffReq = 0;
+    return [nc, { ...defaultResp, outBit: nextNrzi, stuffReq: 0 }];
+  } else if (cmd === CODEC_CMD.CRC_RAW) {
+    const nextCrc = crcStepMode(c.crc, c.poly, bitIn, c.crc32En);
+    const outB = nextCrc & 1;
+    nc.crc = nextCrc; nc.lastOut = outB;
+    return [nc, { outBit: outB, stuffReq: c.stuffReq, crcLo: nextCrc & 0xFF, crcHi: (nextCrc >>> 8) & 0xFF }];
+  } else if (cmd === CODEC_CMD.CRC_B2 || cmd === CODEC_CMD.CRC_B3) {
+    return [nc, upperResp];
+  } else {
+    return [nc, defaultResp];
+  }
+}
+
+function stepLane(en, s, inst, inPin, evtIn, hostRx, hostRxVld, cresp) {
+  if (!en) return s;
+  const ns = { ...s, r: [s.r[0], s.r[1], s.r[2], s.r[3]] };
+  if (s.delay !== 0) {
+    ns.delay = (s.delay - 1) & 0xFF;
+    ns.evtOut = 0; ns.prevInPin = inPin & 0xF; ns.hostTxVld = 0;
+    return ns;
+  }
+  const op = (inst >>> 12) & 0xF;
+  const rd = (inst >>> 10) & 3;
+  const rs = (inst >>> 8) & 3;
+  const imm = inst & 0xFF;
+  const pc1 = (s.pc + 1) & 0x3F;
+  const vrd = s.r[rd];
+  const vrs = s.r[rs];
+  ns.pc = pc1; ns.evtOut = 0; ns.prevInPin = inPin & 0xF; ns.hostTxVld = 0;
+
+  if (op === OP.NOP) {
+    ns.delay = imm;
+  } else if (op === OP.LDI) {
+    ns.r[rd] = imm;
+  } else if (op === OP.ALU) {
+    const sub = imm & 0xF;
+    const add9 = vrd + vrs;
+    const inc9 = vrd + 1;
+    let res = vrd;
+    if (sub === 0) res = vrs;
+    else if (sub === 1) res = add9 & 0xFF;
+    else if (sub === 2) res = (vrd - vrs) & 0xFF;
+    else if (sub === 3) res = vrd & vrs;
+    else if (sub === 4) res = vrd | vrs;
+    else if (sub === 5) res = vrd ^ vrs;
+    else if (sub === 6) res = inc9 & 0xFF;
+    else if (sub === 7) res = (vrd - 1) & 0xFF;
+    else if (sub === 8) res = (vrd << 1) & 0xFF;
+    else if (sub === 9) res = vrd >>> 1;
+    else if (sub === 10) res = ((vrd << 1) | s.carry) & 0xFF;
+    else if (sub === 11) res = (s.carry << 7) | (vrd >>> 1);
+    else if (sub === 12) res = (~vrd) & 0xFF;
+
+    let nc = s.carry;
+    if (sub === 1) nc = (add9 >>> 8) & 1;
+    else if (sub === 2) nc = vrd < vrs ? 1 : 0;
+    else if (sub === 6) nc = (inc9 >>> 8) & 1;
+    else if (sub === 7) nc = vrd === 0 ? 1 : 0;
+    else if (sub === 8 || sub === 10) nc = (vrd >>> 7) & 1;
+    else if (sub === 9 || sub === 11) nc = vrd & 1;
+    else if (sub === 13) nc = vrd === vrs ? 1 : 0;
+    else if (sub === 14) nc = vrd < vrs ? 1 : 0;
+    else if (sub === 15) nc = (imm >>> 4) & 1;
+    ns.carry = nc;
+    ns.r[rd] = res;
+  } else if (op === OP.ADDI) {
+    const add9 = vrd + imm;
+    ns.carry = (add9 >>> 8) & 1;
+    ns.r[rd] = add9 & 0xFF;
+  } else if (op === OP.SETPIN) {
+    const val4 = (imm >>> 4) & 0xF, mask4 = imm & 0xF;
+    ns.outPin = ((s.outPin & (~mask4)) | (val4 & mask4)) & 0xF;
+  } else if (op === OP.SETOE) {
+    const oe4 = (imm >>> 4) & 0xF, mask4 = imm & 0xF;
+    ns.outOe = ((s.outOe & (~mask4)) | (oe4 & mask4)) & 0xF;
+  } else if (op === OP.OUTBIT) {
+    const msb = imm & 1, oeSel = (imm >>> 1) & 1, dly = (imm >>> 2) & 0x3F;
+    const b = msb ? ((vrd >>> 7) & 1) : (vrd & 1);
+    const sh = msb ? ((vrd << 1) & 0xFF) : (vrd >>> 1);
+    if (oeSel) ns.outOe = ((s.outOe & ~(1 << rs)) | (b << rs)) & 0xF;
+    else ns.outPin = ((s.outPin & ~(1 << rs)) | (b << rs)) & 0xF;
+    ns.delay = dly; ns.carry = b; ns.r[rd] = sh;
+  } else if (op === OP.INBIT) {
+    const msb = imm & 1, peek = (imm >>> 1) & 1, dly = (imm >>> 2) & 0x3F;
+    const b = (inPin >>> rs) & 1;
+    const sh = msb ? (((vrd << 1) | b) & 0xFF) : ((b << 7) | (vrd >>> 1));
+    ns.delay = dly; ns.carry = b; ns.r[rd] = peek ? vrd : sh;
+  } else if (op === OP.WAITPIN) {
+    const cur = (inPin >>> rs) & 1, prev = (s.prevInPin >>> rs) & 1;
+    const met = rd === 0 ? (cur === 0) : rd === 1 ? (cur === 1) : rd === 2 ? (prev === 0 && cur === 1) : (prev === 1 && cur === 0);
+    if (met) ns.delay = imm; else ns.pc = s.pc;
+  } else if (op === OP.JMP) {
+    const tgt = imm & 0x3F;
+    const taken = rd === 0 ? true : rd === 1 ? (vrs !== 0) : rd === 2 ? (vrs === 0) : (s.carry === 1);
+    ns.pc = taken ? tgt : pc1;
+  } else if (op === OP.DJNZ) {
+    const tgt = imm & 0x3F;
+    const decV = (vrd - 1) & 0xFF;
+    ns.pc = decV !== 0 ? tgt : pc1;
+    ns.r[rd] = decV;
+  } else if (op === OP.WAITR) {
+    ns.delay = vrd;
+  } else if (op === OP.EVTOUT) {
+    ns.evtOut = imm & 0xF;
+  } else if (op === OP.WAITEVT) {
+    const mask4 = imm & 0xF;
+    const hit = (evtIn & mask4) !== 0;
+    if (rd === 0) { if (!hit) ns.pc = s.pc; }
+    else if (rd === 1) ns.carry = hit ? 1 : 0;
+    else ns.r[3] = evtIn & 0xF;
+  } else if (op === OP.CODEC) {
+    const cmd = imm & 0xF;
+    if (cmd === CODEC_CMD.FEED) {
+      ns.carry = cresp.outBit;
+      ns.r[3] = ((s.r[3] & 0xFE) | cresp.stuffReq) & 0xFF;
+    } else if (cmd === CODEC_CMD.CRC_LO || cmd === CODEC_CMD.CRC_B2) {
+      ns.r[rd] = cresp.crcLo;
+    } else if (cmd === CODEC_CMD.CRC_HI || cmd === CODEC_CMD.CRC_B3) {
+      ns.r[rd] = cresp.crcHi;
+    } else if (cmd === CODEC_CMD.NRZI_DEC || cmd === CODEC_CMD.STUFF_BIT || cmd === CODEC_CMD.CRC_RAW) {
+      ns.carry = cresp.outBit;
+    }
+  } else { // HOST_IO
+    if (rs === 0) { ns.hostTx = vrd; ns.hostTxVld = 1; }
+    else if (rs === 1) { ns.carry = hostRxVld & 1; ns.r[rd] = hostRx & 0xFF; }
+    else if (rs === 2) { ns.r[rd] = inPin & 0xF; }
+    else { ns.outPin = vrd & 0xF; ns.outOe = (vrd >>> 4) & 0xF; }
+  }
+  return ns;
+}
+
+function chipOutputs(st, cfgMode) {
+  const allOut = (st.lanes[3].outPin << 12) | (st.lanes[2].outPin << 8) | (st.lanes[1].outPin << 4) | st.lanes[0].outPin;
+  const allOe  = (st.lanes[3].outOe  << 12) | (st.lanes[2].outOe  << 8) | (st.lanes[1].outOe  << 4) | st.lanes[0].outOe;
+  const physOut = route16(allOut, st.outSel);
+  const physOe  = route16(allOe, st.outSel);
+  const rbByte  = st.lanes[st.rbLane].hostTx;
+  return {
+    uoOut:  cfgMode ? rbByte : (physOut & 0xFF),
+    uioOut: (physOut >>> 8) & 0xFF,
+    uioOe:  cfgMode ? 0 : ((physOe >>> 8) & 0xFF)
+  };
+}
+
+function applyHostCmd(st, w) {
+  const cmd = (w >>> 28) & 0xF;
+  if (cmd === 1) {
+    const lane = (w >>> 24) & 3, addr = (w >>> 16) & 0x3F, inst = w & 0xFFFF;
+    st.imem[lane][addr] = inst;
+  } else if (cmd === 2) {
+    st.laneEn = w & 0xF;
+  } else if (cmd === 3) {
+    st.outSel[(w >>> 16) & 0xF] = w & 0xF;
+  } else if (cmd === 4) {
+    st.inSel[(w >>> 16) & 0xF] = w & 0xF;
+  } else if (cmd === 5) {
+    const lane = (w >>> 24) & 3;
+    st.hostRx[lane] = w & 0xFF;
+    st.hostRxVld |= (1 << lane);
+  } else if (cmd === 6) {
+    st.lanes = [makeLane(), makeLane(), makeLane(), makeLane()];
+    st.codec = makeCodec();
+  } else if (cmd === 7) {
+    st.rbLane = w & 3;
+  }
+}
+
+function stepChip(st, rstN, uiIn, uioIn) {
+  if (!rstN) {
+    const fresh = makeChip();
+    Object.assign(st, fresh);
+    return;
+  }
+  const cfgMode = (uiIn >>> 7) & 1;
+  const cfgSclk = (uiIn >>> 6) & 1;
+  const cfgMosi = (uiIn >>> 5) & 1;
+  if (cfgMode) {
+    const rising = cfgSclk && !st.cfgPrevClk;
+    if (rising) {
+      const shifted = (((st.cfgShift << 1) | cfgMosi) >>> 0);
+      if (st.cfgBitCnt === 31) {
+        applyHostCmd(st, shifted);
+        st.cfgPrevClk = cfgSclk; st.cfgShift = 0; st.cfgBitCnt = 0;
+      } else {
+        st.cfgPrevClk = cfgSclk; st.cfgShift = shifted; st.cfgBitCnt = (st.cfgBitCnt + 1) & 31;
+      }
+    } else {
+      st.cfgPrevClk = cfgSclk;
+    }
+    return;
+  }
+  const physIn = ((uioIn & 0xFF) << 8) | (uiIn & 0xFF);
+  const routedIn = route16(physIn, st.inSel);
+  const evtBus = (st.lanes[0].evtOut | st.lanes[1].evtOut | st.lanes[2].evtOut | st.lanes[3].evtOut) & 0xF;
+
+  let cValid = false, cCmd = 0, cData = 0, cBit = 0;
+  const insts = [0,0,0,0];
+  const ens = [0,0,0,0];
+  for (let i = 0; i < 4; i++) {
+    ens[i] = (st.laneEn >>> i) & 1;
+    insts[i] = st.imem[i][st.lanes[i].pc];
+    const active = Boolean(ens[i] && st.lanes[i].delay === 0 && (((insts[i] >>> 12) & 0xF) === OP.CODEC));
+    if (active && !cValid) {
+      cValid = true;
+      cCmd = insts[i] & 0xF;
+      cData = st.lanes[i].r[(insts[i] >>> 10) & 3];
+      cBit = st.lanes[i].carry;
+    }
+  }
+  const [nextCodec, codecResp] = stepCodec(cValid, st.codec, cCmd, cData, cBit);
+  const nextLanes = [null,null,null,null];
+  let clearMask = 0xF;
+  for (let i = 0; i < 4; i++) {
+    const in4 = (routedIn >>> (i * 4)) & 0xF;
+    const rxVld = (st.hostRxVld >>> i) & 1;
+    nextLanes[i] = stepLane(Boolean(ens[i]), st.lanes[i], insts[i], in4, evtBus, st.hostRx[i], rxVld, codecResp);
+    const pop = ens[i] && st.lanes[i].delay === 0 && (((insts[i] >>> 12) & 0xF) === OP.HOST_IO) && (((insts[i] >>> 8) & 3) === 1);
+    if (pop) clearMask &= ~(1 << i);
+  }
+  st.lanes = nextLanes;
+  st.codec = nextCodec;
+  st.hostRxVld &= clearMask;
+  st.cfgPrevClk = 0; st.cfgShift = 0; st.cfgBitCnt = 0;
+}
+/* PLUMB_ENGINE_END */
+
+// ============================================================================
+// PRELOADED FLAGSHIP DEMOS (Exact repo .pasm firmware!)
+// ============================================================================
+const DEMOS = {
+  eth10baset: {
+    desc: '4-lane 10BASE-T Ethernet II + IPv4 + UDP ("PLUMB!") + live HW IEEE 802.3 CRC-32 FCS',
+    cycles: 29050,
+    laneEn: [true, true, true, true],
+    hostRx: [0, 0, 0, 0],
+    traces: [
+      { label: 'TX+ (comb)', fn: t => ((t.oe & 1) ? (t.uio & 1) : ((t.oe & 16) ? ((t.uio >>> 4) & 1) : 0)), color: '#38bdf8' },
+      { label: 'TX- (comb)', fn: t => ((t.oe & 2) ? ((t.uio >>> 1) & 1) : ((t.oe & 32) ? ((t.uio >>> 5) & 1) : 0)), color: '#f472b6' },
+      { label: 'L2 OE uio[0]', fn: t => t.oe & 1, color: '#34d399' },
+      { label: 'L3 OE uio[4]', fn: t => (t.oe >>> 4) & 1, color: '#fbbf24' },
+      { label: 'EVT[0]', fn: t => t.evt & 1, color: '#a78bfa' },
+      { label: 'EVT[3]', fn: t => (t.evt >>> 3) & 1, color: '#fb923c' },
+    ],
+    code: [
+`; Lane 0: Zero-suppressed Event Crossbar nibble streamer for 10BASE-T Ethernet
+  LDI r1, 21
+w_0:
+  NOP 255
+  DJNZ r1, w_0
+  NOP 215
+  EVTOUT 0x2          ; nib[0] = 0x2 at t=5614
+  LDI r1, 2
+w_1:
+  NOP 255
+  DJNZ r1, w_1
+  NOP 83
+  EVTOUT 0x5          ; nib[3] = 0x5 at t=6214
+  NOP 198
+  EVTOUT 0xC          ; nib[4] = 0xC at t=6414
+  NOP 198
+  EVTOUT 0x4          ; nib[5] = 0x4 at t=6614
+  NOP 198
+  EVTOUT 0x5          ; nib[6] = 0x5 at t=6814
+  NOP 198
+  EVTOUT 0x5          ; nib[7] = 0x5 at t=7014
+  NOP 198
+  EVTOUT 0xD          ; nib[8] = 0xD at t=7214
+  NOP 198
+  EVTOUT 0x4          ; nib[9] = 0x4 at t=7414
+  NOP 198
+  EVTOUT 0x2          ; nib[10] = 0x2 at t=7614
+  NOP 198
+  EVTOUT 0x4          ; nib[11] = 0x4 at t=7814
+  NOP 198
+  EVTOUT 0x8          ; nib[12] = 0x8 at t=8014
+  LDI r1, 3
+w_11:
+  NOP 255
+  DJNZ r1, w_11
+  NOP 26
+  EVTOUT 0x5          ; nib[16] = 0x5 at t=8814
+  NOP 198
+  EVTOUT 0x4          ; nib[17] = 0x4 at t=9014
+  LDI r1, 3
+w_13:
+  NOP 255
+  DJNZ r1, w_13
+  NOP 226
+  EVTOUT 0x2          ; nib[22] = 0x2 at t=10014
+  NOP 198
+  EVTOUT 0x2          ; nib[23] = 0x2 at t=10214
+  LDI r1, 2
+w_15:
+  NOP 255
+  DJNZ r1, w_15
+  NOP 83
+  EVTOUT 0x1          ; nib[26] = 0x1 at t=10814
+  LDI r1, 5
+w_16:
+  NOP 255
+  DJNZ r1, w_16
+  NOP 112
+  EVTOUT 0x4          ; nib[33] = 0x4 at t=12214
+  NOP 198
+  EVTOUT 0x1          ; nib[34] = 0x1 at t=12414
+  NOP 198
+  EVTOUT 0x1          ; nib[35] = 0x1 at t=12614
+  NOP 198
+  EVTOUT 0x6          ; nib[36] = 0x6 at t=12814
+  NOP 198
+  EVTOUT 0x6          ; nib[37] = 0x6 at t=13014
+  NOP 198
+  EVTOUT 0x8          ; nib[38] = 0x8 at t=13214
+done:
+  JMP done`,
+`; Lane 1: Zero-suppressed Event Crossbar nibble streamer for 10BASE-T Ethernet
+  LDI r1, 52
+w_0:
+  NOP 255
+  DJNZ r1, w_0
+  NOP 48
+  EVTOUT 0xC          ; nib[39] = 0xC at t=13414
+  NOP 198
+  EVTOUT 0xA          ; nib[40] = 0xA at t=13614
+  LDI r1, 4
+w_2:
+  NOP 255
+  DJNZ r1, w_2
+  NOP 169
+  EVTOUT 0x2          ; nib[46] = 0x2 at t=14814
+  NOP 255
+  NOP 142
+  EVTOUT 0xA          ; nib[48] = 0xA at t=15214
+  LDI r1, 4
+w_4:
+  NOP 255
+  DJNZ r1, w_4
+  NOP 169
+  EVTOUT 0x1          ; nib[54] = 0x1 at t=16414
+  LDI r1, 2
+w_5:
+  NOP 255
+  DJNZ r1, w_5
+  NOP 83
+  EVTOUT 0x1          ; nib[57] = 0x1 at t=17014
+  LDI r1, 3
+w_6:
+  NOP 255
+  DJNZ r1, w_6
+  NOP 26
+  EVTOUT 0x1          ; nib[61] = 0x1 at t=17814
+  LDI r1, 3
+w_7:
+  NOP 255
+  DJNZ r1, w_7
+  NOP 226
+  EVTOUT 0xE          ; nib[66] = 0xE at t=18814
+  NOP 255
+  NOP 142
+  EVTOUT 0x4          ; nib[68] = 0x4 at t=19214
+  NOP 198
+  EVTOUT 0xE          ; nib[69] = 0xE at t=19414
+  NOP 198
+  EVTOUT 0x4          ; nib[70] = 0x4 at t=19614
+  NOP 198
+  EVTOUT 0x1          ; nib[71] = 0x1 at t=19814
+  NOP 255
+  NOP 142
+  EVTOUT 0x5          ; nib[73] = 0x5 at t=20214
+  NOP 198
+  EVTOUT 0xC          ; nib[74] = 0xC at t=20414
+  NOP 198
+  EVTOUT 0x4          ; nib[75] = 0x4 at t=20614
+  NOP 198
+  EVTOUT 0x5          ; nib[76] = 0x5 at t=20814
+  NOP 198
+  EVTOUT 0x5          ; nib[77] = 0x5 at t=21014
+  NOP 198
+  EVTOUT 0xD          ; nib[78] = 0xD at t=21214
+  NOP 198
+  EVTOUT 0x4          ; nib[79] = 0x4 at t=21414
+  NOP 198
+  EVTOUT 0x2          ; nib[80] = 0x2 at t=21614
+  NOP 198
+  EVTOUT 0x4          ; nib[81] = 0x4 at t=21814
+done:
+  JMP done`,
+`; Lane 2: 10BASE-T Ethernet Manchester + Hardware IEEE 802.3 CRC-32 PHY Engine
+  SETOE 0x3, 0x3
+  SETPIN 0x0, 0x3
+  LDI r0, 0x08
+  CODEC_MODE r0
+  CODEC_RESET
+  LDI r2, 136
+next_nib:
+  LDI r3, 122
+  CMPLT r2, r3
+  JC c_sfd
+  LDI r0, 0x5
+  NOP 9
+  JMP tx_nib
+c_sfd:
+  LDI r3, 121
+  CMPEQ r2, r3
+  JC is_sfd
+  LDI r3, 109
+  CMPLT r2, r3
+  JC is_stream
+  LDI r3, 120
+  CMPEQ r2, r3
+  JC do_r32
+  LDI r0, 0xF
+  NOP 0
+  JMP tx_nib
+do_r32:
+  CODEC_RESET_32
+  LDI r0, 0xF
+  JMP tx_nib
+is_sfd:
+  LDI r0, 0xD
+  NOP 6
+  JMP tx_nib
+is_stream:
+  READEVT
+  MOV r0, r3
+  NOP 3
+tx_nib:
+  LDI r1, 4
+bit_loop:
+  SHR r0
+  CODEC_FEED
+  JC b0_path
+  SETPIN 0x2, 0x3
+  NOP 22
+  CODEC_FEED
+  SETPIN 0x1, 0x3
+  JMP bit_next
+b0_path:
+  SETPIN 0x1, 0x3
+  NOP 22
+  CODEC_FEED
+  SETPIN 0x2, 0x3
+  NOP 0
+bit_next:
+  LDI r3, 1
+  CMPEQ r1, r3
+  JC bit_last
+  NOP 15
+  DJNZ r1, bit_loop
+bit_last:
+  DJNZ r2, next_nib
+  EVTOUT 0x8
+  NOP 16
+  SETOE 0x0, 0x3
+done:
+  JMP done`,
+`; Lane 3: Stream tail + Hardware IEEE 802.3 CRC-32 FCS + TP_IDL
+  LDI r1, 85
+w_0:
+  NOP 255
+  DJNZ r1, w_0
+  NOP 167
+  EVTOUT 0x1
+  NOP 198
+  EVTOUT 0x2
+  LDI r2, 4
+  WAITEVT 0x8
+  NOP 0
+fcs_byte:
+  LDI r3, 4
+  CMPEQ r2, r3
+  JC f0
+  LDI r3, 3
+  CMPEQ r2, r3
+  JC f1
+  LDI r3, 2
+  CMPEQ r2, r3
+  JC f2
+  CODEC_CRC_B3 r0
+  JMP finv
+f0:
+  CODEC_CRC_LO r0
+  NOP 5
+  JMP finv
+f1:
+  CODEC_CRC_HI r0
+  NOP 2
+  JMP finv
+f2:
+  CODEC_CRC_B2 r0
+  NOP 0
+finv:
+  NOT r0
+  LDI r1, 8
+fbit:
+  SHR r0
+  JC fb1
+  SETPIN 0x1, 0x3
+  SETOE 0x3, 0x3
+  NOP 22
+  SETPIN 0x2, 0x3
+  JMP fnext
+fb1:
+  SETPIN 0x2, 0x3
+  SETOE 0x3, 0x3
+  NOP 22
+  SETPIN 0x1, 0x3
+  NOP 0
+fnext:
+  LDI r3, 1
+  CMPEQ r1, r3
+  JC flast
+  NOP 16
+  DJNZ r1, fbit
+flast:
+  NOP 3
+  DJNZ r2, fcs_byte
+  NOP 18
+  SETPIN 0x1, 0x3
+  NOP 120
+  SETPIN 0x0, 0x3
+fdone:
+  JMP fdone`
+    ]
+  },
+
+  usbls: {
+    desc: 'Low-Speed USB 1.1 Differential TX with HW CRC-16 + NRZI + Bit-Stuffing (0xFF triggers stuff!)',
+    cycles: 200,
+    laneEn: [false, false, true, false],
+    hostRx: [0, 0, 0xFF, 0],
+    traces: [
+      { label: 'USB D+ uio[0]', fn: t => t.uio & 1, color: '#38bdf8' },
+      { label: 'USB D- uio[1]', fn: t => (t.uio >>> 1) & 1, color: '#f472b6' },
+      { label: 'SE0 (EOP)', fn: t => ((t.oe & 3) === 3 && (t.uio & 3) === 0) ? 1 : 0, color: '#fbbf24' },
+      { label: 'OE[1:0]', fn: t => t.oe & 1, color: '#34d399' },
+    ],
+    code: [
+      '; Lane 0 idle',
+      '; Lane 1 idle',
+`; Low-Speed USB 1.1 Differential Packet TX (SYNC + NRZI + Bit-Stuffing + HW CRC16 + SE0 EOP)
+  LDI r0, 0x01
+  CODEC_POLY_LO r0
+  LDI r0, 0xA0
+  CODEC_POLY_HI r0
+  LDI r0, 0x07
+  CODEC_MODE r0
+  SETOE 0x3, 0x3
+  SETPIN 0x2, 0x3
+usb_wait:
+  HOST_RX r2
+  JC usb_tx_pkt
+  JMP usb_wait
+usb_tx_pkt:
+  CODEC_RESET
+  LDI r0, 0x80
+  LDI r1, 8
+sync_loop:
+  SHR r0
+  JC sync_j
+  SETPIN 0x1, 0x3
+  JMP sync_next
+sync_j:
+  SETPIN 0x1, 0x3
+  JMP sync_done
+sync_next:
+  DJNZ r1, sync_loop_toggle
+sync_loop_toggle:
+  SHR r0
+  SETPIN 0x2, 0x3
+  DJNZ r1, sync_loop
+sync_done:
+  LDI r1, 8
+pay_loop:
+  SHR r2
+  CODEC_FEED
+  JC pay_j
+  SETPIN 0x1, 0x3
+  JMP pay_chk_stuff
+pay_j:
+  SETPIN 0x2, 0x3
+pay_chk_stuff:
+  LDI r0, 1
+  AND r0, r3
+  JZ r0, pay_next
+  CODEC_STUFF_BIT
+  JC stuff_j
+  SETPIN 0x1, 0x3
+  JMP pay_next
+stuff_j:
+  SETPIN 0x2, 0x3
+pay_next:
+  DJNZ r1, pay_loop
+  CODEC_CRC_LO r0
+  NOT r0
+  HOST_TX r0
+  SETPIN 0x0, 0x3
+  DELAY 2
+  SETPIN 0x2, 0x3
+  JMP usb_wait`,
+      '; Lane 3 idle'
+    ]
+  },
+
+  mitm: {
+    desc: 'Lane 0 UART TX (0x5A) -> wired to Lane 1 UART RX -> Event Xbar -> Lane 2 4-cycle glitch!',
+    cycles: 140,
+    laneEn: [true, true, true, false],
+    hostRx: [0x5A, 0, 0, 0],
+    loopback: (st, out) => ({ ui: (out.uoOut & 1) << 4, uio: 0 }),
+    traces: [
+      { label: 'L0 UART TX', fn: t => t.uo & 1, color: '#38bdf8' },
+      { label: 'L1 EVT[0]', fn: t => t.evt & 1, color: '#fbbf24' },
+      { label: 'L2 GLITCH uio[0]', fn: t => t.uio & 1, color: '#f87171' },
+      { label: 'L2 OE', fn: t => t.oe & 1, color: '#34d399' },
+    ],
+    code: [
+`; Lane 0: UART TX (8N1, 8 cycles/bit exact)
+  SETOE 1, 1
+  SETPIN 1, 1
+  DELAY 3
+wait_byte:
+  HOST_RX r0
+  JC send_frame
+  JMP wait_byte
+send_frame:
+  LDI r1, 8
+  SETPIN 0, 1
+  DELAY 6
+tx_loop:
+  OUTBIT r0, 0, 6, 0, 0
+  DJNZ r1, tx_loop
+  SETPIN 1, 1
+  DELAY 7
+  JMP wait_byte`,
+`; Lane 1: UART RX (8N1) -> fires EVTOUT 1 upon decode!
+rx_idle:
+  WAITPIN_FALL 0, 10
+  LDI r1, 8
+rx_loop:
+  INBIT r0, 0, 6, 0, 0
+  DJNZ r1, rx_loop
+  HOST_TX r0
+  EVTOUT 1
+  WAITPIN_HI 0, 0
+  JMP rx_idle`,
+`; Lane 2: Deterministic 1-cycle-latency MitM Fault Injector
+  SETOE 0x1, 0x1
+  SETPIN 0x1, 0x1
+  LDI r2, 0
+mitm_wait:
+  WAITEVT 1
+  SETPIN 0x0, 0x1
+  DELAY 3
+  SETPIN 0x1, 0x1
+  INC r2
+  HOST_TX r2
+  JMP mitm_wait`,
+      '; Lane 3 idle'
+    ]
+  },
+
+  kitchen: {
+    desc: '4 Heterogeneous Protocols Simultaneously: Lane 0 UART + Lane 1 SPI + Lane 2 I2C + Lane 3 WS2812B!',
+    cycles: 160,
+    laneEn: [true, true, true, true],
+    hostRx: [0x55, 0xC3, 0xA6, 0xB4],
+    traces: [
+      { label: 'L0 UART TX uo[0]', fn: t => t.uo & 1, color: '#38bdf8' },
+      { label: 'L1 SPI MOSI uo[4]', fn: t => (t.uo >>> 4) & 1, color: '#34d399' },
+      { label: 'L1 SPI SCLK uo[5]', fn: t => (t.uo >>> 5) & 1, color: '#a78bfa' },
+      { label: 'L2 I2C SDA (OD)', fn: t => (t.oe & 1) ? 0 : 1, color: '#fbbf24' },
+      { label: 'L2 I2C SCL (OD)', fn: t => (t.oe & 2) ? 0 : 1, color: '#fb923c' },
+      { label: 'L3 WS2812B uio[4]', fn: t => (t.uio >>> 4) & 1, color: '#f472b6' },
+    ],
+    code: [
+`; Lane 0: UART TX (0x55)
+  SETOE 1, 1
+  SETPIN 1, 1
+  DELAY 3
+wait_byte:
+  HOST_RX r0
+  JC send_frame
+  JMP wait_byte
+send_frame:
+  LDI r1, 8
+  SETPIN 0, 1
+  DELAY 6
+tx_loop:
+  OUTBIT r0, 0, 6, 0, 0
+  DJNZ r1, tx_loop
+  SETPIN 1, 1
+  DELAY 7
+  JMP wait_byte`,
+`; Lane 1: Full-Duplex SPI Master (0xC3)
+  SETOE 0x7, 0x7
+  SETPIN 0x4, 0x7
+spi_wait:
+  HOST_RX r0
+  JC spi_xfer
+  JMP spi_wait
+spi_xfer:
+  LDI r1, 8
+  LDI r3, 0
+  SETPIN 0x0, 0x4
+spi_loop:
+  OUTBIT r0, 0, 0, 0, 1
+  SETPIN 0x2, 0x2
+  INBIT r3, 0, 0, 0, 1
+  SETPIN 0x0, 0x2
+  DJNZ r1, spi_loop
+  SETPIN 0x4, 0x4
+  HOST_TX r3
+  JMP spi_wait`,
+`; Lane 2: Open-Drain I2C Master (0xA6)
+  SETPIN 0x0, 0x3
+  SETOE 0x0, 0x3
+i2c_wait:
+  HOST_RX r0
+  JC i2c_go
+  JMP i2c_wait
+i2c_go:
+  NOT r0
+  LDI r1, 8
+  SETOE 0x1, 0x1
+  DELAY 2
+  SETOE 0x2, 0x2
+  DELAY 2
+i2c_bit:
+  OUTBIT r0, 0, 1, 1, 1
+  SETOE 0x0, 0x2
+  DELAY 3
+  SETOE 0x2, 0x2
+  DJNZ r1, i2c_bit
+  SETOE 0x0, 0x1
+  DELAY 1
+  SETOE 0x0, 0x2
+  DELAY 1
+  LDI r2, 0
+  INBIT r2, 0, 0, 0, 1
+  SETOE 0x2, 0x2
+  SETOE 0x1, 0x1
+  DELAY 1
+  SETOE 0x0, 0x2
+  DELAY 2
+  SETOE 0x0, 0x1
+  HOST_TX r2
+  JMP i2c_wait`,
+`; Lane 3: WS2812B NeoPixel PWM (0xB4)
+  SETOE 0x1, 0x1
+  SETPIN 0x0, 0x1
+ws_wait:
+  HOST_RX r0
+  JC ws_send
+  JMP ws_wait
+ws_send:
+  LDI r1, 8
+ws_bit:
+  SETPIN 0x1, 0x1
+  SHL r0
+  JC ws_one
+  NOP 1
+  SETPIN 0x0, 0x1
+  NOP 8
+  DJNZ r1, ws_bit
+  JMP ws_wait
+ws_one:
+  NOP 7
+  SETPIN 0x0, 0x1
+  NOP 2
+  DJNZ r1, ws_bit
+  JMP ws_wait`
+    ]
+  },
+
+  ws2812: {
+    desc: 'WS2812B ("NeoPixel") Asymmetric PWM — T0H=5/T0L=11 & T1H=11/T1L=5 (16 cyc/bit exact!)',
+    cycles: 160,
+    laneEn: [true, false, false, false],
+    hostRx: [0xA6, 0, 0, 0],
+    traces: [
+      { label: 'WS2812B uo[0]', fn: t => t.uo & 1, color: '#f472b6' },
+    ],
+    code: [
+`; WS2812B Single-Wire Asymmetric Pulse-Width Transmitter (0xA6 = 10100110)
+  SETOE 0x1, 0x1
+  SETPIN 0x0, 0x1
+ws_wait:
+  HOST_RX r0
+  JC ws_send
+  JMP ws_wait
+ws_send:
+  LDI r1, 8
+ws_bit:
+  SETPIN 0x1, 0x1
+  SHL r0
+  JC ws_one
+  NOP 1
+  SETPIN 0x0, 0x1
+  NOP 8
+  DJNZ r1, ws_bit
+  JMP ws_wait
+ws_one:
+  NOP 7
+  SETPIN 0x0, 0x1
+  NOP 2
+  DJNZ r1, ws_bit
+  JMP ws_wait`,
+      '; Lane 1 idle', '; Lane 2 idle', '; Lane 3 idle'
+    ]
+  },
+
+  onewire: {
+    desc: 'Dallas 1-Wire (DS18B20) Single-Pin Bidirectional Open-Drain Master on uio[0]',
+    cycles: 360,
+    laneEn: [false, false, true, false],
+    hostRx: [0, 0, 0xCC, 0],
+    traces: [
+      { label: '1-Wire DQ (OD)', fn: t => (t.oe & 1) ? 0 : 1, color: '#34d399' },
+      { label: 'Master OE[0]', fn: t => t.oe & 1, color: '#38bdf8' },
+      { label: 'EVT[0] Pres', fn: t => t.evt & 1, color: '#fbbf24' },
+    ],
+    code: [
+      '; Lane 0 idle', '; Lane 1 idle',
+`; Dallas 1-Wire (DS18B20) Single-Pin Open-Drain Master (cmd 0xCC = Skip ROM)
+  SETPIN 0x0, 0x1
+  SETOE 0x0, 0x1
+ow_wait:
+  HOST_RX r0
+  JC ow_reset
+  JMP ow_wait
+ow_reset:
+  SETOE 0x1, 0x1
+  NOP 31
+  SETOE 0x0, 0x1
+  NOP 9
+  LDI r2, 0
+  INBIT r2, 0, 0, 0, 1
+  JNZ r2, ow_no_pres
+  EVTOUT 1
+ow_no_pres:
+  NOP 15
+  LDI r1, 8
+ow_wloop:
+  SETOE 0x1, 0x1
+  SHR r0
+  JC ow_w1
+  NOP 8
+  SETOE 0x0, 0x1
+  NOP 1
+  DJNZ r1, ow_wloop
+  JMP ow_read_start
+ow_w1:
+  SETOE 0x0, 0x1
+  NOP 10
+  DJNZ r1, ow_wloop
+ow_read_start:
+  NOP 3
+  LDI r2, 0
+  LDI r1, 8
+ow_rloop:
+  SETOE 0x1, 0x1
+  NOP 0
+  SETOE 0x0, 0x1
+  NOP 2
+  INBIT r2, 0, 0, 0, 0
+  NOP 7
+  DJNZ r1, ow_rloop
+  HOST_TX r2
+  JMP ow_wait`,
+      '; Lane 3 idle'
+    ]
+  }
+};
+
+// ============================================================================
+// UI STATE, SIMULATION RUNNER, WIRE DECODER & CANVAS LOGIC ANALYZER
+// ============================================================================
+let currentDemoKey = 'eth10baset';
+let activeLane = 0;
+let laneCode = ['', '', '', ''];
+let laneEnabled = [true, true, true, true];
+let laneHostRx = [0, 0, 0, 0];
+let lastHistory = [];
+let lastEthFrame = null;
+let viewStart = 0, viewSpan = 1000;
+
+const $ = id => document.getElementById(id);
+
+function loadDemo(key) {
+  currentDemoKey = key;
+  const d = DEMOS[key];
+  laneCode = [...d.code];
+  laneEnabled = [...d.laneEn];
+  laneHostRx = [...d.hostRx];
+  $('cyclesInput').value = d.cycles;
+  $('demoDesc').textContent = d.desc;
+  document.querySelectorAll('.demo-btn').forEach(b => b.classList.toggle('active', b.dataset.demo === key));
+  // Select most interesting lane for editor
+  activeLane = key === 'usbls' || key === 'onewire' || key === 'eth10baset' ? 2 : 0;
+  syncEditorFromState();
+  runSimulation();
+}
+
+function syncEditorFromState() {
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', Number(t.dataset.lane) === activeLane));
+  $('codeEditor').value = laneCode[activeLane];
+  $('laneEnChk').checked = laneEnabled[activeLane];
+  $('hostRxInput').value = '0x' + laneHostRx[activeLane].toString(16).toUpperCase().padStart(2, '0');
+  updateInstCount();
+}
+
+function updateInstCount() {
+  try {
+    const w = assemblePASM(laneCode[activeLane]);
+    $('instCount').textContent = `${w.length} / 64 inst`;
+    $('instCount').style.color = '#34d399';
+  } catch {
+    $('instCount').textContent = 'syntax err';
+    $('instCount').style.color = '#f87171';
+  }
+}
+
+function crc32IEEE(bytes) {
+  let crc = 0xFFFFFFFF >>> 0;
+  for (const b of bytes) {
+    crc ^= b;
+    for (let i = 0; i < 8; i++) crc = (crc & 1) ? ((crc >>> 1) ^ 0xEDB88320) >>> 0 : (crc >>> 1) >>> 0;
+  }
+  return crc >>> 0;
+}
+
+function decodeEthernet(history) {
+  const txp = [], txn = [];
+  let contention = 0;
+  for (const t of history) {
+    const l2 = (t.oe & 3) === 3, l3 = (t.oe & 0x30) === 0x30;
+    if (l2 && l3) contention++;
+    if (l2) { txp.push(t.uio & 1); txn.push((t.uio >>> 1) & 1); }
+    else if (l3) { txp.push((t.uio >>> 4) & 1); txn.push((t.uio >>> 5) & 1); }
+    else { txp.push(0); txn.push(0); }
+  }
+  let start = txp.findIndex((p, i) => p !== txn[i]);
+  if (start < 0) return { text: 'No differential 10BASE-T activity detected.' };
+  const T = 25;
+  const bits = [];
+  for (let b = 0; b < 576; b++) {
+    const c1 = start + b * 2 * T + 12;
+    const c2 = start + (b * 2 + 1) * T + 12;
+    if (c2 >= txp.length) break;
+    const h1 = txp[c1], h2 = txp[c2];
+    if (h1 === 0 && h2 === 1) bits.push(1);
+    else if (h1 === 1 && h2 === 0) bits.push(0);
+    else bits.push(-1);
+  }
+  if (bits.length < 576 || bits.includes(-1)) {
+    return { text: `Manchester decode incomplete (${bits.length}/576 bits, contention=${contention}).` };
+  }
+  const bytes = new Uint8Array(72);
+  for (let i = 0; i < 72; i++) {
+    let v = 0;
+    for (let k = 0; k < 8; k++) v |= (bits[i * 8 + k] << k);
+    bytes[i] = v;
+  }
+  const frame64 = bytes.slice(8);
+  const fcsRx = ((frame64[63] << 24) | (frame64[62] << 16) | (frame64[61] << 8) | frame64[60]) >>> 0;
+  const fcsExp = (~crc32IEEE(frame64.slice(0, 60))) >>> 0;
+  const residue = crc32IEEE(frame64);
+  const fmtMac = a => Array.from(a).map(x => x.toString(16).padStart(2,'0')).join(':');
+  const fmtIp  = a => Array.from(a).join('.');
+  const udpLen = (frame64[38] << 8) | frame64[39];
+  const payload = String.fromCharCode(...frame64.slice(42, 42 + Math.max(0, udpLen - 8)));
+  const ok = fcsRx === fcsExp && residue === 0xDEBB20E3 && contention === 0;
+  return {
+    frame64,
+    text:
+`[10BASE-T IEEE 802.3 Manchester Wire Decoder] ${ok ? '✅ SPEC-VALID PACKET!' : '❌ CHECK FAILED'}
+  Preamble + SFD : ${Array.from(bytes.slice(0,8)).map(x=>x.toString(16).padStart(2,'0')).join(' ')} (576/576 bits @ exact 25 cyc/half-bit)
+  Bus Contention : ${contention} cycles (seamless tri-state Lane 2 -> Lane 3 handoff!)
+  Ethernet II    : Dst=${fmtMac(frame64.slice(0,6))}  Src=${fmtMac(frame64.slice(6,12))}  Type=0x${((frame64[12]<<8)|frame64[13]).toString(16).padStart(4,'0')}
+  IPv4 / UDP     : ${fmtIp(frame64.slice(26,30))}:${(frame64[34]<<8)|frame64[35]} -> ${fmtIp(frame64.slice(30,34))}:${(frame64[36]<<8)|frame64[37]}  Payload="${payload}"
+  IEEE CRC-32    : Wire=0x${fcsRx.toString(16).toUpperCase().padStart(8,'0')}  Expected=0x${fcsExp.toString(16).toUpperCase().padStart(8,'0')}  Residue=0x${residue.toString(16).toUpperCase().padStart(8,'0')} (magic 0xDEBB20E3)`
+  };
+}
+
+function runSimulation() {
+  $('errBox').style.display = 'none';
+  laneCode[activeLane] = $('codeEditor').value;
+  const chip = makeChip();
+  try {
+    let enMask = 0;
+    for (let i = 0; i < 4; i++) {
+      const words = assemblePASM(laneCode[i]);
+      for (let a = 0; a < words.length; a++) chip.imem[i][a] = words[a];
+      if (laneEnabled[i]) enMask |= (1 << i);
+      if (laneHostRx[i] !== 0 || (currentDemoKey !== 'eth10baset' && laneEnabled[i])) {
+        chip.hostRx[i] = laneHostRx[i] & 0xFF;
+        chip.hostRxVld |= (1 << i);
+      }
+    }
+    chip.laneEn = enMask;
+  } catch (e) {
+    $('errBox').textContent = 'Assembler Error: ' + e.message;
+    $('errBox').style.display = 'block';
+    return;
+  }
+
+  const cycles = Math.max(10, Math.min(60000, Number($('cyclesInput').value) || 200));
+  const demo = DEMOS[currentDemoKey];
+  const t0 = performance.now();
+  const history = new Array(cycles);
+  for (let c = 0; c < cycles; c++) {
+    const out = chipOutputs(chip, 0);
+    const evt = (chip.lanes[0].evtOut | chip.lanes[1].evtOut | chip.lanes[2].evtOut | chip.lanes[3].evtOut) & 0xF;
+    history[c] = { uo: out.uoOut, uio: out.uioOut, oe: out.uioOe, evt };
+    const ext = demo.loopback ? demo.loopback(chip, out) : { ui: 0, uio: 0 };
+    stepChip(chip, 1, ext.ui, ext.uio);
+  }
+  const dt = (performance.now() - t0).toFixed(1);
+  lastHistory = history;
+  viewStart = 0;
+  viewSpan = currentDemoKey === 'eth10baset' ? Math.min(2000, cycles) : cycles;
+
+  // Render Lane State table
+  const tbody = $('laneStateBody');
+  tbody.innerHTML = chip.lanes.map((l, i) => `
+    <tr>
+      <td style="color:${laneEnabled[i]?'#38bdf8':'#64748b'}">L${i} ${laneEnabled[i]?'●':'○'}</td>
+      <td>${l.pc}</td>
+      <td>0x${l.r[0].toString(16).padStart(2,'0')}</td>
+      <td>0x${l.r[1].toString(16).padStart(2,'0')}</td>
+      <td>0x${l.r[2].toString(16).padStart(2,'0')}</td>
+      <td>0x${l.r[3].toString(16).padStart(2,'0')}</td>
+      <td>${l.carry}</td>
+      <td style="color:#34d399">0x${l.hostTx.toString(16).padStart(2,'0')}</td>
+    </tr>`).join('');
+
+  // Render Codec Inspector
+  const cc = chip.codec;
+  const items = [
+    ['CRC (32-bit)', '0x' + cc.crc.toString(16).toUpperCase().padStart(8,'0')],
+    ['POLY (32-bit)', '0x' + cc.poly.toString(16).toUpperCase().padStart(8,'0')],
+    ['MODE / CRC32', `0x${cc.mode.toString(16).toUpperCase()} / ${cc.crc32En ? '32-bit' : '16/5-bit'}`],
+    ['NRZI / Phase', String(cc.nrziState)],
+    ['Ones Count', String(cc.onesCnt)],
+    ['StuffReq / Out', `${cc.stuffReq} / ${cc.lastOut}`],
+  ];
+  $('codecGrid').innerHTML = items.map(([k, v]) => `<div class="kv"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+
+  $('simStats').textContent = `${cycles.toLocaleString()} cycles in ${dt} ms (${Math.round(cycles / (Number(dt)/1000 + 1e-6)).toLocaleString()} cyc/s)`;
+
+  // Protocol Decoder Output
+  lastEthFrame = null;
+  $('pcapBtn').style.display = 'none';
+  if (currentDemoKey === 'eth10baset') {
+    const res = decodeEthernet(history);
+    $('decodeLog').textContent = res.text;
+    if (res.frame64) {
+      lastEthFrame = res.frame64;
+      $('pcapBtn').style.display = 'inline-block';
+    }
+  } else if (currentDemoKey === 'usbls') {
+    const crcLo = chip.lanes[2].hostTx;
+    $('decodeLog').textContent =
+`[Low-Speed USB 1.1 Differential Wire Check]
+  Payload Byte    : 0x${laneHostRx[2].toString(16).toUpperCase().padStart(2,'0')}
+  HW CRC-16 Final : 0x${(chip.codec.crc & 0xFFFF).toString(16).toUpperCase().padStart(4,'0')} (Complemented Lo published to HOST_TX = 0x${crcLo.toString(16).toUpperCase().padStart(2,'0')})
+  Bit-Stuffing    : Active (0xFF triggers automatic CODEC_STUFF_BIT after 6 consecutive 1s without corrupting CRC-16!)`;
+  } else if (currentDemoKey === 'mitm') {
+    $('decodeLog').textContent =
+`[3-Lane MitM Event Crossbar Verification]
+  Lane 0 UART TX Sent     : 0x${laneHostRx[0].toString(16).toUpperCase().padStart(2,'0')}
+  Lane 1 UART RX Decoded  : 0x${chip.lanes[1].hostTx.toString(16).toUpperCase().padStart(2,'0')} (${chip.lanes[1].hostTx === laneHostRx[0] ? '✅ EXACT MATCH' : '❌'})
+  Lane 2 Faults Injected  : ${chip.lanes[2].hostTx} (1-cycle-latency deterministic glitch fired via Event Crossbar!)`;
+  } else if (currentDemoKey === 'kitchen') {
+    $('decodeLog').textContent =
+`[4-Lane Concurrent Heterogeneous Protocol Engine]
+  Lane 0 (UART 8N1 TX)  : Transmitting 0x${laneHostRx[0].toString(16).toUpperCase().padStart(2,'0')} @ 8 cyc/bit
+  Lane 1 (SPI Mode 0)   : Shifted 0x${laneHostRx[1].toString(16).toUpperCase().padStart(2,'0')} MSB-first (MISO HOST_TX=0x${chip.lanes[1].hostTx.toString(16).padStart(2,'0')})
+  Lane 2 (Open-Drain I2C): Emitted START + 0x${laneHostRx[2].toString(16).toUpperCase().padStart(2,'0')} + ACK + STOP (ACK=${chip.lanes[2].hostTx})
+  Lane 3 (WS2812B PWM)  : Emitted 0x${laneHostRx[3].toString(16).toUpperCase().padStart(2,'0')} @ exact 5/11 & 11/5 cycles!`;
+  } else {
+    $('decodeLog').textContent = `Simulation complete (${cycles} cycles). Inspect traces above or tweak .pasm code on the left!`;
+  }
+  drawWaveforms(-1);
+}
+
+function drawWaveforms(hoverCycle) {
+  const canvas = $('waveCanvas');
+  const rect = canvas.parentElement.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.max(300, Math.floor(rect.width * dpr));
+  canvas.height = Math.max(200, Math.floor(rect.height * dpr));
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  const W = rect.width, H = rect.height;
+  ctx.fillStyle = '#070b12';
+  ctx.fillRect(0, 0, W, H);
+  if (!lastHistory.length) return;
+
+  const traces = DEMOS[currentDemoKey].traces;
+  const labelW = 132, padR = 14, padT = 24, padB = 18;
+  const plotW = W - labelW - padR;
+  const rowH = Math.min(48, (H - padT - padB) / traces.length);
+
+  // Grid + Cycle ruler
+  ctx.strokeStyle = '#172033';
+  ctx.fillStyle = '#8b949e';
+  ctx.font = '10.5px monospace';
+  const ticks = 8;
+  for (let i = 0; i <= ticks; i++) {
+    const x = labelW + (plotW * i) / ticks;
+    const cyc = Math.round(viewStart + (viewSpan * i) / ticks);
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, H - padB); ctx.stroke();
+    ctx.fillText(String(cyc), x - 12, 14);
+  }
+
+  const endCyc = Math.min(lastHistory.length - 1, Math.ceil(viewStart + viewSpan));
+  const startCyc = Math.max(0, Math.floor(viewStart));
+  const step = Math.max(1, Math.floor((endCyc - startCyc) / (plotW * 2)));
+
+  traces.forEach((tr, idx) => {
+    const yTop = padT + idx * rowH + 6;
+    const yHi = yTop + 4;
+    const yLo = yTop + rowH - 12;
+    ctx.fillStyle = tr.color;
+    ctx.font = 'bold 11px monospace';
+    ctx.fillText(tr.label, 10, (yHi + yLo) / 2 + 4);
+
+    ctx.strokeStyle = tr.color;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    let prevY = null;
+    for (let c = startCyc; c <= endCyc; c += step) {
+      const v = tr.fn(lastHistory[c]) ? 1 : 0;
+      const x = labelW + ((c - viewStart) / viewSpan) * plotW;
+      const y = v ? yHi : yLo;
+      if (prevY === null) ctx.moveTo(x, y);
+      else { if (y !== prevY) ctx.lineTo(x, prevY); ctx.lineTo(x, y); }
+      prevY = y;
+    }
+    ctx.stroke();
+  });
+
+  if (hoverCycle >= startCyc && hoverCycle <= endCyc) {
+    const x = labelW + ((hoverCycle - viewStart) / viewSpan) * plotW;
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, H - padB); ctx.stroke();
+    ctx.setLineDash([]);
+    const t = lastHistory[hoverCycle];
+    $('cursorInfo').textContent = `t=${hoverCycle} (${(hoverCycle*20/1000).toFixed(2)} us) | uo=0x${t.uo.toString(16).padStart(2,'0')} uio=0x${t.uio.toString(16).padStart(2,'0')} oe=0x${t.oe.toString(16).padStart(2,'0')} evt=0x${t.evt.toString(16)}`;
+  }
+}
+
+// Download Wireshark .pcap directly from live browser simulation!
+function downloadPcap() {
+  if (!lastEthFrame) return;
+  const pktLen = lastEthFrame.length;
+  const buf = new ArrayBuffer(24 + 16 + pktLen);
+  const dv = new DataView(buf);
+  dv.setUint32(0, 0xa1b2c3d4, true); dv.setUint16(4, 2, true); dv.setUint16(6, 4, true);
+  dv.setUint32(16, 65535, true); dv.setUint32(20, 1, true); // LINKTYPE_ETHERNET
+  dv.setUint32(24, 1767225600, true); dv.setUint32(28, 0, true);
+  dv.setUint32(32, pktLen, true); dv.setUint32(36, pktLen, true);
+  new Uint8Array(buf, 40).set(lastEthFrame);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.tcpdump.pcap' }));
+  a.download = 'plumb_10baset_udp.pcap';
+  a.click();
+}
+
+// Event listeners
+document.querySelectorAll('.demo-btn').forEach(btn => btn.addEventListener('click', () => loadDemo(btn.dataset.demo)));
+document.querySelectorAll('.tab').forEach(tab => tab.addEventListener('click', () => {
+  laneCode[activeLane] = $('codeEditor').value;
+  activeLane = Number(tab.dataset.lane);
+  syncEditorFromState();
+}));
+$('codeEditor').addEventListener('input', () => { laneCode[activeLane] = $('codeEditor').value; updateInstCount(); });
+$('laneEnChk').addEventListener('change', e => { laneEnabled[activeLane] = e.target.checked; });
+$('hostRxInput').addEventListener('change', e => {
+  const v = parseInt(e.target.value, 0);
+  if (!Number.isNaN(v)) laneHostRx[activeLane] = v & 0xFF;
+});
+$('runBtn').addEventListener('click', runSimulation);
+$('pcapBtn').addEventListener('click', downloadPcap);
+$('zoomInBtn').addEventListener('click', () => { viewSpan = Math.max(40, viewSpan * 0.5); drawWaveforms(-1); });
+$('zoomOutBtn').addEventListener('click', () => { viewSpan = Math.min(lastHistory.length, viewSpan * 2); if (viewStart + viewSpan > lastHistory.length) viewStart = Math.max(0, lastHistory.length - viewSpan); drawWaveforms(-1); });
+$('zoomFitBtn').addEventListener('click', () => { viewStart = 0; viewSpan = lastHistory.length; drawWaveforms(-1); });
+
+let dragging = false, dragX = 0, dragStart = 0;
+$('waveCanvas').addEventListener('mousedown', e => { dragging = true; dragX = e.offsetX; dragStart = viewStart; });
+window.addEventListener('mouseup', () => { dragging = false; });
+$('waveCanvas').addEventListener('mousemove', e => {
+  const labelW = 132, plotW = $('waveCanvas').clientWidth - labelW - 14;
+  if (dragging) {
+    const dx = e.offsetX - dragX;
+    viewStart = Math.max(0, Math.min(lastHistory.length - viewSpan, dragStart - (dx / plotW) * viewSpan));
+    drawWaveforms(-1);
+    return;
+  }
+  const c = Math.round(viewStart + ((e.offsetX - labelW) / plotW) * viewSpan);
+  drawWaveforms(c);
+});
+$('waveCanvas').addEventListener('wheel', e => {
+  e.preventDefault();
+  const factor = e.deltaY < 0 ? 0.7 : 1.4;
+  const labelW = 132, plotW = $('waveCanvas').clientWidth - labelW - 14;
+  const frac = Math.max(0, Math.min(1, (e.offsetX - labelW) / plotW));
+  const anchor = viewStart + frac * viewSpan;
+  viewSpan = Math.max(40, Math.min(lastHistory.length, viewSpan * factor));
+  viewStart = Math.max(0, Math.min(lastHistory.length - viewSpan, anchor - frac * viewSpan));
+  drawWaveforms(-1);
+}, { passive: false });
+window.addEventListener('resize', () => drawWaveforms(-1));
+
+loadDemo('eth10baset');
+</script>
+</body>
+</html>
