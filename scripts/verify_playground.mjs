@@ -43,8 +43,19 @@ function spiWordCycles(word) {
 function cmdImem(lane, addr, inst) { return (((1 << 28) | ((lane & 3) << 24) | ((addr & 0x3F) << 16) | (inst & 0xFFFF)) >>> 0); }
 function cmdLaneEn(mask) { return (((2 << 28) | (mask & 0xF)) >>> 0); }
 function cmdHostRx(lane, byte) { return (((5 << 28) | ((lane & 3) << 24) | (byte & 0xFF)) >>> 0); }
+function cmdStreamEn(en) { return (((8 << 28) | (en ? 1 : 0)) >>> 0); }
 
-async function checkScenario(name, laneFiles, laneEnMask, hostRxMap, cycles, loopbackFn = null) {
+function streamSpiCycles(word) {
+  const out = [];
+  for (let b = 31; b >= 0; b--) {
+    const mosi = (word >>> b) & 1;
+    out.push(mosi << 5);
+    out.push(0x40 | (mosi << 5));
+  }
+  return out;
+}
+
+async function checkScenario(name, laneFiles, laneEnMask, hostRxList, cycles, loopbackFn = null, streamEn = false, streamSchedule = null) {
   // Build stimulus trace through SPI loader + run cycles
   const cmds = [];
   for (let lane = 0; lane < 4; lane++) {
@@ -53,9 +64,10 @@ async function checkScenario(name, laneFiles, laneEnMask, hostRxMap, cycles, loo
     const words = assemblePASM(src);
     for (let a = 0; a < words.length; a++) cmds.push(cmdImem(lane, a, words[a]));
   }
-  for (const [lane, val] of Object.entries(hostRxMap)) {
-    cmds.push(cmdHostRx(Number(lane), val));
+  for (const [lane, val] of hostRxList) {
+    cmds.push(cmdHostRx(lane, val));
   }
+  if (streamEn) cmds.push(cmdStreamEn(true));
   cmds.push(cmdLaneEn(laneEnMask));
 
   const chip = makeChip();
@@ -74,9 +86,16 @@ async function checkScenario(name, laneFiles, laneEnMask, hostRxMap, cycles, loo
   for (const w of cmds) {
     for (const ui of spiWordCycles(w)) pushCycle(1, ui, 0);
   }
+  const streamUi = new Uint8Array(cycles);
+  if (streamSchedule) {
+    for (const { start, lane, byteVal } of streamSchedule) {
+      const seq = streamSpiCycles(cmdHostRx(lane, byteVal));
+      for (let j = 0; j < seq.length && start + j < cycles; j++) streamUi[start + j] = seq[j];
+    }
+  }
   for (let c = 0; c < cycles; c++) {
     const prevOut = chipOutputs(chip, 0);
-    const ext = loopbackFn ? loopbackFn(prevOut) : { ui: 0, uio: 0 };
+    const ext = loopbackFn ? loopbackFn(prevOut) : { ui: streamUi[c], uio: 0 };
     pushCycle(1, ext.ui, ext.uio);
   }
 
@@ -97,24 +116,49 @@ async function checkScenario(name, laneFiles, laneEnMask, hostRxMap, cycles, loo
   console.log(`PASS [${name}]: ${jsOuts.length.toLocaleString()} cycles (incl. SPI load + ${cycles.toLocaleString()} run cycles) — 0 divergences vs Lean 4 plumb-golden!`);
 }
 
+// 1. Live-Streaming Non-Halting 10BASE-T Ethernet NIC ("JANE STREET!")
+const dynFrame60 = Array.from({ length: 60 }, (_, i) => (i < 6 ? 0xFF : ((i * 37 + 13) & 0xFF)));
+await checkScenario(
+  'Live-Stream 10BASE-T Ethernet NIC (stream_en=1)',
+  [null, null, 'firmware/programs/eth_10baset_stream_tx.pasm', 'firmware/programs/eth_10baset_stream_fcs.pasm'],
+  0xC,
+  [[2, dynFrame60[0]], [2, dynFrame60[1]], [2, dynFrame60[2]]],
+  29500,
+  null,
+  true,
+  dynFrame60.slice(3).map((byteVal, idx) => ({ start: 3400 + idx * 400, lane: 2, byteVal }))
+);
+
+// 2. ISO 11898 CAN 2.0A Open-Drain Bit-Stuffing Frame (stream_en=1)
+await checkScenario(
+  'ISO 11898 CAN 2.0A Open-Drain Frame (stream_en=1)',
+  [null, null, 'firmware/programs/can_20_tx.pasm', null],
+  0x4,
+  [[2, 0x7C], [2, 0x10], [2, 0x10], [2, 0x05]],
+  1400,
+  null,
+  true,
+  [{ start: 250, lane: 2, byteVal: 0x43 }, { start: 410, lane: 2, byteVal: 0x9A }]
+);
+
 await checkScenario(
   '10BASE-T Ethernet UDP ("PLUMB!")',
   ['firmware/programs/eth_10baset_s0.pasm', 'firmware/programs/eth_10baset_s1.pasm',
    'firmware/programs/eth_10baset_tx.pasm', 'firmware/programs/eth_10baset_fcs.pasm'],
-  0xF, {}, 29050
+  0xF, [], 29050
 );
 
 await checkScenario(
   'Low-Speed USB 1.1 HID (0xFF Bit-Stuff + CRC16)',
   [null, null, 'firmware/programs/usb_ls_hid.pasm', null],
-  0x4, { 2: 0xFF }, 220
+  0x4, [[2, 0xFF]], 220
 );
 
 await checkScenario(
   'MitM Fault Injection (UART TX -> RX -> Event Xbar -> Glitch)',
   ['firmware/programs/uart_tx.pasm', 'firmware/programs/uart_rx.pasm',
    'firmware/programs/mitm_injector.pasm', null],
-  0x7, { 0: 0x5A }, 150,
+  0x7, [[0, 0x5A]], 150,
   out => ({ ui: (out.uoOut & 1) << 4, uio: 0 })
 );
 
@@ -122,7 +166,7 @@ await checkScenario(
   '4-Lane Kitchen Sink (UART + SPI + I2C + WS2812B)',
   ['firmware/programs/uart_tx.pasm', 'firmware/programs/spi_master.pasm',
    'firmware/programs/i2c_master.pasm', 'firmware/programs/ws2812_tx.pasm'],
-  0xF, { 0: 0x55, 1: 0xC3, 2: 0xA6, 3: 0xB4 }, 180
+  0xF, [[0, 0x55], [1, 0xC3], [2, 0xA6], [3, 0xB4]], 180
 );
 
-console.log('ALL 4 BROWSER PLAYGROUND DEMOS MATCH LEAN 4 GOLDEN MODEL BIT-FOR-BIT!');
+console.log('ALL 6 BROWSER PLAYGROUND DEMOS (incl. LIVE-STREAM 10BASE-T & CAN 2.0A) MATCH LEAN 4 GOLDEN MODEL BIT-FOR-BIT!');

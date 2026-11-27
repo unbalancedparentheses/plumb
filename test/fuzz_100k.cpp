@@ -63,7 +63,7 @@ struct Coverage {
     std::array<uint64_t, 4>  jmp_cond{};
     std::array<uint64_t, 3>  waitevt_mode{};
     std::array<uint64_t, 4>  hostio_sub{};
-    std::array<uint64_t, 8>  spi_cmd{};
+    std::array<uint64_t, 16> spi_cmd{};
 
     void record_inst(uint16_t inst) {
         uint8_t op = (inst >> 12) & 0xF;
@@ -81,7 +81,7 @@ struct Coverage {
 
     void record_spi(uint32_t w) {
         uint8_t c = (w >> 28) & 0xF;
-        if (c < 8) spi_cmd[c]++;
+        if (c < 16) spi_cmd[c]++;
     }
 };
 
