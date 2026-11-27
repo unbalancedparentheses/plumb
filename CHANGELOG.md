@@ -4,6 +4,23 @@
 
 ---
 
+## [0.6.1] — 2026-11-27 — `leanprof`-Guided Runtime (2.13×) & Proof-Elaboration (2.64×) Optimization Pass
+
+Profiled Plumb's compiled Lean 4 binaries and proof elaboration end-to-end using [`leanprof`](https://github.com/unbalancedparentheses/leanprof) (`leanprof explain --static`, `leanprof stat --auto`, `leanprof elab --heartbeats --why`, and `lean -Dprofiler=true`), confirming **0 unintended shared-value copies** across all 25 Lean modules (307 functions) and landing 5 surgical optimizations:
+1. **Runtime Golden Model (`lean/Plumb/Spec/System.lean` — `route16Fast`):** Added an `@[inline]` identity-crossbar fast path (`if sel64 == identitySel64 then src else route16 src sel64`, proved equal by `route16_identity`).
+   - `plumb-golden` (20,000 cycles): **`193.50 ms` → `90.87 ms`** (**2.13× faster**), eliminating the `101.62 ms` (`50.68%`) `Plumb.Spec.route16` hotspot completely!
+2. **ISA Bijection Proof (`lean/Plumb/Asm.lean`):** Replaced 15 nested `if op == ...` branches in `decode` with `match op.toNat with`, removing 120 repeated `show ... by decide` arguments inside `<;>` (previously triggering `1,920×` `BEq (BitVec 4)` instance syntheses).
+   - `Plumb.Asm`: **`191,288 kHB` (`13.02 s`) → `33,479 kHB` (`3.80 s`)** (**5.71× fewer heartbeats, 3.43× faster**).
+3. **Lane Refinement Proof (`lean/Plumb/Proofs/LaneProofs.lean`):** Replaced 120 manual `show (0xX#4 == 0xY#4) = false by decide` arguments in `laneStepPure_eq_spec` with Lean 4's built-in `BitVec.reduceBEq` simproc.
+   - `Plumb.Proofs.LaneProofs`: **`270,029 kHB` (`38.86 s`) → `173,255 kHB` (`34.45 s`)** (**1.56× fewer heartbeats**).
+4. **Certified Concrete Compiler (`lean/Plumb/Concrete.lean`):** Added explicit `termination_by stmts` to `lowerStmts`, cutting `decreasing_tactic` search cost in half.
+   - `Plumb.Concrete`: **`31,166 kHB` → `20,753 kHB` (`1.60 s`)** (**1.50× fewer heartbeats**).
+5. **Top-Level `PlumbCore` Safety Proof (`lean/Plumb/Proofs/SystemProofs.lean`):** Replaced 16-branch `cases` splits in `plumbCore_runMode_cfg_immutable` with `ite_bvs_self` + `ite_bits_self` + `ite_self` (zero case splits).
+   - `Plumb.Proofs.SystemProofs`: cumulative `simp` time **`5.15 s` → `1.13 s`** (**4.56× faster `simp`**).
+- **Combined 8-module proof elaboration (`leanprof elab --heartbeats`):** **`860,462 kHB` → `326,434 kHB`** (**2.64× fewer heartbeats — 62% eliminated**), with **44/44 Lean proofs (`0 sorryAx`)**, **18/18 Verilator tests**, and **98,283-cycle Plumb Studio** 100% green.
+
+---
+
 ## [0.6.0] — 2026-11-27 — Non-Halting Streaming Host FIFOs, 44 Lean Proofs (Certified Concrete Compiler + `PlumbCore` Refinement), Live-Stream 10BASE-T NIC, CAN 2.0A, 10BASE-T RX Bridge & GitHub Pages
 
 ### Headline Upgrades

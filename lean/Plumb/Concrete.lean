@@ -88,7 +88,8 @@ def checkCaps (p : ConProg) : Bool :=
   checkStmtsCaps p.caps p.body
 
 /-- Lower a list of Concrete statements starting at `basePC` into `List Plumb.Asm.Instr`. -/
-def lowerStmts (basePC : Nat) : List ConStmt → List Instr
+def lowerStmts (basePC : Nat) (stmts : List ConStmt) : List Instr :=
+  match stmts with
   | [] => []
   | .loadImm rd imm :: rest =>
       .ldi rd 0#2 imm :: lowerStmts (basePC + 1) rest
@@ -119,6 +120,7 @@ def lowerStmts (basePC : Nat) : List ConStmt → List Instr
       .codec rd 0#2 0#4 cmd :: lowerStmts (basePC + 1) rest
   | .haltLoop :: rest =>
       .jmp 0#2 0#2 0#2 (BitVec.ofNat 6 basePC) :: lowerStmts (basePC + 1) rest
+termination_by stmts
 
 /-- Certified Concrete → Plumb compiler checking capabilities and the 64-word IMEM limit. -/
 def compile (p : ConProg) : Option (List Instr) :=

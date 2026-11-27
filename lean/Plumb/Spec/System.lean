@@ -62,12 +62,17 @@ structure ChipOutputs where
   uioOe  : BitVec 8
   deriving Repr, BEq, DecidableEq
 
+/-- Fast pin routing helper: skips 16× bit extraction when crossbar is at reset identity
+    (proven equal to `route16` by `Plumb.Proofs.route16_identity`). -/
+@[inline] def route16Fast (src : BitVec 16) (sel64 : BitVec 64) : BitVec 16 :=
+  if sel64 == identitySel64 then src else route16 src sel64
+
 /-- Compute combinational outputs of `tt_um_plumb` from current chip state and `cfg_mode`. -/
 def chipOutputs (st : ChipState) (cfgMode : Bool) : ChipOutputs :=
   let allOut : BitVec 16 := st.lane3.outPin ++ st.lane2.outPin ++ st.lane1.outPin ++ st.lane0.outPin
   let allOe  : BitVec 16 := st.lane3.outOe  ++ st.lane2.outOe  ++ st.lane1.outOe  ++ st.lane0.outOe
-  let physOut := route16 allOut st.outSel64
-  let physOe  := route16 allOe  st.outSel64
+  let physOut := route16Fast allOut st.outSel64
+  let physOe  := route16Fast allOe  st.outSel64
   let rbByte :=
     if st.rbLane == 0#2 then st.lane0.hostTx
     else if st.rbLane == 1#2 then st.lane1.hostTx
@@ -153,7 +158,7 @@ def stepChip (st : ChipState) (rstN : Bool) (uiIn uioIn : BitVec 8) : ChipState 
       }
     else
       let physIn : BitVec 16 := uioIn ++ uiIn
-      let routedIn := route16 physIn st.inSel64
+      let routedIn := route16Fast physIn st.inSel64
       let in0 := BitVec.extractLsb' 0  4 routedIn
       let in1 := BitVec.extractLsb' 4  4 routedIn
       let in2 := BitVec.extractLsb' 8  4 routedIn

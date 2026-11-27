@@ -70,22 +70,23 @@ def decode (w : BitVec 16) : Instr :=
   let b0   := BitVec.extractLsb' 0  1 w
   let pad2 := BitVec.extractLsb' 6  2 w
   let tgt6 := BitVec.extractLsb' 0  6 w
-  if op == Op.NOP then .nop rd rs imm
-  else if op == Op.LDI then .ldi rd rs imm
-  else if op == Op.ALU then .alu rd rs hi4 lo4
-  else if op == Op.ADDI then .addi rd rs imm
-  else if op == Op.SETPIN then .setpin rd rs hi4 lo4
-  else if op == Op.SETOE then .setoe rd rs hi4 lo4
-  else if op == Op.OUTBIT then .outbit rd rs dly6 b1 b0
-  else if op == Op.INBIT then .inbit rd rs dly6 b1 b0
-  else if op == Op.WAITPIN then .waitpin rd rs imm
-  else if op == Op.JMP then .jmp rd rs pad2 tgt6
-  else if op == Op.DJNZ then .djnz rd rs pad2 tgt6
-  else if op == Op.WAITR then .waitr rd rs imm
-  else if op == Op.EVTOUT then .evtout rd rs hi4 lo4
-  else if op == Op.WAITEVT then .waitevt rd rs hi4 lo4
-  else if op == Op.CODEC then .codec rd rs hi4 lo4
-  else .hostio rd rs imm
+  match op.toNat with
+  | 0  => .nop rd rs imm
+  | 1  => .ldi rd rs imm
+  | 2  => .alu rd rs hi4 lo4
+  | 3  => .addi rd rs imm
+  | 4  => .setpin rd rs hi4 lo4
+  | 5  => .setoe rd rs hi4 lo4
+  | 6  => .outbit rd rs dly6 b1 b0
+  | 7  => .inbit rd rs dly6 b1 b0
+  | 8  => .waitpin rd rs imm
+  | 9  => .jmp rd rs pad2 tgt6
+  | 10 => .djnz rd rs pad2 tgt6
+  | 11 => .waitr rd rs imm
+  | 12 => .evtout rd rs hi4 lo4
+  | 13 => .waitevt rd rs hi4 lo4
+  | 14 => .codec rd rs hi4 lo4
+  | _  => .hostio rd rs imm
 
 /-- Assemble a list of typed `Instr`s into a 64-word Lane IMEM ROM function. -/
 def assembleRom (prog : List Instr) (pc : BitVec 6) : BitVec 16 :=
@@ -115,26 +116,9 @@ theorem asm_decode_encode (i : Instr) : decode (encode i) = i := by
                 Op.NOP, Op.LDI, Op.ALU, Op.ADDI, Op.SETPIN, Op.SETOE,
                 Op.OUTBIT, Op.INBIT, Op.WAITPIN, Op.JMP, Op.DJNZ, Op.WAITR,
                 Op.EVTOUT, Op.WAITEVT, Op.CODEC, Op.HOST_IO,
-                beq_self_eq_true, ↓reduceIte,
-                show (0x1#4 == 0x0#4) = false by decide,
-                show (0x2#4 == 0x0#4) = false by decide, show (0x2#4 == 0x1#4) = false by decide,
-                show (0x3#4 == 0x0#4) = false by decide, show (0x3#4 == 0x1#4) = false by decide, show (0x3#4 == 0x2#4) = false by decide,
-                show (0x4#4 == 0x0#4) = false by decide, show (0x4#4 == 0x1#4) = false by decide, show (0x4#4 == 0x2#4) = false by decide, show (0x4#4 == 0x3#4) = false by decide,
-                show (0x5#4 == 0x0#4) = false by decide, show (0x5#4 == 0x1#4) = false by decide, show (0x5#4 == 0x2#4) = false by decide, show (0x5#4 == 0x3#4) = false by decide, show (0x5#4 == 0x4#4) = false by decide,
-                show (0x6#4 == 0x0#4) = false by decide, show (0x6#4 == 0x1#4) = false by decide, show (0x6#4 == 0x2#4) = false by decide, show (0x6#4 == 0x3#4) = false by decide, show (0x6#4 == 0x4#4) = false by decide, show (0x6#4 == 0x5#4) = false by decide,
-                show (0x7#4 == 0x0#4) = false by decide, show (0x7#4 == 0x1#4) = false by decide, show (0x7#4 == 0x2#4) = false by decide, show (0x7#4 == 0x3#4) = false by decide, show (0x7#4 == 0x4#4) = false by decide, show (0x7#4 == 0x5#4) = false by decide, show (0x7#4 == 0x6#4) = false by decide,
-                show (0x8#4 == 0x0#4) = false by decide, show (0x8#4 == 0x1#4) = false by decide, show (0x8#4 == 0x2#4) = false by decide, show (0x8#4 == 0x3#4) = false by decide, show (0x8#4 == 0x4#4) = false by decide, show (0x8#4 == 0x5#4) = false by decide, show (0x8#4 == 0x6#4) = false by decide, show (0x8#4 == 0x7#4) = false by decide,
-                show (0x9#4 == 0x0#4) = false by decide, show (0x9#4 == 0x1#4) = false by decide, show (0x9#4 == 0x2#4) = false by decide, show (0x9#4 == 0x3#4) = false by decide, show (0x9#4 == 0x4#4) = false by decide, show (0x9#4 == 0x5#4) = false by decide, show (0x9#4 == 0x6#4) = false by decide, show (0x9#4 == 0x7#4) = false by decide, show (0x9#4 == 0x8#4) = false by decide,
-                show (0xA#4 == 0x0#4) = false by decide, show (0xA#4 == 0x1#4) = false by decide, show (0xA#4 == 0x2#4) = false by decide, show (0xA#4 == 0x3#4) = false by decide, show (0xA#4 == 0x4#4) = false by decide, show (0xA#4 == 0x5#4) = false by decide, show (0xA#4 == 0x6#4) = false by decide, show (0xA#4 == 0x7#4) = false by decide, show (0xA#4 == 0x8#4) = false by decide, show (0xA#4 == 0x9#4) = false by decide,
-                show (0xB#4 == 0x0#4) = false by decide, show (0xB#4 == 0x1#4) = false by decide, show (0xB#4 == 0x2#4) = false by decide, show (0xB#4 == 0x3#4) = false by decide, show (0xB#4 == 0x4#4) = false by decide, show (0xB#4 == 0x5#4) = false by decide, show (0xB#4 == 0x6#4) = false by decide, show (0xB#4 == 0x7#4) = false by decide, show (0xB#4 == 0x8#4) = false by decide, show (0xB#4 == 0x9#4) = false by decide, show (0xB#4 == 0xA#4) = false by decide,
-                show (0xC#4 == 0x0#4) = false by decide, show (0xC#4 == 0x1#4) = false by decide, show (0xC#4 == 0x2#4) = false by decide, show (0xC#4 == 0x3#4) = false by decide, show (0xC#4 == 0x4#4) = false by decide, show (0xC#4 == 0x5#4) = false by decide, show (0xC#4 == 0x6#4) = false by decide, show (0xC#4 == 0x7#4) = false by decide, show (0xC#4 == 0x8#4) = false by decide, show (0xC#4 == 0x9#4) = false by decide, show (0xC#4 == 0xA#4) = false by decide, show (0xC#4 == 0xB#4) = false by decide,
-                show (0xD#4 == 0x0#4) = false by decide, show (0xD#4 == 0x1#4) = false by decide, show (0xD#4 == 0x2#4) = false by decide, show (0xD#4 == 0x3#4) = false by decide, show (0xD#4 == 0x4#4) = false by decide, show (0xD#4 == 0x5#4) = false by decide, show (0xD#4 == 0x6#4) = false by decide, show (0xD#4 == 0x7#4) = false by decide, show (0xD#4 == 0x8#4) = false by decide, show (0xD#4 == 0x9#4) = false by decide, show (0xD#4 == 0xA#4) = false by decide, show (0xD#4 == 0xB#4) = false by decide, show (0xD#4 == 0xC#4) = false by decide,
-                show (0xE#4 == 0x0#4) = false by decide, show (0xE#4 == 0x1#4) = false by decide, show (0xE#4 == 0x2#4) = false by decide, show (0xE#4 == 0x3#4) = false by decide, show (0xE#4 == 0x4#4) = false by decide, show (0xE#4 == 0x5#4) = false by decide, show (0xE#4 == 0x6#4) = false by decide, show (0xE#4 == 0x7#4) = false by decide, show (0xE#4 == 0x8#4) = false by decide, show (0xE#4 == 0x9#4) = false by decide, show (0xE#4 == 0xA#4) = false by decide, show (0xE#4 == 0xB#4) = false by decide, show (0xE#4 == 0xC#4) = false by decide, show (0xE#4 == 0xD#4) = false by decide,
-                show (0xF#4 == 0x0#4) = false by decide, show (0xF#4 == 0x1#4) = false by decide, show (0xF#4 == 0x2#4) = false by decide, show (0xF#4 == 0x3#4) = false by decide, show (0xF#4 == 0x4#4) = false by decide, show (0xF#4 == 0x5#4) = false by decide, show (0xF#4 == 0x6#4) = false by decide, show (0xF#4 == 0x7#4) = false by decide, show (0xF#4 == 0x8#4) = false by decide, show (0xF#4 == 0x9#4) = false by decide, show (0xF#4 == 0xA#4) = false by decide, show (0xF#4 == 0xB#4) = false by decide, show (0xF#4 == 0xC#4) = false by decide, show (0xF#4 == 0xD#4) = false by decide, show (0xF#4 == 0xE#4) = false by decide,
-                Bool.false_eq_true]
+                BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
      congr 1 <;> bv_decide)
 
-set_option linter.unusedSimpArgs false in
 /-- **Certified ISA Total Bijection Theorem (`asm_encode_decode`):**
     For ALL 65,536 possible 16-bit machine words `w : BitVec 16`, decoding then re-encoding
     recovers the EXACT word `w` — proving zero undefined encodings and zero trap states! -/
@@ -149,26 +133,7 @@ theorem asm_encode_decode (w : BitVec 16) : encode (decode w) = w := by
              BitVec.extractLsb' 12 4 w = 0xE#4 ∨ BitVec.extractLsb' 12 4 w = 0xF#4 := by bv_decide
   rcases hop with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h <;>
     (unfold decode
-     simp only [h, Op.NOP, Op.LDI, Op.ALU, Op.ADDI, Op.SETPIN, Op.SETOE,
-                Op.OUTBIT, Op.INBIT, Op.WAITPIN, Op.JMP, Op.DJNZ, Op.WAITR,
-                Op.EVTOUT, Op.WAITEVT, Op.CODEC, Op.HOST_IO,
-                beq_self_eq_true, ↓reduceIte,
-                show (0x1#4 == 0x0#4) = false by decide,
-                show (0x2#4 == 0x0#4) = false by decide, show (0x2#4 == 0x1#4) = false by decide,
-                show (0x3#4 == 0x0#4) = false by decide, show (0x3#4 == 0x1#4) = false by decide, show (0x3#4 == 0x2#4) = false by decide,
-                show (0x4#4 == 0x0#4) = false by decide, show (0x4#4 == 0x1#4) = false by decide, show (0x4#4 == 0x2#4) = false by decide, show (0x4#4 == 0x3#4) = false by decide,
-                show (0x5#4 == 0x0#4) = false by decide, show (0x5#4 == 0x1#4) = false by decide, show (0x5#4 == 0x2#4) = false by decide, show (0x5#4 == 0x3#4) = false by decide, show (0x5#4 == 0x4#4) = false by decide,
-                show (0x6#4 == 0x0#4) = false by decide, show (0x6#4 == 0x1#4) = false by decide, show (0x6#4 == 0x2#4) = false by decide, show (0x6#4 == 0x3#4) = false by decide, show (0x6#4 == 0x4#4) = false by decide, show (0x6#4 == 0x5#4) = false by decide,
-                show (0x7#4 == 0x0#4) = false by decide, show (0x7#4 == 0x1#4) = false by decide, show (0x7#4 == 0x2#4) = false by decide, show (0x7#4 == 0x3#4) = false by decide, show (0x7#4 == 0x4#4) = false by decide, show (0x7#4 == 0x5#4) = false by decide, show (0x7#4 == 0x6#4) = false by decide,
-                show (0x8#4 == 0x0#4) = false by decide, show (0x8#4 == 0x1#4) = false by decide, show (0x8#4 == 0x2#4) = false by decide, show (0x8#4 == 0x3#4) = false by decide, show (0x8#4 == 0x4#4) = false by decide, show (0x8#4 == 0x5#4) = false by decide, show (0x8#4 == 0x6#4) = false by decide, show (0x8#4 == 0x7#4) = false by decide,
-                show (0x9#4 == 0x0#4) = false by decide, show (0x9#4 == 0x1#4) = false by decide, show (0x9#4 == 0x2#4) = false by decide, show (0x9#4 == 0x3#4) = false by decide, show (0x9#4 == 0x4#4) = false by decide, show (0x9#4 == 0x5#4) = false by decide, show (0x9#4 == 0x6#4) = false by decide, show (0x9#4 == 0x7#4) = false by decide, show (0x9#4 == 0x8#4) = false by decide,
-                show (0xA#4 == 0x0#4) = false by decide, show (0xA#4 == 0x1#4) = false by decide, show (0xA#4 == 0x2#4) = false by decide, show (0xA#4 == 0x3#4) = false by decide, show (0xA#4 == 0x4#4) = false by decide, show (0xA#4 == 0x5#4) = false by decide, show (0xA#4 == 0x6#4) = false by decide, show (0xA#4 == 0x7#4) = false by decide, show (0xA#4 == 0x8#4) = false by decide, show (0xA#4 == 0x9#4) = false by decide,
-                show (0xB#4 == 0x0#4) = false by decide, show (0xB#4 == 0x1#4) = false by decide, show (0xB#4 == 0x2#4) = false by decide, show (0xB#4 == 0x3#4) = false by decide, show (0xB#4 == 0x4#4) = false by decide, show (0xB#4 == 0x5#4) = false by decide, show (0xB#4 == 0x6#4) = false by decide, show (0xB#4 == 0x7#4) = false by decide, show (0xB#4 == 0x8#4) = false by decide, show (0xB#4 == 0x9#4) = false by decide, show (0xB#4 == 0xA#4) = false by decide,
-                show (0xC#4 == 0x0#4) = false by decide, show (0xC#4 == 0x1#4) = false by decide, show (0xC#4 == 0x2#4) = false by decide, show (0xC#4 == 0x3#4) = false by decide, show (0xC#4 == 0x4#4) = false by decide, show (0xC#4 == 0x5#4) = false by decide, show (0xC#4 == 0x6#4) = false by decide, show (0xC#4 == 0x7#4) = false by decide, show (0xC#4 == 0x8#4) = false by decide, show (0xC#4 == 0x9#4) = false by decide, show (0xC#4 == 0xA#4) = false by decide, show (0xC#4 == 0xB#4) = false by decide,
-                show (0xD#4 == 0x0#4) = false by decide, show (0xD#4 == 0x1#4) = false by decide, show (0xD#4 == 0x2#4) = false by decide, show (0xD#4 == 0x3#4) = false by decide, show (0xD#4 == 0x4#4) = false by decide, show (0xD#4 == 0x5#4) = false by decide, show (0xD#4 == 0x6#4) = false by decide, show (0xD#4 == 0x7#4) = false by decide, show (0xD#4 == 0x8#4) = false by decide, show (0xD#4 == 0x9#4) = false by decide, show (0xD#4 == 0xA#4) = false by decide, show (0xD#4 == 0xB#4) = false by decide, show (0xD#4 == 0xC#4) = false by decide,
-                show (0xE#4 == 0x0#4) = false by decide, show (0xE#4 == 0x1#4) = false by decide, show (0xE#4 == 0x2#4) = false by decide, show (0xE#4 == 0x3#4) = false by decide, show (0xE#4 == 0x4#4) = false by decide, show (0xE#4 == 0x5#4) = false by decide, show (0xE#4 == 0x6#4) = false by decide, show (0xE#4 == 0x7#4) = false by decide, show (0xE#4 == 0x8#4) = false by decide, show (0xE#4 == 0x9#4) = false by decide, show (0xE#4 == 0xA#4) = false by decide, show (0xE#4 == 0xB#4) = false by decide, show (0xE#4 == 0xC#4) = false by decide, show (0xE#4 == 0xD#4) = false by decide,
-                show (0xF#4 == 0x0#4) = false by decide, show (0xF#4 == 0x1#4) = false by decide, show (0xF#4 == 0x2#4) = false by decide, show (0xF#4 == 0x3#4) = false by decide, show (0xF#4 == 0x4#4) = false by decide, show (0xF#4 == 0x5#4) = false by decide, show (0xF#4 == 0x6#4) = false by decide, show (0xF#4 == 0x7#4) = false by decide, show (0xF#4 == 0x8#4) = false by decide, show (0xF#4 == 0x9#4) = false by decide, show (0xF#4 == 0xA#4) = false by decide, show (0xF#4 == 0xB#4) = false by decide, show (0xF#4 == 0xC#4) = false by decide, show (0xF#4 == 0xD#4) = false by decide, show (0xF#4 == 0xE#4) = false by decide,
-                Bool.false_eq_true]
+     simp only [h, BitVec.toNat_ofNat]
      unfold encode Op.NOP Op.LDI Op.ALU Op.ADDI Op.SETPIN Op.SETOE Op.OUTBIT Op.INBIT
             Op.WAITPIN Op.JMP Op.DJNZ Op.WAITR Op.EVTOUT Op.WAITEVT Op.CODEC Op.HOST_IO
      bv_decide)

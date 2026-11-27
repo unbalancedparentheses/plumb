@@ -2,6 +2,7 @@ import Std.Tactic.BVDecide
 import LambdaHDL
 import Plumb.Spec.System
 import Plumb.RTL.System
+import Plumb.Proofs.CrossbarProofs
 
 /-!
 # Full-Chip System Safety Proofs (`Plumb.Proofs.SystemProofs`)
@@ -133,11 +134,19 @@ theorem plumbCore_cfgMode_hiz (readEnv : HEnv)
       HEnv.empty).bvs 8 "uio_oe" = 0#8 := by
   simp [Plumb.RTL.plumbCoreMod, List.foldl, HEnv.setVal, HEnv.setBV, HExpr.eval, HEnv.lookup, hcfg]
 
+private theorem ite_bvs_self {w : Nat} (c : Bool) (e1 e2 : HEnv) (k : String) :
+    (if c = true then e1 else e2).bvs w k = if c = true then e1.bvs w k else e2.bvs w k := by
+  cases c <;> rfl
+
+private theorem ite_bits_self (c : Bool) (e1 e2 : HEnv) (k : String) :
+    (if c = true then e1 else e2).bits k = if c = true then e1.bits k else e2.bits k := by
+  cases c <;> rfl
+
 /-- **Direct LambdaHDL Guarded-Rule Config Immutability Theorem (`plumbCore_runMode_cfg_immutable`):**
     Proves directly on `PlumbCore`'s priority-ordered Guarded Atomic Rules (`HRule` list in
-    `src/PlumbCore.sv`) that whenever `cfg_mode = false` and `cfg_rising = false` and
-    `cfg_commit = false` and `soft_rst = false`, stepping ALL 10 rules preserves `in_sel64`,
-    `out_sel64`, and `lane_en` strictly unchanged! -/
+    `src/PlumbCore.sv`) that whenever `cfg_mode = false` and `cfg_commit = false` and
+    `soft_rst = false`, stepping ALL 12 rules preserves `in_sel64`, `out_sel64`, `lane_en`,
+    and `stream_en` strictly unchanged (even with live non-halting streaming enabled)! -/
 theorem plumbCore_runMode_cfg_immutable (readEnv stateEnv : HEnv)
     (hcfg : readEnv.bits "cfg_mode" = false)
     (hcom : readEnv.bits "cfg_commit" = false)
@@ -147,18 +156,21 @@ theorem plumbCore_runMode_cfg_immutable (readEnv stateEnv : HEnv)
     nextRegs.bvs 64 "out_sel64" = stateEnv.bvs 64 "out_sel64" ∧
     nextRegs.bvs 4  "lane_en" = stateEnv.bvs 4 "lane_en" ∧
     nextRegs.bits   "stream_en" = stateEnv.bits "stream_en" := by
-  cases hspi : readEnv.bits "spi_active" <;>
-  cases hrise : readEnv.bits "cfg_rising" <;>
-  cases hwd : readEnv.bits "word_done" <;>
-  cases hcnt : (readEnv.bvs 5 "cfg_bit_cnt" == 31#5) <;>
-  (simp only [Plumb.RTL.plumbCoreMod, List.foldl, stepRule, RegUpdate.apply,
-              Complement.complement, HAnd.hAnd, HOr.hOr, AndOp.and, OrOp.or,
-              HExpr.bitRef, HExpr.bvRef, HExpr.eval, HEnv.lookup,
-              hcfg, hcom, hsrst, hspi, hrise, hwd, hcnt,
-              Bool.not_false, Bool.not_true, Bool.false_and, Bool.true_and,
-              Bool.false_eq_true, ↓reduceIte,
-              HEnv.setVal, HEnv.setBV, HEnv.setBit]
-   simp)
+  simp only [Plumb.RTL.plumbCoreMod, List.foldl, stepRule, RegUpdate.apply,
+             Complement.complement, HAnd.hAnd, HOr.hOr, AndOp.and, OrOp.or,
+             HExpr.bitRef, HExpr.bvRef, HExpr.eval, HEnv.lookup,
+             hcfg, hcom, hsrst,
+             Bool.not_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+             HEnv.setVal, HEnv.setBV, HEnv.setBit,
+             ite_bvs_self, ite_bits_self, ite_self,
+             show (64 = 72) = False by decide, show (64 = 80) = False by decide,
+             show (64 = 39) = False by decide, show (64 = 31) = False by decide,
+             show (64 = 5) = False by decide,
+             show (4 = 72) = False by decide, show (4 = 80) = False by decide,
+             show (4 = 39) = False by decide, show (4 = 31) = False by decide,
+             show (4 = 5) = False by decide,
+             show ("stream_en" == "cfg_prev_clk") = false by decide,
+             Bool.false_eq_true, ↓reduceDIte, and_self]
 
 /-- **Direct LambdaHDL Full-Chip Output Refinement Theorem (`plumbCore_outputs_eq_spec`):**
     Proves directly on `PlumbCore`'s output assigner (`src/PlumbCore.sv`) that whenever
@@ -182,11 +194,19 @@ theorem plumbCore_outputs_eq_spec (st : ChipState) (cfgMode : Bool) (readEnv : H
     outEnv.bvs 8 "uo_out"  = (chipOutputs st cfgMode).uoOut ∧
     outEnv.bvs 8 "uio_out" = (chipOutputs st cfgMode).uioOut ∧
     outEnv.bvs 8 "uio_oe"  = (chipOutputs st cfgMode).uioOe := by
+  have hrf : ∀ (s : BitVec 16) (sel : BitVec 64), route16Fast s sel = route16 s sel := by
+    intro s sel
+    unfold route16Fast
+    split
+    · next heq =>
+      have : sel = identitySel64 := by simpa using heq
+      rw [this, route16_identity]
+    · rfl
   have hex : ∀ (l : LaneState), BitVec.extractLsb' 63 8 (packLane l) = l.hostTx := by
     intro l; cases l; unfold packLane; bv_decide
   simp only [Plumb.RTL.plumbCoreMod, List.foldl, HEnv.setVal, HEnv.setBV,
              HExpr.mux4, HExpr.bitRef, HExpr.bvRef, HExpr.eval, HEnv.lookup,
-             hcfg, hrb, hl0, hl1, hl2, hl3, hout, hoe, hex, chipOutputs]
+             hcfg, hrb, hl0, hl1, hl2, hl3, hout, hoe, hex, hrf, chipOutputs]
   simp
 
 /-- **Direct LambdaHDL Non-Halting Live Streaming Theorem (`plumbCore_streamMode_nonhalting`):**
