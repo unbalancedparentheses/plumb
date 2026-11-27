@@ -28,7 +28,7 @@ run_corner() {
   local log="$ROOT/build/ihp_cmos5l_${name}.log"
   echo "=== IHP 130nm CMOS5L Synthesis + ABC STA [${name}] ==="
   yosys -l "$log" -p "
-read_verilog -sv $ROOT/src/PlumbPinXbar.sv $ROOT/src/PlumbEventXbar.sv $ROOT/src/PlumbCodecStep.sv $ROOT/src/PlumbLaneStep.sv $ROOT/src/PlumbCore.sv $ROOT/src/tt_um_plumb.sv
+read_verilog -sv $ROOT/src/PlumbPinXbar.sv $ROOT/src/PlumbEventXbar.sv $ROOT/src/PlumbCodecStep.sv $ROOT/src/PlumbRxFifo.sv $ROOT/src/PlumbLaneStep.sv $ROOT/src/PlumbCore.sv $ROOT/src/tt_um_plumb.sv
 hierarchy -check -top tt_um_plumb
 synth -top tt_um_plumb -flatten
 dfflibmap -liberty $lib

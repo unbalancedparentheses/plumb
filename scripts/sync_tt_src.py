@@ -36,6 +36,7 @@ COMB_MODULES = {
     "PlumbPinXbar",
     "PlumbEventXbar",
     "PlumbCodecStep",
+    "PlumbRxFifo",
     "PlumbLaneStep",
 }
 
@@ -43,6 +44,7 @@ EXPECTED_MODULES = [
     "PlumbPinXbar",
     "PlumbEventXbar",
     "PlumbCodecStep",
+    "PlumbRxFifo",
     "PlumbLaneStep",
     "PlumbCore",
 ]
@@ -56,10 +58,17 @@ FORMAL_BLOCK = """
     if (!f_past_valid) assume(reset);
     // Property 1: During configuration mode, bidirectional pads are ALWAYS Hi-Z!
     if (ui_in[7]) assert(uio_oe == 8'h00);
+    // Property 5: All 4 non-halting circular Host RX FIFOs never overflow (cnt <= 4) after reset!
+    if (f_past_valid) begin
+      assert(fifo0_st[38:36] <= 3'd4);
+      assert(fifo1_st[38:36] <= 3'd4);
+      assert(fifo2_st[38:36] <= 3'd4);
+      assert(fifo3_st[38:36] <= 3'd4);
+    end
   end
 
   always @(posedge clock) begin
-    // Property 2: Immediately after reset, outputs=0, crossbars=identity, lanes disabled!
+    // Property 2: Immediately after reset, outputs=0, crossbars=identity, lanes disabled, stream_en=0!
     if (f_past_valid && $past(reset)) begin
       assert(uo_out    == 8'h00);
       assert(uio_out   == 8'h00);
@@ -67,12 +76,14 @@ FORMAL_BLOCK = """
       assert(in_sel64  == 64'hFEDCBA9876543210);
       assert(out_sel64 == 64'hFEDCBA9876543210);
       assert(lane_en   == 4'h0);
+      assert(stream_en == 1'b0);
     end
-    // Property 3 & 4: Config immutability & ALL-4-LANE disabled-lane isolation during run mode!
+    // Property 3 & 4: Config immutability (even with stream_en=1!) & ALL-4-LANE disabled-lane isolation!
     if (f_past_valid && !$past(reset) && !reset && !$past(ui_in[7])) begin
       assert($stable(in_sel64));
       assert($stable(out_sel64));
       assert($stable(lane_en));
+      assert($stable(stream_en));
       assert($stable(imem0[0]));
       if (!$past(lane_en[0])) assert($stable(lane0_st));
       if (!$past(lane_en[1])) assert($stable(lane1_st));

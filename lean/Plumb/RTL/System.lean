@@ -3,6 +3,7 @@ import Plumb.Spec.System
 import Plumb.RTL.Crossbar
 import Plumb.RTL.Codec
 import Plumb.RTL.Lane
+import Plumb.RTL.Fifo
 
 /-!
 # LambdaHDL Full-Chip 4-Lane ASIC Hierarchy (`Plumb.RTL.System`)
@@ -11,13 +12,14 @@ Generates the **ENTIRE** 4-lane `PlumbCore` ASIC inside `LambdaHDL` as a single
 statically checked, true-hierarchy `HDesign`:
 - 4 × `PlumbLaneStep` hierarchical instances (`u_lane0..3`)
 - 4 × `64 × 16-bit` `MemKind.combLUT` instruction memories (`imem0..3`)
+- 4 × `PlumbRxFifo` hierarchical 4-deep non-halting Host RX FIFOs (`u_fifo0..3`)
 - 3 × `PlumbPinXbar` hierarchical instances (`u_in_xbar`, `u_out_xbar`, `u_oe_xbar`)
 - 1 × `PlumbEventXbar` hierarchical instance (`u_evt_xbar`)
 - 1 × `PlumbCodecStep` hierarchical instance (`u_codec_step`) + priority arbiter (`Lane 0 > 1 > 2 > 3`)
-- 32-bit SPI Host Configuration Loader via Guarded Atomic Rules (`HRule`)
+- 32-bit SPI Host Configuration & Non-Halting Live Streaming Loader via Guarded Atomic Rules (`HRule`)
 - Formal hardware safety assertion (`HAssert`: `cfg_mode => uio_oe == 0`)
 
-Zero hand-written core SystemVerilog — only a thin 20-line Tiny Tapeout pin wrapper
+Zero hand-written core SystemVerilog — only a thin 41-line Tiny Tapeout pin wrapper
 (`tt_um_plumb.sv`) adapts `clk`/`rst_n`/`ena` to `PlumbCore`!
 -/
 
@@ -50,38 +52,41 @@ def plumbCoreMod : HModule :=
   let inSel  := bvRef 64 "in_sel64"
   let outSel := bvRef 64 "out_sel64"
   let laneEn := bvRef 4  "lane_en"
-  let hrx0   := bvRef 8  "host_rx0"
-  let hrx1   := bvRef 8  "host_rx1"
-  let hrx2   := bvRef 8  "host_rx2"
-  let hrx3   := bvRef 8  "host_rx3"
-  let hrxVld := bvRef 4  "host_rx_vld"
+  let f0     := bvRef 39 "fifo0_st"
+  let f1     := bvRef 39 "fifo1_st"
+  let f2     := bvRef 39 "fifo2_st"
+  let f3     := bvRef 39 "fifo3_st"
   let rbLane := bvRef 2  "rb_lane"
+  let strmEn := bitRef   "stream_en"
   let cfgPrev := bitRef  "cfg_prev_clk"
   let cfgSh   := bvRef 31 "cfg_shift"
   let cfgCnt  := bvRef 5  "cfg_bit_cnt"
 
   -- Stage-1 combinational wires (depend only on inputs + registers, ready before combLUTs & submods)
-  let cfgMode   := bitRef "cfg_mode"
-  let cfgSclk   := bitRef "cfg_sclk"
-  let cfgMosi   := bvRef 1 "cfg_mosi"
-  let cfgRising := bitRef "cfg_rising"
-  let cfgNextW  := bvRef 32 "cfg_next_w"
-  let cfgCommit := bitRef "cfg_commit"
-  let cfgOp     := bvRef 4 "cfg_opcode"
-  let softRst   := bitRef "soft_rst"
+  let cfgMode    := bitRef "cfg_mode"
+  let cfgSclk    := bitRef "cfg_sclk"
+  let cfgMosi    := bvRef 1 "cfg_mosi"
+  let spiActive  := bitRef "spi_active"
+  let cfgRising  := bitRef "cfg_rising"
+  let cfgNextW   := bvRef 32 "cfg_next_w"
+  let wordDone   := bitRef "word_done"
+  let cfgCommit  := bitRef "cfg_commit"
+  let pushCommit := bitRef "push_commit"
+  let cfgOp      := bvRef 4 "cfg_opcode"
+  let softRst    := bitRef "soft_rst"
 
   let en0 := bitRef "en0"
   let en1 := bitRef "en1"
   let en2 := bitRef "en2"
   let en3 := bitRef "en3"
 
-  -- CombLUT instruction memory read outputs (exposed after Stage-1 wires)
+  -- CombLUT instruction memory read outputs
   let inst0 := bvRef 16 "imem0_rdata"
   let inst1 := bvRef 16 "imem1_rdata"
   let inst2 := bvRef 16 "imem2_rdata"
   let inst3 := bvRef 16 "imem3_rdata"
 
-  -- Codec priority arbitration expressions (evaluated directly in u_codec_step.inWires against env3!)
+  -- Codec priority arbitration expressions
   let creq0 := en0 &&& (.bvSlice l0 46 8 === .litBV 0#8) &&& (.bvSlice inst0 12 4 === .litBV Op.CODEC)
   let creq1 := en1 &&& (.bvSlice l1 46 8 === .litBV 0#8) &&& (.bvSlice inst1 12 4 === .litBV Op.CODEC)
   let creq2 := en2 &&& (.bvSlice l2 46 8 === .litBV 0#8) &&& (.bvSlice inst2 12 4 === .litBV Op.CODEC)
@@ -101,28 +106,38 @@ def plumbCoreMod : HModule :=
     , (creq1, .bvSlice l1 62 1)
     , (creq2, .bvSlice l2 62 1) ] (.bvSlice l3 62 1)
 
+  -- HOST_RX FIFO pop detection (only active in run mode when lane is enabled & delay==0)
+  let pop0 := en0 &&& (.bvSlice l0 46 8 === .litBV 0#8) &&& (.bvSlice inst0 12 4 === .litBV Op.HOST_IO) &&& (.bvSlice inst0 8 2 === .litBV 1#2)
+  let pop1 := en1 &&& (.bvSlice l1 46 8 === .litBV 0#8) &&& (.bvSlice inst1 12 4 === .litBV Op.HOST_IO) &&& (.bvSlice inst1 8 2 === .litBV 1#2)
+  let pop2 := en2 &&& (.bvSlice l2 46 8 === .litBV 0#8) &&& (.bvSlice inst2 12 4 === .litBV Op.HOST_IO) &&& (.bvSlice inst2 8 2 === .litBV 1#2)
+  let pop3 := en3 &&& (.bvSlice l3 46 8 === .litBV 0#8) &&& (.bvSlice inst3 12 4 === .litBV Op.HOST_IO) &&& (.bvSlice inst3 8 2 === .litBV 1#2)
+
+  let cfgPushLane := bvSlice cfgNextW 24 2
+  let cfgPushData := bvSlice cfgNextW 0  8
+
   -- Submodule output references
   let routedIn  := bvRef 16 "u_in_xbar_out"
   let evtBus    := bvRef 4  "u_evt_xbar_out"
   let codecNext := bvRef 80 "u_codec_step_next_state"
   let codecResp := bvRef 18 "u_codec_step_resp"
+  let f0Next    := bvRef 39 "u_fifo0_next_state"
+  let f0Head    := bvRef 8  "u_fifo0_head"
+  let f0Vld     := bvRef 1  "u_fifo0_valid"
+  let f1Next    := bvRef 39 "u_fifo1_next_state"
+  let f1Head    := bvRef 8  "u_fifo1_head"
+  let f1Vld     := bvRef 1  "u_fifo1_valid"
+  let f2Next    := bvRef 39 "u_fifo2_next_state"
+  let f2Head    := bvRef 8  "u_fifo2_head"
+  let f2Vld     := bvRef 1  "u_fifo2_valid"
+  let f3Next    := bvRef 39 "u_fifo3_next_state"
+  let f3Head    := bvRef 8  "u_fifo3_head"
+  let f3Vld     := bvRef 1  "u_fifo3_valid"
   let l0Next    := bvRef 72 "u_lane0_next_state"
   let l1Next    := bvRef 72 "u_lane1_next_state"
   let l2Next    := bvRef 72 "u_lane2_next_state"
   let l3Next    := bvRef 72 "u_lane3_next_state"
   let physOut   := bvRef 16 "u_out_xbar_out"
   let physOe    := bvRef 16 "u_oe_xbar_out"
-
-  -- HOST_RX mailbox pop detection (evaluated in rule_run_mode against readEnv!)
-  let pop0 := en0 &&& (.bvSlice l0 46 8 === .litBV 0#8) &&& (.bvSlice inst0 12 4 === .litBV Op.HOST_IO) &&& (.bvSlice inst0 8 2 === .litBV 1#2)
-  let pop1 := en1 &&& (.bvSlice l1 46 8 === .litBV 0#8) &&& (.bvSlice inst1 12 4 === .litBV Op.HOST_IO) &&& (.bvSlice inst1 8 2 === .litBV 1#2)
-  let pop2 := en2 &&& (.bvSlice l2 46 8 === .litBV 0#8) &&& (.bvSlice inst2 12 4 === .litBV Op.HOST_IO) &&& (.bvSlice inst2 8 2 === .litBV 1#2)
-  let pop3 := en3 &&& (.bvSlice l3 46 8 === .litBV 0#8) &&& (.bvSlice inst3 12 4 === .litBV Op.HOST_IO) &&& (.bvSlice inst3 8 2 === .litBV 1#2)
-  let clearMask :=
-    bvCat (bvCat (HExpr.mux pop3 (litBV 0#1) (litBV 1#1))
-                 (HExpr.mux pop2 (litBV 0#1) (litBV 1#1)))
-          (bvCat (HExpr.mux pop1 (litBV 0#1) (litBV 1#1))
-                 (HExpr.mux pop0 (litBV 0#1) (litBV 1#1)))
 
   -- Host SPI readback byte mux
   let rbByte := mux4 rbLane
@@ -134,32 +149,28 @@ def plumbCoreMod : HModule :=
 
   let cfgImemLane := bvSlice cfgNextW 24 2
   let cfgImemWen  := cfgCommit &&& (cfgOp === litBV 0x1#4)
-  let cfgPushLane := bvSlice cfgNextW 24 2
-  let cfgPushData := bvSlice cfgNextW 0  8
-  let cfgPushVld  :=
-    bvCat (bvCat (HExpr.mux (cfgPushLane === litBV 3#2) (litBV 1#1) (bvSlice hrxVld 3 1))
-                 (HExpr.mux (cfgPushLane === litBV 2#2) (litBV 1#1) (bvSlice hrxVld 2 1)))
-          (bvCat (HExpr.mux (cfgPushLane === litBV 1#2) (litBV 1#1) (bvSlice hrxVld 1 1))
-                 (HExpr.mux (cfgPushLane === litBV 0#2) (litBV 1#1) (bvSlice hrxVld 0 1)))
 
   { name    := "PlumbCore"
     inputs  := [ { name := "ui_in", ty := .bv 8 }, { name := "uio_in", ty := .bv 8 } ]
     wires   :=
-      [ { name := "cfg_mode",   ty := .bit,   expr := .bvSlice uiIn 7 1 === .litBV 1#1 }
-      , { name := "cfg_sclk",   ty := .bit,   expr := .bvSlice uiIn 6 1 === .litBV 1#1 }
-      , { name := "cfg_mosi",   ty := .bv 1,  expr := .bvSlice uiIn 5 1 }
-      , { name := "cfg_rising", ty := .bit,   expr := cfgMode &&& cfgSclk &&& ~~~cfgPrev }
-      , { name := "cfg_next_w", ty := .bv 32, expr := cfgSh ++ cfgMosi }
-      , { name := "cfg_commit", ty := .bit,   expr := cfgRising &&& (cfgCnt === .litBV 31#5) }
-      , { name := "cfg_opcode", ty := .bv 4,  expr := .bvSlice cfgNextW 28 4 }
-      , { name := "soft_rst",   ty := .bit,   expr := cfgCommit &&& (cfgOp === .litBV 0x6#4) }
-      , { name := "en0",        ty := .bit,   expr := ~~~cfgMode &&& (.bvSlice laneEn 0 1 === .litBV 1#1) }
-      , { name := "en1",        ty := .bit,   expr := ~~~cfgMode &&& (.bvSlice laneEn 1 1 === .litBV 1#1) }
-      , { name := "en2",        ty := .bit,   expr := ~~~cfgMode &&& (.bvSlice laneEn 2 1 === .litBV 1#1) }
-      , { name := "en3",        ty := .bit,   expr := ~~~cfgMode &&& (.bvSlice laneEn 3 1 === .litBV 1#1) }
-      , { name := "phys_in",    ty := .bv 16, expr := uioIn ++ uiIn }
-      , { name := "all_out",    ty := .bv 16, expr := bvCat (bvCat (bvSlice l3 38 4) (bvSlice l2 38 4)) (bvCat (bvSlice l1 38 4) (bvSlice l0 38 4)) }
-      , { name := "all_oe",     ty := .bv 16, expr := bvCat (bvCat (bvSlice l3 42 4) (bvSlice l2 42 4)) (bvCat (bvSlice l1 42 4) (bvSlice l0 42 4)) }
+      [ { name := "cfg_mode",    ty := .bit,   expr := .bvSlice uiIn 7 1 === .litBV 1#1 }
+      , { name := "cfg_sclk",    ty := .bit,   expr := .bvSlice uiIn 6 1 === .litBV 1#1 }
+      , { name := "cfg_mosi",    ty := .bv 1,  expr := .bvSlice uiIn 5 1 }
+      , { name := "spi_active",  ty := .bit,   expr := cfgMode ||| strmEn }
+      , { name := "cfg_rising",  ty := .bit,   expr := spiActive &&& cfgSclk &&& ~~~cfgPrev }
+      , { name := "cfg_next_w",  ty := .bv 32, expr := cfgSh ++ cfgMosi }
+      , { name := "word_done",   ty := .bit,   expr := cfgRising &&& (cfgCnt === .litBV 31#5) }
+      , { name := "cfg_opcode",  ty := .bv 4,  expr := .bvSlice cfgNextW 28 4 }
+      , { name := "cfg_commit",  ty := .bit,   expr := cfgMode &&& wordDone }
+      , { name := "push_commit", ty := .bit,   expr := wordDone &&& (cfgOp === .litBV 0x5#4) }
+      , { name := "soft_rst",    ty := .bit,   expr := cfgCommit &&& (cfgOp === .litBV 0x6#4) }
+      , { name := "en0",         ty := .bit,   expr := ~~~cfgMode &&& (.bvSlice laneEn 0 1 === .litBV 1#1) }
+      , { name := "en1",         ty := .bit,   expr := ~~~cfgMode &&& (.bvSlice laneEn 1 1 === .litBV 1#1) }
+      , { name := "en2",         ty := .bit,   expr := ~~~cfgMode &&& (.bvSlice laneEn 2 1 === .litBV 1#1) }
+      , { name := "en3",         ty := .bit,   expr := ~~~cfgMode &&& (.bvSlice laneEn 3 1 === .litBV 1#1) }
+      , { name := "phys_in",     ty := .bv 16, expr := uioIn ++ uiIn }
+      , { name := "all_out",     ty := .bv 16, expr := bvCat (bvCat (bvSlice l3 38 4) (bvSlice l2 38 4)) (bvCat (bvSlice l1 38 4) (bvSlice l0 38 4)) }
+      , { name := "all_oe",      ty := .bv 16, expr := bvCat (bvCat (bvSlice l3 42 4) (bvSlice l2 42 4)) (bvCat (bvSlice l1 42 4) (bvSlice l0 42 4)) }
       ]
     regs    :=
       [ { name := "lane0_st",     ty := .bv 72, init := 0#72 }
@@ -170,12 +181,12 @@ def plumbCoreMod : HModule :=
       , { name := "in_sel64",     ty := .bv 64, init := identitySel64 }
       , { name := "out_sel64",    ty := .bv 64, init := identitySel64 }
       , { name := "lane_en",      ty := .bv 4,  init := 0#4 }
-      , { name := "host_rx0",     ty := .bv 8,  init := 0#8 }
-      , { name := "host_rx1",     ty := .bv 8,  init := 0#8 }
-      , { name := "host_rx2",     ty := .bv 8,  init := 0#8 }
-      , { name := "host_rx3",     ty := .bv 8,  init := 0#8 }
-      , { name := "host_rx_vld",  ty := .bv 4,  init := 0#4 }
+      , { name := "fifo0_st",     ty := .bv 39, init := 0#39 }
+      , { name := "fifo1_st",     ty := .bv 39, init := 0#39 }
+      , { name := "fifo2_st",     ty := .bv 39, init := 0#39 }
+      , { name := "fifo3_st",     ty := .bv 39, init := 0#39 }
       , { name := "rb_lane",      ty := .bv 2,  init := 0#2 }
+      , { name := "stream_en",    ty := .bit,   init := false }
       , { name := "cfg_prev_clk", ty := .bit,   init := false }
       , { name := "cfg_shift",    ty := .bv 31, init := 0#31 }
       , { name := "cfg_bit_cnt",  ty := .bv 5,  init := 0#5 }
@@ -213,14 +224,46 @@ def plumbCoreMod : HModule :=
                       , { portName := "bit_in",   ty := .bv 1,  expr := cBit } ]
           outPorts := [ { name := "next_state", ty := .bv 80 }
                       , { name := "resp",       ty := .bv 18 } ] }
+      , { instName := "u_fifo0", moduleName := "PlumbRxFifo"
+          inWires  := [ { portName := "state_in",  ty := .bv 39, expr := f0 }
+                      , { portName := "push",      ty := .bit,   expr := pushCommit &&& (cfgPushLane === .litBV 0#2) }
+                      , { portName := "push_data", ty := .bv 8,  expr := cfgPushData }
+                      , { portName := "pop",       ty := .bit,   expr := pop0 } ]
+          outPorts := [ { name := "next_state", ty := .bv 39 }
+                      , { name := "head",       ty := .bv 8  }
+                      , { name := "valid",      ty := .bv 1  } ] }
+      , { instName := "u_fifo1", moduleName := "PlumbRxFifo"
+          inWires  := [ { portName := "state_in",  ty := .bv 39, expr := f1 }
+                      , { portName := "push",      ty := .bit,   expr := pushCommit &&& (cfgPushLane === .litBV 1#2) }
+                      , { portName := "push_data", ty := .bv 8,  expr := cfgPushData }
+                      , { portName := "pop",       ty := .bit,   expr := pop1 } ]
+          outPorts := [ { name := "next_state", ty := .bv 39 }
+                      , { name := "head",       ty := .bv 8  }
+                      , { name := "valid",      ty := .bv 1  } ] }
+      , { instName := "u_fifo2", moduleName := "PlumbRxFifo"
+          inWires  := [ { portName := "state_in",  ty := .bv 39, expr := f2 }
+                      , { portName := "push",      ty := .bit,   expr := pushCommit &&& (cfgPushLane === .litBV 2#2) }
+                      , { portName := "push_data", ty := .bv 8,  expr := cfgPushData }
+                      , { portName := "pop",       ty := .bit,   expr := pop2 } ]
+          outPorts := [ { name := "next_state", ty := .bv 39 }
+                      , { name := "head",       ty := .bv 8  }
+                      , { name := "valid",      ty := .bv 1  } ] }
+      , { instName := "u_fifo3", moduleName := "PlumbRxFifo"
+          inWires  := [ { portName := "state_in",  ty := .bv 39, expr := f3 }
+                      , { portName := "push",      ty := .bit,   expr := pushCommit &&& (cfgPushLane === .litBV 3#2) }
+                      , { portName := "push_data", ty := .bv 8,  expr := cfgPushData }
+                      , { portName := "pop",       ty := .bit,   expr := pop3 } ]
+          outPorts := [ { name := "next_state", ty := .bv 39 }
+                      , { name := "head",       ty := .bv 8  }
+                      , { name := "valid",      ty := .bv 1  } ] }
       , { instName := "u_lane0", moduleName := "PlumbLaneStep"
           inWires  := [ { portName := "en",          ty := .bit,   expr := en0 }
                       , { portName := "state_in",    ty := .bv 72, expr := l0 }
                       , { portName := "inst",        ty := .bv 16, expr := inst0 }
                       , { portName := "in_pin",      ty := .bv 4,  expr := .bvSlice routedIn 0 4 }
                       , { portName := "evt_in",      ty := .bv 4,  expr := evtBus }
-                      , { portName := "host_rx",     ty := .bv 8,  expr := hrx0 }
-                      , { portName := "host_rx_vld", ty := .bv 1,  expr := .bvSlice hrxVld 0 1 }
+                      , { portName := "host_rx",     ty := .bv 8,  expr := f0Head }
+                      , { portName := "host_rx_vld", ty := .bv 1,  expr := f0Vld }
                       , { portName := "cresp_bits",  ty := .bv 18, expr := codecResp } ]
           outPorts := [ { name := "next_state", ty := .bv 72 } ] }
       , { instName := "u_lane1", moduleName := "PlumbLaneStep"
@@ -229,8 +272,8 @@ def plumbCoreMod : HModule :=
                       , { portName := "inst",        ty := .bv 16, expr := inst1 }
                       , { portName := "in_pin",      ty := .bv 4,  expr := .bvSlice routedIn 4 4 }
                       , { portName := "evt_in",      ty := .bv 4,  expr := evtBus }
-                      , { portName := "host_rx",     ty := .bv 8,  expr := hrx1 }
-                      , { portName := "host_rx_vld", ty := .bv 1,  expr := .bvSlice hrxVld 1 1 }
+                      , { portName := "host_rx",     ty := .bv 8,  expr := f1Head }
+                      , { portName := "host_rx_vld", ty := .bv 1,  expr := f1Vld }
                       , { portName := "cresp_bits",  ty := .bv 18, expr := codecResp } ]
           outPorts := [ { name := "next_state", ty := .bv 72 } ] }
       , { instName := "u_lane2", moduleName := "PlumbLaneStep"
@@ -239,8 +282,8 @@ def plumbCoreMod : HModule :=
                       , { portName := "inst",        ty := .bv 16, expr := inst2 }
                       , { portName := "in_pin",      ty := .bv 4,  expr := .bvSlice routedIn 8 4 }
                       , { portName := "evt_in",      ty := .bv 4,  expr := evtBus }
-                      , { portName := "host_rx",     ty := .bv 8,  expr := hrx2 }
-                      , { portName := "host_rx_vld", ty := .bv 1,  expr := .bvSlice hrxVld 2 1 }
+                      , { portName := "host_rx",     ty := .bv 8,  expr := f2Head }
+                      , { portName := "host_rx_vld", ty := .bv 1,  expr := f2Vld }
                       , { portName := "cresp_bits",  ty := .bv 18, expr := codecResp } ]
           outPorts := [ { name := "next_state", ty := .bv 72 } ] }
       , { instName := "u_lane3", moduleName := "PlumbLaneStep"
@@ -249,8 +292,8 @@ def plumbCoreMod : HModule :=
                       , { portName := "inst",        ty := .bv 16, expr := inst3 }
                       , { portName := "in_pin",      ty := .bv 4,  expr := .bvSlice routedIn 12 4 }
                       , { portName := "evt_in",      ty := .bv 4,  expr := evtBus }
-                      , { portName := "host_rx",     ty := .bv 8,  expr := hrx3 }
-                      , { portName := "host_rx_vld", ty := .bv 1,  expr := .bvSlice hrxVld 3 1 }
+                      , { portName := "host_rx",     ty := .bv 8,  expr := f3Head }
+                      , { portName := "host_rx_vld", ty := .bv 1,  expr := f3Vld }
                       , { portName := "cresp_bits",  ty := .bv 18, expr := codecResp } ]
           outPorts := [ { name := "next_state", ty := .bv 72 } ] }
       , { instName := "u_out_xbar", moduleName := "PlumbPinXbar"
@@ -263,16 +306,29 @@ def plumbCoreMod : HModule :=
           outPorts := [ { name := "out", ty := .bv 16 } ] }
       ]
     rules   :=
-      [ { name    := "rule_cfg_sclk_track"
-          guard   := cfgMode
+      [ { name    := "rule_fifo_step"
+          guard   := .litBit true
+          updates :=
+            [ .setReg "fifo0_st" (.bv 39) f0Next
+            , .setReg "fifo1_st" (.bv 39) f1Next
+            , .setReg "fifo2_st" (.bv 39) f2Next
+            , .setReg "fifo3_st" (.bv 39) f3Next ] }
+      , { name    := "rule_spi_sclk_track"
+          guard   := spiActive
           updates := [ .setReg "cfg_prev_clk" .bit cfgSclk ] }
+      , { name    := "rule_spi_idle_clear"
+          guard   := ~~~spiActive
+          updates :=
+            [ .setReg "cfg_prev_clk" .bit     (.litBit false)
+            , .setReg "cfg_shift"    (.bv 31) (.litBV 0#31)
+            , .setReg "cfg_bit_cnt"  (.bv 5)  (.litBV 0#5) ] }
       , { name    := "rule_cfg_shift"
           guard   := cfgRising &&& ~~~(cfgCnt === .litBV 31#5)
           updates :=
             [ .setReg "cfg_shift"   (.bv 31) (.bvSlice cfgNextW 0 31)
             , .setReg "cfg_bit_cnt" (.bv 5)  (cfgCnt + .litBV 1#5) ] }
-      , { name    := "rule_cfg_commit_clear"
-          guard   := cfgCommit
+      , { name    := "rule_word_done_clear"
+          guard   := wordDone
           updates :=
             [ .setReg "cfg_shift"   (.bv 31) (.litBV 0#31)
             , .setReg "cfg_bit_cnt" (.bv 5)  (.litBV 0#5) ] }
@@ -285,14 +341,6 @@ def plumbCoreMod : HModule :=
       , { name    := "rule_cfg_in_xbar"
           guard   := cfgCommit &&& (cfgOp === .litBV 0x4#4)
           updates := [ .setReg "in_sel64" (.bv 64) (setSel64Expr inSel (.bvSlice cfgNextW 16 4) (.bvSlice cfgNextW 0 4)) ] }
-      , { name    := "rule_cfg_host_rx"
-          guard   := cfgCommit &&& (cfgOp === .litBV 0x5#4)
-          updates :=
-            [ .setReg "host_rx0"    (.bv 8) (.mux (cfgPushLane === .litBV 0#2) cfgPushData hrx0)
-            , .setReg "host_rx1"    (.bv 8) (.mux (cfgPushLane === .litBV 1#2) cfgPushData hrx1)
-            , .setReg "host_rx2"    (.bv 8) (.mux (cfgPushLane === .litBV 2#2) cfgPushData hrx2)
-            , .setReg "host_rx3"    (.bv 8) (.mux (cfgPushLane === .litBV 3#2) cfgPushData hrx3)
-            , .setReg "host_rx_vld" (.bv 4) cfgPushVld ] }
       , { name    := "rule_cfg_soft_rst"
           guard   := softRst
           updates :=
@@ -304,18 +352,17 @@ def plumbCoreMod : HModule :=
       , { name    := "rule_cfg_rb_lane"
           guard   := cfgCommit &&& (cfgOp === .litBV 0x7#4)
           updates := [ .setReg "rb_lane" (.bv 2) (.bvSlice cfgNextW 0 2) ] }
+      , { name    := "rule_cfg_stream_en"
+          guard   := cfgCommit &&& (cfgOp === .litBV 0x8#4)
+          updates := [ .setReg "stream_en" .bit (.bvSlice cfgNextW 0 1 === .litBV 1#1) ] }
       , { name    := "rule_run_mode"
           guard   := ~~~cfgMode
           updates :=
-            [ .setReg "lane0_st"     (.bv 72) l0Next
-            , .setReg "lane1_st"     (.bv 72) l1Next
-            , .setReg "lane2_st"     (.bv 72) l2Next
-            , .setReg "lane3_st"     (.bv 72) l3Next
-            , .setReg "codec_st"     (.bv 80) codecNext
-            , .setReg "host_rx_vld"  (.bv 4)  (hrxVld &&& clearMask)
-            , .setReg "cfg_prev_clk" .bit     (.litBit false)
-            , .setReg "cfg_shift"    (.bv 31) (.litBV 0#31)
-            , .setReg "cfg_bit_cnt"  (.bv 5)  (.litBV 0#5) ] }
+            [ .setReg "lane0_st" (.bv 72) l0Next
+            , .setReg "lane1_st" (.bv 72) l1Next
+            , .setReg "lane2_st" (.bv 72) l2Next
+            , .setReg "lane3_st" (.bv 72) l3Next
+            , .setReg "codec_st" (.bv 80) codecNext ] }
       ]
     outputs :=
       [ { name := "uo_out",  ty := .bv 8, expr := uoOutExpr }
@@ -333,6 +380,7 @@ def plumbDesign : HDesign :=
       [ plumbPinXbarMod
       , plumbEventXbarMod
       , plumbCodecStepMod
+      , plumbRxFifoMod
       , plumbLaneStepMod
       , plumbCoreMod ] }
 

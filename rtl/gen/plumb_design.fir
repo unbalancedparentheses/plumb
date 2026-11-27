@@ -36,6 +36,23 @@ circuit PlumbCore :
     connect next_state, bits(stepped, 79, 0)
     connect resp, bits(stepped, 97, 80)
 
+  module PlumbRxFifo :
+    input clock : Clock
+    input reset : UInt<1>
+    input state_in : UInt<39>
+    input push : UInt<1>
+    input push_data : UInt<8>
+    input pop : UInt<1>
+    output next_state : UInt<39>
+    output head : UInt<8>
+    output valid : UInt<1>
+
+    wire step_out : UInt<48>
+    connect step_out, cat(cat(mux(not(eq(bits(state_in, 38, 36), UInt<3>(0))), UInt<1>(1), UInt<1>(0)), mux(eq(bits(state_in, 33, 32), UInt<2>(0)), bits(state_in, 7, 0), mux(eq(bits(state_in, 33, 32), UInt<2>(1)), bits(state_in, 15, 8), mux(eq(bits(state_in, 33, 32), UInt<2>(2)), bits(state_in, 23, 16), bits(state_in, 31, 24))))), cat(cat(cat(cat(cat(cat(mux(and(and(push, or(not(eq(bits(state_in, 38, 36), UInt<3>(4))), and(pop, not(eq(bits(state_in, 38, 36), UInt<3>(0)))))), not(and(pop, not(eq(bits(state_in, 38, 36), UInt<3>(0)))))), bits(add(bits(state_in, 38, 36), UInt<3>(1)), 2, 0), mux(and(not(and(push, or(not(eq(bits(state_in, 38, 36), UInt<3>(4))), and(pop, not(eq(bits(state_in, 38, 36), UInt<3>(0))))))), and(pop, not(eq(bits(state_in, 38, 36), UInt<3>(0))))), bits(asUInt(sub(bits(state_in, 38, 36), UInt<3>(1))), 2, 0), bits(state_in, 38, 36))), mux(and(push, or(not(eq(bits(state_in, 38, 36), UInt<3>(4))), and(pop, not(eq(bits(state_in, 38, 36), UInt<3>(0)))))), bits(add(bits(state_in, 35, 34), UInt<2>(1)), 1, 0), bits(state_in, 35, 34))), mux(and(pop, not(eq(bits(state_in, 38, 36), UInt<3>(0)))), bits(add(bits(state_in, 33, 32), UInt<2>(1)), 1, 0), bits(state_in, 33, 32))), mux(and(and(push, or(not(eq(bits(state_in, 38, 36), UInt<3>(4))), and(pop, not(eq(bits(state_in, 38, 36), UInt<3>(0)))))), eq(bits(state_in, 35, 34), UInt<2>(3))), push_data, bits(state_in, 31, 24))), mux(and(and(push, or(not(eq(bits(state_in, 38, 36), UInt<3>(4))), and(pop, not(eq(bits(state_in, 38, 36), UInt<3>(0)))))), eq(bits(state_in, 35, 34), UInt<2>(2))), push_data, bits(state_in, 23, 16))), mux(and(and(push, or(not(eq(bits(state_in, 38, 36), UInt<3>(4))), and(pop, not(eq(bits(state_in, 38, 36), UInt<3>(0)))))), eq(bits(state_in, 35, 34), UInt<2>(1))), push_data, bits(state_in, 15, 8))), mux(and(and(push, or(not(eq(bits(state_in, 38, 36), UInt<3>(4))), and(pop, not(eq(bits(state_in, 38, 36), UInt<3>(0)))))), eq(bits(state_in, 35, 34), UInt<2>(0))), push_data, bits(state_in, 7, 0))))
+    connect next_state, bits(step_out, 38, 0)
+    connect head, bits(step_out, 46, 39)
+    connect valid, bits(step_out, 47, 47)
+
   module PlumbLaneStep :
     input clock : Clock
     input reset : UInt<1>
@@ -68,12 +85,12 @@ circuit PlumbCore :
     regreset in_sel64 : UInt<64>, clock, reset, UInt<64>(18364758544493064720)
     regreset out_sel64 : UInt<64>, clock, reset, UInt<64>(18364758544493064720)
     regreset lane_en : UInt<4>, clock, reset, UInt<4>(0)
-    regreset host_rx0 : UInt<8>, clock, reset, UInt<8>(0)
-    regreset host_rx1 : UInt<8>, clock, reset, UInt<8>(0)
-    regreset host_rx2 : UInt<8>, clock, reset, UInt<8>(0)
-    regreset host_rx3 : UInt<8>, clock, reset, UInt<8>(0)
-    regreset host_rx_vld : UInt<4>, clock, reset, UInt<4>(0)
+    regreset fifo0_st : UInt<39>, clock, reset, UInt<39>(0)
+    regreset fifo1_st : UInt<39>, clock, reset, UInt<39>(0)
+    regreset fifo2_st : UInt<39>, clock, reset, UInt<39>(0)
+    regreset fifo3_st : UInt<39>, clock, reset, UInt<39>(0)
     regreset rb_lane : UInt<2>, clock, reset, UInt<2>(0)
+    regreset stream_en : UInt<1>, clock, reset, UInt<1>(0)
     regreset cfg_prev_clk : UInt<1>, clock, reset, UInt<1>(0)
     regreset cfg_shift : UInt<31>, clock, reset, UInt<31>(0)
     regreset cfg_bit_cnt : UInt<5>, clock, reset, UInt<5>(0)
@@ -120,10 +137,13 @@ circuit PlumbCore :
     wire cfg_mode : UInt<1>
     wire cfg_sclk : UInt<1>
     wire cfg_mosi : UInt<1>
+    wire spi_active : UInt<1>
     wire cfg_rising : UInt<1>
     wire cfg_next_w : UInt<32>
-    wire cfg_commit : UInt<1>
+    wire word_done : UInt<1>
     wire cfg_opcode : UInt<4>
+    wire cfg_commit : UInt<1>
+    wire push_commit : UInt<1>
     wire soft_rst : UInt<1>
     wire en0 : UInt<1>
     wire en1 : UInt<1>
@@ -145,6 +165,30 @@ circuit PlumbCore :
     connect u_codec_step.reset, reset
     node u_codec_step_next_state = u_codec_step.next_state
     node u_codec_step_resp = u_codec_step.resp
+    inst u_fifo0 of PlumbRxFifo
+    connect u_fifo0.clock, clock
+    connect u_fifo0.reset, reset
+    node u_fifo0_next_state = u_fifo0.next_state
+    node u_fifo0_head = u_fifo0.head
+    node u_fifo0_valid = u_fifo0.valid
+    inst u_fifo1 of PlumbRxFifo
+    connect u_fifo1.clock, clock
+    connect u_fifo1.reset, reset
+    node u_fifo1_next_state = u_fifo1.next_state
+    node u_fifo1_head = u_fifo1.head
+    node u_fifo1_valid = u_fifo1.valid
+    inst u_fifo2 of PlumbRxFifo
+    connect u_fifo2.clock, clock
+    connect u_fifo2.reset, reset
+    node u_fifo2_next_state = u_fifo2.next_state
+    node u_fifo2_head = u_fifo2.head
+    node u_fifo2_valid = u_fifo2.valid
+    inst u_fifo3 of PlumbRxFifo
+    connect u_fifo3.clock, clock
+    connect u_fifo3.reset, reset
+    node u_fifo3_next_state = u_fifo3.next_state
+    node u_fifo3_head = u_fifo3.head
+    node u_fifo3_valid = u_fifo3.valid
     inst u_lane0 of PlumbLaneStep
     connect u_lane0.clock, clock
     connect u_lane0.reset, reset
@@ -172,10 +216,13 @@ circuit PlumbCore :
     connect cfg_mode, eq(bits(ui_in, 7, 7), UInt<1>(1))
     connect cfg_sclk, eq(bits(ui_in, 6, 6), UInt<1>(1))
     connect cfg_mosi, bits(ui_in, 5, 5)
-    connect cfg_rising, and(and(cfg_mode, cfg_sclk), not(cfg_prev_clk))
+    connect spi_active, or(cfg_mode, stream_en)
+    connect cfg_rising, and(and(spi_active, cfg_sclk), not(cfg_prev_clk))
     connect cfg_next_w, cat(cfg_shift, cfg_mosi)
-    connect cfg_commit, and(cfg_rising, eq(cfg_bit_cnt, UInt<5>(31)))
+    connect word_done, and(cfg_rising, eq(cfg_bit_cnt, UInt<5>(31)))
     connect cfg_opcode, bits(cfg_next_w, 31, 28)
+    connect cfg_commit, and(cfg_mode, word_done)
+    connect push_commit, and(word_done, eq(cfg_opcode, UInt<4>(5)))
     connect soft_rst, and(cfg_commit, eq(cfg_opcode, UInt<4>(6)))
     connect en0, and(not(cfg_mode), eq(bits(lane_en, 0, 0), UInt<1>(1)))
     connect en1, and(not(cfg_mode), eq(bits(lane_en, 1, 1), UInt<1>(1)))
@@ -195,37 +242,53 @@ circuit PlumbCore :
     connect u_codec_step.cmd, mux(and(and(en0, eq(bits(lane0_st, 53, 46), UInt<8>(0))), eq(bits(imem0_rdata, 15, 12), UInt<4>(14))), bits(imem0_rdata, 3, 0), mux(and(and(en1, eq(bits(lane1_st, 53, 46), UInt<8>(0))), eq(bits(imem1_rdata, 15, 12), UInt<4>(14))), bits(imem1_rdata, 3, 0), mux(and(and(en2, eq(bits(lane2_st, 53, 46), UInt<8>(0))), eq(bits(imem2_rdata, 15, 12), UInt<4>(14))), bits(imem2_rdata, 3, 0), bits(imem3_rdata, 3, 0))))
     connect u_codec_step.data_in, mux(and(and(en0, eq(bits(lane0_st, 53, 46), UInt<8>(0))), eq(bits(imem0_rdata, 15, 12), UInt<4>(14))), mux(eq(bits(imem0_rdata, 11, 10), UInt<2>(0)), bits(lane0_st, 13, 6), mux(eq(bits(imem0_rdata, 11, 10), UInt<2>(1)), bits(lane0_st, 21, 14), mux(eq(bits(imem0_rdata, 11, 10), UInt<2>(2)), bits(lane0_st, 29, 22), bits(lane0_st, 37, 30)))), mux(and(and(en1, eq(bits(lane1_st, 53, 46), UInt<8>(0))), eq(bits(imem1_rdata, 15, 12), UInt<4>(14))), mux(eq(bits(imem1_rdata, 11, 10), UInt<2>(0)), bits(lane1_st, 13, 6), mux(eq(bits(imem1_rdata, 11, 10), UInt<2>(1)), bits(lane1_st, 21, 14), mux(eq(bits(imem1_rdata, 11, 10), UInt<2>(2)), bits(lane1_st, 29, 22), bits(lane1_st, 37, 30)))), mux(and(and(en2, eq(bits(lane2_st, 53, 46), UInt<8>(0))), eq(bits(imem2_rdata, 15, 12), UInt<4>(14))), mux(eq(bits(imem2_rdata, 11, 10), UInt<2>(0)), bits(lane2_st, 13, 6), mux(eq(bits(imem2_rdata, 11, 10), UInt<2>(1)), bits(lane2_st, 21, 14), mux(eq(bits(imem2_rdata, 11, 10), UInt<2>(2)), bits(lane2_st, 29, 22), bits(lane2_st, 37, 30)))), mux(eq(bits(imem3_rdata, 11, 10), UInt<2>(0)), bits(lane3_st, 13, 6), mux(eq(bits(imem3_rdata, 11, 10), UInt<2>(1)), bits(lane3_st, 21, 14), mux(eq(bits(imem3_rdata, 11, 10), UInt<2>(2)), bits(lane3_st, 29, 22), bits(lane3_st, 37, 30)))))))
     connect u_codec_step.bit_in, mux(and(and(en0, eq(bits(lane0_st, 53, 46), UInt<8>(0))), eq(bits(imem0_rdata, 15, 12), UInt<4>(14))), bits(lane0_st, 62, 62), mux(and(and(en1, eq(bits(lane1_st, 53, 46), UInt<8>(0))), eq(bits(imem1_rdata, 15, 12), UInt<4>(14))), bits(lane1_st, 62, 62), mux(and(and(en2, eq(bits(lane2_st, 53, 46), UInt<8>(0))), eq(bits(imem2_rdata, 15, 12), UInt<4>(14))), bits(lane2_st, 62, 62), bits(lane3_st, 62, 62))))
+    connect u_fifo0.state_in, fifo0_st
+    connect u_fifo0.push, and(push_commit, eq(bits(cfg_next_w, 25, 24), UInt<2>(0)))
+    connect u_fifo0.push_data, bits(cfg_next_w, 7, 0)
+    connect u_fifo0.pop, and(and(and(en0, eq(bits(lane0_st, 53, 46), UInt<8>(0))), eq(bits(imem0_rdata, 15, 12), UInt<4>(15))), eq(bits(imem0_rdata, 9, 8), UInt<2>(1)))
+    connect u_fifo1.state_in, fifo1_st
+    connect u_fifo1.push, and(push_commit, eq(bits(cfg_next_w, 25, 24), UInt<2>(1)))
+    connect u_fifo1.push_data, bits(cfg_next_w, 7, 0)
+    connect u_fifo1.pop, and(and(and(en1, eq(bits(lane1_st, 53, 46), UInt<8>(0))), eq(bits(imem1_rdata, 15, 12), UInt<4>(15))), eq(bits(imem1_rdata, 9, 8), UInt<2>(1)))
+    connect u_fifo2.state_in, fifo2_st
+    connect u_fifo2.push, and(push_commit, eq(bits(cfg_next_w, 25, 24), UInt<2>(2)))
+    connect u_fifo2.push_data, bits(cfg_next_w, 7, 0)
+    connect u_fifo2.pop, and(and(and(en2, eq(bits(lane2_st, 53, 46), UInt<8>(0))), eq(bits(imem2_rdata, 15, 12), UInt<4>(15))), eq(bits(imem2_rdata, 9, 8), UInt<2>(1)))
+    connect u_fifo3.state_in, fifo3_st
+    connect u_fifo3.push, and(push_commit, eq(bits(cfg_next_w, 25, 24), UInt<2>(3)))
+    connect u_fifo3.push_data, bits(cfg_next_w, 7, 0)
+    connect u_fifo3.pop, and(and(and(en3, eq(bits(lane3_st, 53, 46), UInt<8>(0))), eq(bits(imem3_rdata, 15, 12), UInt<4>(15))), eq(bits(imem3_rdata, 9, 8), UInt<2>(1)))
     connect u_lane0.en, en0
     connect u_lane0.state_in, lane0_st
     connect u_lane0.inst, imem0_rdata
     connect u_lane0.in_pin, bits(u_in_xbar_out, 3, 0)
     connect u_lane0.evt_in, u_evt_xbar_out
-    connect u_lane0.host_rx, host_rx0
-    connect u_lane0.host_rx_vld, bits(host_rx_vld, 0, 0)
+    connect u_lane0.host_rx, u_fifo0_head
+    connect u_lane0.host_rx_vld, u_fifo0_valid
     connect u_lane0.cresp_bits, u_codec_step_resp
     connect u_lane1.en, en1
     connect u_lane1.state_in, lane1_st
     connect u_lane1.inst, imem1_rdata
     connect u_lane1.in_pin, bits(u_in_xbar_out, 7, 4)
     connect u_lane1.evt_in, u_evt_xbar_out
-    connect u_lane1.host_rx, host_rx1
-    connect u_lane1.host_rx_vld, bits(host_rx_vld, 1, 1)
+    connect u_lane1.host_rx, u_fifo1_head
+    connect u_lane1.host_rx_vld, u_fifo1_valid
     connect u_lane1.cresp_bits, u_codec_step_resp
     connect u_lane2.en, en2
     connect u_lane2.state_in, lane2_st
     connect u_lane2.inst, imem2_rdata
     connect u_lane2.in_pin, bits(u_in_xbar_out, 11, 8)
     connect u_lane2.evt_in, u_evt_xbar_out
-    connect u_lane2.host_rx, host_rx2
-    connect u_lane2.host_rx_vld, bits(host_rx_vld, 2, 2)
+    connect u_lane2.host_rx, u_fifo2_head
+    connect u_lane2.host_rx_vld, u_fifo2_valid
     connect u_lane2.cresp_bits, u_codec_step_resp
     connect u_lane3.en, en3
     connect u_lane3.state_in, lane3_st
     connect u_lane3.inst, imem3_rdata
     connect u_lane3.in_pin, bits(u_in_xbar_out, 15, 12)
     connect u_lane3.evt_in, u_evt_xbar_out
-    connect u_lane3.host_rx, host_rx3
-    connect u_lane3.host_rx_vld, bits(host_rx_vld, 3, 3)
+    connect u_lane3.host_rx, u_fifo3_head
+    connect u_lane3.host_rx_vld, u_fifo3_valid
     connect u_lane3.cresp_bits, u_codec_step_resp
     connect u_out_xbar.src, all_out
     connect u_out_xbar.sel64, out_sel64
@@ -263,15 +326,24 @@ circuit PlumbCore :
     connect imem3.w.mask, UInt<1>(1)
     connect imem3.w.addr, bits(cfg_next_w, 21, 16)
     connect imem3.w.data, bits(cfg_next_w, 15, 0)
-    ; rule: rule_cfg_sclk_track
-    when cfg_mode :
+    connect fifo0_st, u_fifo0_next_state
+    connect fifo1_st, u_fifo1_next_state
+    connect fifo2_st, u_fifo2_next_state
+    connect fifo3_st, u_fifo3_next_state
+    ; rule: rule_spi_sclk_track
+    when spi_active :
       connect cfg_prev_clk, cfg_sclk
+    ; rule: rule_spi_idle_clear
+    when not(spi_active) :
+      connect cfg_prev_clk, UInt<1>(0)
+      connect cfg_shift, UInt<31>(0)
+      connect cfg_bit_cnt, UInt<5>(0)
     ; rule: rule_cfg_shift
     when and(cfg_rising, not(eq(cfg_bit_cnt, UInt<5>(31)))) :
       connect cfg_shift, bits(cfg_next_w, 30, 0)
       connect cfg_bit_cnt, bits(add(cfg_bit_cnt, UInt<5>(1)), 4, 0)
-    ; rule: rule_cfg_commit_clear
-    when cfg_commit :
+    ; rule: rule_word_done_clear
+    when word_done :
       connect cfg_shift, UInt<31>(0)
       connect cfg_bit_cnt, UInt<5>(0)
     ; rule: rule_cfg_lane_en
@@ -283,13 +355,6 @@ circuit PlumbCore :
     ; rule: rule_cfg_in_xbar
     when and(cfg_commit, eq(cfg_opcode, UInt<4>(4))) :
       connect in_sel64, or(and(in_sel64, not(mux(geq(cat(bits(cfg_next_w, 19, 16), UInt<2>(0)), UInt<7>(64)), UInt<64>(0), bits(dshl(UInt<64>(15), cat(bits(cfg_next_w, 19, 16), UInt<2>(0))), 63, 0)))), mux(geq(cat(bits(cfg_next_w, 19, 16), UInt<2>(0)), UInt<7>(64)), UInt<64>(0), bits(dshl(pad(bits(cfg_next_w, 3, 0), 64), cat(bits(cfg_next_w, 19, 16), UInt<2>(0))), 63, 0)))
-    ; rule: rule_cfg_host_rx
-    when and(cfg_commit, eq(cfg_opcode, UInt<4>(5))) :
-      connect host_rx0, mux(eq(bits(cfg_next_w, 25, 24), UInt<2>(0)), bits(cfg_next_w, 7, 0), host_rx0)
-      connect host_rx1, mux(eq(bits(cfg_next_w, 25, 24), UInt<2>(1)), bits(cfg_next_w, 7, 0), host_rx1)
-      connect host_rx2, mux(eq(bits(cfg_next_w, 25, 24), UInt<2>(2)), bits(cfg_next_w, 7, 0), host_rx2)
-      connect host_rx3, mux(eq(bits(cfg_next_w, 25, 24), UInt<2>(3)), bits(cfg_next_w, 7, 0), host_rx3)
-      connect host_rx_vld, cat(cat(mux(eq(bits(cfg_next_w, 25, 24), UInt<2>(3)), UInt<1>(1), bits(host_rx_vld, 3, 3)), mux(eq(bits(cfg_next_w, 25, 24), UInt<2>(2)), UInt<1>(1), bits(host_rx_vld, 2, 2))), cat(mux(eq(bits(cfg_next_w, 25, 24), UInt<2>(1)), UInt<1>(1), bits(host_rx_vld, 1, 1)), mux(eq(bits(cfg_next_w, 25, 24), UInt<2>(0)), UInt<1>(1), bits(host_rx_vld, 0, 0))))
     ; rule: rule_cfg_soft_rst
     when soft_rst :
       connect lane0_st, UInt<72>(0)
@@ -300,6 +365,9 @@ circuit PlumbCore :
     ; rule: rule_cfg_rb_lane
     when and(cfg_commit, eq(cfg_opcode, UInt<4>(7))) :
       connect rb_lane, bits(cfg_next_w, 1, 0)
+    ; rule: rule_cfg_stream_en
+    when and(cfg_commit, eq(cfg_opcode, UInt<4>(8))) :
+      connect stream_en, eq(bits(cfg_next_w, 0, 0), UInt<1>(1))
     ; rule: rule_run_mode
     when not(cfg_mode) :
       connect lane0_st, u_lane0_next_state
@@ -307,10 +375,6 @@ circuit PlumbCore :
       connect lane2_st, u_lane2_next_state
       connect lane3_st, u_lane3_next_state
       connect codec_st, u_codec_step_next_state
-      connect host_rx_vld, and(host_rx_vld, cat(cat(mux(and(and(and(en3, eq(bits(lane3_st, 53, 46), UInt<8>(0))), eq(bits(imem3_rdata, 15, 12), UInt<4>(15))), eq(bits(imem3_rdata, 9, 8), UInt<2>(1))), UInt<1>(0), UInt<1>(1)), mux(and(and(and(en2, eq(bits(lane2_st, 53, 46), UInt<8>(0))), eq(bits(imem2_rdata, 15, 12), UInt<4>(15))), eq(bits(imem2_rdata, 9, 8), UInt<2>(1))), UInt<1>(0), UInt<1>(1))), cat(mux(and(and(and(en1, eq(bits(lane1_st, 53, 46), UInt<8>(0))), eq(bits(imem1_rdata, 15, 12), UInt<4>(15))), eq(bits(imem1_rdata, 9, 8), UInt<2>(1))), UInt<1>(0), UInt<1>(1)), mux(and(and(and(en0, eq(bits(lane0_st, 53, 46), UInt<8>(0))), eq(bits(imem0_rdata, 15, 12), UInt<4>(15))), eq(bits(imem0_rdata, 9, 8), UInt<2>(1))), UInt<1>(0), UInt<1>(1)))))
-      connect cfg_prev_clk, UInt<1>(0)
-      connect cfg_shift, UInt<31>(0)
-      connect cfg_bit_cnt, UInt<5>(0)
     assert(clock, or(not(cfg_mode), eq(mux(cfg_mode, UInt<8>(0), bits(u_oe_xbar_out, 15, 8)), UInt<8>(0))), not(reset), "Bidirectional pads must be Hi-Z (uio_oe == 0) in configuration mode!") : cfg_mode_hiz
     connect uo_out, mux(cfg_mode, mux(eq(rb_lane, UInt<2>(0)), bits(lane0_st, 70, 63), mux(eq(rb_lane, UInt<2>(1)), bits(lane1_st, 70, 63), mux(eq(rb_lane, UInt<2>(2)), bits(lane2_st, 70, 63), bits(lane3_st, 70, 63)))), bits(u_out_xbar_out, 7, 0))
     connect uio_out, bits(u_out_xbar_out, 15, 8)

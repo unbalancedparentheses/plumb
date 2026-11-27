@@ -31,6 +31,7 @@ def main : IO Unit := do
   IO.FS.writeFile "rtl/gen/plumb_pin_xbar.sv"   (LambdaHDL.Backend.Verilog.emitSingleModule plumbPinXbarMod)
   IO.FS.writeFile "rtl/gen/plumb_event_xbar.sv" (LambdaHDL.Backend.Verilog.emitSingleModule plumbEventXbarMod)
   IO.FS.writeFile "rtl/gen/plumb_codec_step.sv" (LambdaHDL.Backend.Verilog.emitSingleModule plumbCodecStepMod)
+  IO.FS.writeFile "rtl/gen/plumb_rx_fifo.sv"    (LambdaHDL.Backend.Verilog.emitSingleModule plumbRxFifoMod)
   IO.FS.writeFile "rtl/gen/plumb_lane_step.sv"  (LambdaHDL.Backend.Verilog.emitSingleModule plumbLaneStepMod)
   IO.FS.writeFile "rtl/gen/plumb_codec.sv"      (LambdaHDL.Backend.Verilog.emitSingleModule plumbCodecMod)
   IO.FS.writeFile "rtl/gen/plumb_lane.sv"       (LambdaHDL.Backend.Verilog.emitSingleModule plumbLaneMod)

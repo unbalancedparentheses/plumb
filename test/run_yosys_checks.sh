@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-SRCS="src/PlumbPinXbar.sv src/PlumbEventXbar.sv src/PlumbCodecStep.sv src/PlumbLaneStep.sv src/PlumbCore.sv src/tt_um_plumb.sv"
+SRCS="src/PlumbPinXbar.sv src/PlumbEventXbar.sv src/PlumbCodecStep.sv src/PlumbRxFifo.sv src/PlumbLaneStep.sv src/PlumbCore.sv src/tt_um_plumb.sv"
 mkdir -p build/yosys
 
 echo "=== [1/6] Synthesizing full tt_um_plumb ASIC (LambdaHDL src/*.sv) and writing gate netlist ==="
@@ -72,7 +72,19 @@ yosys -q -p "
   miter -equiv -flatten -make_assert gold gate miter
   sat -verify -prove-asserts -show-inputs -show-outputs miter
 "
-echo "PASS: PlumbPinXbar & PlumbEventXbar RTL === Synthesized Gate Netlist (SAT proven!)"
+yosys -q -p "
+  read_verilog -sv rtl/gen/plumb_rx_fifo.sv
+  prep -top PlumbRxFifo
+  design -stash gold
+  read_verilog -sv rtl/gen/plumb_rx_fifo.sv
+  synth -top PlumbRxFifo
+  design -stash gate
+  design -copy-from gold -as gold PlumbRxFifo
+  design -copy-from gate -as gate PlumbRxFifo
+  miter -equiv -flatten -make_assert gold gate miter
+  sat -verify -prove-asserts -show-inputs -show-outputs miter
+"
+echo "PASS: PlumbPinXbar, PlumbEventXbar & PlumbRxFifo RTL === Synthesized Gate Netlist (SAT proven!)"
 
 echo "=== [5/6] Yosys Sequential SAT Induction: PlumbLane & PlumbCodec (RTL === Gate Netlist) ==="
 yosys -q -p "

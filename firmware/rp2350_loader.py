@@ -33,6 +33,9 @@ def make_soft_reset_cmd() -> int:
 def make_readback_lane_cmd(lane: int) -> int:
     return (0x7 << 28) | (lane & 0x3)
 
+def make_stream_en_cmd(enable: bool) -> int:
+    return (0x8 << 28) | (1 if enable else 0)
+
 
 def encode_spi_word_cycles(word: int) -> List[int]:
     """
@@ -45,6 +48,20 @@ def encode_spi_word_cycles(word: int) -> List[int]:
         # SCLK=0 setup cycle, then SCLK=1 rising-edge sample cycle (CFG_MODE=1)
         cycles.append(0x80 | (mosi << 5))
         cycles.append(0xC0 | (mosi << 5))
+    return cycles
+
+
+def encode_stream_spi_word_cycles(word: int, base_ui: int = 0) -> List[int]:
+    """
+    Generate the exact `ui_in` sequence to stream a 32-bit `HOST_RX` (0x5) push
+    over `ui_in[6:5]` WHILE `CFG_MODE = ui_in[7] = 0` (non-halting live run mode!).
+    """
+    cycles: List[int] = []
+    lo5 = base_ui & 0x1F
+    for bit_idx in range(31, -1, -1):
+        mosi = (word >> bit_idx) & 1
+        cycles.append(lo5 | (mosi << 5))
+        cycles.append(lo5 | 0x40 | (mosi << 5))
     return cycles
 
 

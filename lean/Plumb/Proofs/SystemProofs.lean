@@ -139,20 +139,24 @@ theorem plumbCore_cfgMode_hiz (readEnv : HEnv)
     `out_sel64`, and `lane_en` strictly unchanged! -/
 theorem plumbCore_runMode_cfg_immutable (readEnv stateEnv : HEnv)
     (hcfg : readEnv.bits "cfg_mode" = false)
-    (hrise : readEnv.bits "cfg_rising" = false)
     (hcom : readEnv.bits "cfg_commit" = false)
     (hsrst : readEnv.bits "soft_rst" = false) :
     let nextRegs := Plumb.RTL.plumbCoreMod.rules.foldl (stepRule readEnv) stateEnv
     nextRegs.bvs 64 "in_sel64" = stateEnv.bvs 64 "in_sel64" ∧
     nextRegs.bvs 64 "out_sel64" = stateEnv.bvs 64 "out_sel64" ∧
-    nextRegs.bvs 4  "lane_en" = stateEnv.bvs 4 "lane_en" := by
-  simp only [Plumb.RTL.plumbCoreMod, List.foldl, stepRule, RegUpdate.apply,
-             Complement.complement, HAnd.hAnd, HOr.hOr, AndOp.and, OrOp.or,
-             HExpr.bitRef, HExpr.bvRef, HExpr.eval, HEnv.lookup,
-             hcfg, hrise, hcom, hsrst,
-             Bool.not_false, Bool.false_and,
-             Bool.false_eq_true, ↓reduceIte,
-             HEnv.setVal, HEnv.setBV, HEnv.setBit]
-  simp
+    nextRegs.bvs 4  "lane_en" = stateEnv.bvs 4 "lane_en" ∧
+    nextRegs.bits   "stream_en" = stateEnv.bits "stream_en" := by
+  cases hspi : readEnv.bits "spi_active" <;>
+  cases hrise : readEnv.bits "cfg_rising" <;>
+  cases hwd : readEnv.bits "word_done" <;>
+  cases hcnt : (readEnv.bvs 5 "cfg_bit_cnt" == 31#5) <;>
+  (simp only [Plumb.RTL.plumbCoreMod, List.foldl, stepRule, RegUpdate.apply,
+              Complement.complement, HAnd.hAnd, HOr.hOr, AndOp.and, OrOp.or,
+              HExpr.bitRef, HExpr.bvRef, HExpr.eval, HEnv.lookup,
+              hcfg, hcom, hsrst, hspi, hrise, hwd, hcnt,
+              Bool.not_false, Bool.not_true, Bool.false_and, Bool.true_and,
+              Bool.false_eq_true, ↓reduceIte,
+              HEnv.setVal, HEnv.setBV, HEnv.setBit]
+   simp)
 
 end Plumb.Proofs

@@ -13,6 +13,7 @@ PROJECT_SOURCES = \
 	PlumbPinXbar.sv \
 	PlumbEventXbar.sv \
 	PlumbCodecStep.sv \
+	PlumbRxFifo.sv \
 	PlumbLaneStep.sv \
 	PlumbCore.sv \
 	tt_um_plumb.sv

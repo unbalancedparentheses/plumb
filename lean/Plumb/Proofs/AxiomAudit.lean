@@ -2,6 +2,7 @@ import LambdaHDL
 import Plumb.Asm
 import Plumb.Proofs.CrossbarProofs
 import Plumb.Proofs.CodecProofs
+import Plumb.Proofs.FifoProofs
 import Plumb.Proofs.LaneProofs
 import Plumb.Proofs.FirmwareProofs
 import Plumb.Proofs.SystemProofs
@@ -36,6 +37,9 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.usb_bitstuff_after_six_ones
 #print axioms Plumb.Proofs.manchester_codec_two_step
 #print axioms Plumb.Proofs.manchester_crc32_single_step
+#print axioms Plumb.Proofs.rxFifoStepExpr_eq_spec
+#print axioms Plumb.Proofs.stepRxFifo_cnt_le_4
+#print axioms Plumb.Proofs.stepRxFifo_fifo_ordering
 #print axioms Plumb.Proofs.laneStepExpr_eq_spec
 #print axioms Plumb.Proofs.plumbLaneMod_eq_spec
 #print axioms Plumb.Proofs.delay_preserves_state

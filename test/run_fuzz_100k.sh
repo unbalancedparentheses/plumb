@@ -12,6 +12,7 @@ verilator --cc --exe --build -j 0 \
   src/PlumbPinXbar.sv \
   src/PlumbEventXbar.sv \
   src/PlumbCodecStep.sv \
+  src/PlumbRxFifo.sv \
   src/PlumbLaneStep.sv \
   src/PlumbCore.sv \
   src/tt_um_plumb.sv \
