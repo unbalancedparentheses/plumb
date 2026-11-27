@@ -5,20 +5,21 @@ project:
   discord:      ""
   description:  "Formally verified, cycle-exact 4-lane programmable protocol emulator ASIC in Lean 4 + Sparkle"
   language:     "SystemVerilog"
-  clock_hz:     60000000
+  clock_hz:     50000000
 
-  # Jane Street competition maximum area: 8x4 tiles (~1.0 mm^2, ~32K logic cells)
+  # Jane Street competition maximum area: 8x4 tiles (~1.0 mm^2)
   tiles: "8x4"
 
   top_module:  "tt_um_plumb"
 
+  # Source files relative to ./src
   source_files:
-    - "rtl/gen/plumb_lane.sv"
-    - "rtl/gen/plumb_codec.sv"
-    - "rtl/gen/plumb_codec_step.sv"
-    - "rtl/gen/plumb_pin_xbar.sv"
-    - "rtl/gen/plumb_event_xbar.sv"
-    - "rtl/tt_um_plumb.sv"
+    - "Plumb_RTL_plumbLane.sv"
+    - "Plumb_RTL_plumbCodec.sv"
+    - "Plumb_RTL_codecStepSig.sv"
+    - "Plumb_RTL_route16Sig.sv"
+    - "Plumb_RTL_eventXbarSig.sv"
+    - "tt_um_plumb.sv"
 
 pinout:
   # Inputs
@@ -27,9 +28,9 @@ pinout:
   ui[2]: "Phys In 2 (default Lane 0 in[2])"
   ui[3]: "Phys In 3 (default Lane 0 in[3])"
   ui[4]: "Phys In 4 (default Lane 1 in[0])"
-  ui[5]: "Phys In 5 (default Lane 1 in[1] / cfg_mosi when ui[7]=1)"
-  ui[6]: "Phys In 6 (default Lane 1 in[2] / cfg_sclk when ui[7]=1)"
-  ui[7]: "CFG_MODE (1=SPI host loader, 0=run)"
+  ui[5]: "Phys In 5 / CFG_MOSI (when ui[7]=1)"
+  ui[6]: "Phys In 6 / CFG_SCLK (when ui[7]=1)"
+  ui[7]: "CFG_MODE (1=SPI loader, 0=run)"
 
   # Outputs
   uo[0]: "Phys Out 0 (default Lane 0 out[0])"
@@ -42,13 +43,13 @@ pinout:
   uo[7]: "Phys Out 7 (default Lane 1 out[3])"
 
   # Bidirectional pins
-  uio[0]: "Phys IO 8 (default Lane 2 IO[0] — e.g. I2C SDA / USB D+)"
-  uio[1]: "Phys IO 9 (default Lane 2 IO[1] — e.g. I2C SCL / USB D-)"
-  uio[2]: "Phys IO 10 (default Lane 2 IO[2])"
-  uio[3]: "Phys IO 11 (default Lane 2 IO[3])"
-  uio[4]: "Phys IO 12 (default Lane 3 IO[0] — e.g. MitM / SPI)"
-  uio[5]: "Phys IO 13 (default Lane 3 IO[1])"
-  uio[6]: "Phys IO 14 (default Lane 3 IO[2])"
-  uio[7]: "Phys IO 15 (default Lane 3 IO[3])"
+  uio[0]: "Phys IO 8 (Lane 2 IO[0] — I2C SDA / USB D+)"
+  uio[1]: "Phys IO 9 (Lane 2 IO[1] — I2C SCL / USB D-)"
+  uio[2]: "Phys IO 10 (Lane 2 IO[2])"
+  uio[3]: "Phys IO 11 (Lane 2 IO[3])"
+  uio[4]: "Phys IO 12 (Lane 3 IO[0] — MitM / SPI)"
+  uio[5]: "Phys IO 13 (Lane 3 IO[1])"
+  uio[6]: "Phys IO 14 (Lane 3 IO[2])"
+  uio[7]: "Phys IO 15 (Lane 3 IO[3])"
 
 yaml_version: 6

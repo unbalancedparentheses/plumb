@@ -1,25 +1,32 @@
-.PHONY: all lean smoke test gate-sim yosys-sat formal fpga-ulx3s check-sorry clean
+.PHONY: all lean sync-src smoke test test-icarus gate-sim yosys-sat formal fpga-ulx3s check-sorry clean
 
-all: lean smoke check-sorry test yosys-sat gate-sim formal
+all: lean sync-src smoke check-sorry test test-icarus yosys-sat gate-sim formal
 
 lean:
 	lake build Plumb plumb-golden plumb-smoke
+
+sync-src:
+	python3 scripts/sync_tt_src.py
+	verilator --lint-only -Wall --top-module tt_um_plumb src/*.sv
 
 smoke:
 	lake exe plumb-smoke
 
 check-sorry:
 	@mkdir -p build
-	@echo "Running Lean 4 kernel axiom audit on all 16 headline Plumb theorems..."
+	@echo "Running Lean 4 kernel axiom audit on all headline Plumb theorems..."
 	@lake build Plumb.Proofs.AxiomAudit 2>&1 | tee build/axiom_audit.txt | grep -E "depends on axioms:"
 	@if grep -qE 'sorryAx|axiom ' build/axiom_audit.txt; then \
 		echo "ERROR: Unproven sorryAx detected in axiom audit!"; exit 1; \
 	else \
-		echo "PASS: Zero sorryAx — all 16 headline Plumb theorems are machine-checked!"; \
+		echo "PASS: Zero sorryAx — all headline Plumb theorems are machine-checked!"; \
 	fi
 
 test:
-	$(MAKE) -C test
+	$(MAKE) -C test SIM=verilator
+
+test-icarus:
+	$(MAKE) -C test SIM=icarus
 
 yosys-sat:
 	./test/run_yosys_checks.sh

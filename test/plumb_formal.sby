@@ -6,14 +6,14 @@ depth 12
 smtbmc z3
 
 [script]
-read -formal -sv plumb_lane.sv plumb_codec.sv plumb_codec_step.sv plumb_pin_xbar.sv plumb_event_xbar.sv tt_um_plumb.sv plumb_formal_top.sv
+read -formal -sv Plumb_RTL_plumbLane.sv Plumb_RTL_plumbCodec.sv Plumb_RTL_codecStepSig.sv Plumb_RTL_route16Sig.sv Plumb_RTL_eventXbarSig.sv tt_um_plumb.sv plumb_formal_top.sv
 prep -top plumb_formal_top
 
 [files]
-../rtl/gen/plumb_lane.sv
-../rtl/gen/plumb_codec.sv
-../rtl/gen/plumb_codec_step.sv
-../rtl/gen/plumb_pin_xbar.sv
-../rtl/gen/plumb_event_xbar.sv
-../rtl/tt_um_plumb.sv
+../src/Plumb_RTL_plumbLane.sv
+../src/Plumb_RTL_plumbCodec.sv
+../src/Plumb_RTL_codecStepSig.sv
+../src/Plumb_RTL_route16Sig.sv
+../src/Plumb_RTL_eventXbarSig.sv
+../src/tt_um_plumb.sv
 plumb_formal_top.sv

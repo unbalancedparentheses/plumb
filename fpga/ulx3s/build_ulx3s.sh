@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 mkdir -p build/ulx3s
-SRCS="rtl/gen/plumb_lane.sv rtl/gen/plumb_codec.sv rtl/gen/plumb_codec_step.sv rtl/gen/plumb_pin_xbar.sv rtl/gen/plumb_event_xbar.sv rtl/tt_um_plumb.sv fpga/ulx3s/ulx3s_plumb_top.sv"
+SRCS="src/Plumb_RTL_plumbLane.sv src/Plumb_RTL_plumbCodec.sv src/Plumb_RTL_codecStepSig.sv src/Plumb_RTL_route16Sig.sv src/Plumb_RTL_eventXbarSig.sv src/tt_um_plumb.sv fpga/ulx3s/ulx3s_plumb_top.sv"
 
 echo "=== Synthesizing Plumb for ULX3S (Lattice ECP5-85F) ==="
 yosys -p "read_verilog -sv $SRCS; synth_ecp5 -top ulx3s_plumb_top -json build/ulx3s/plumb.json" | tail -n 35

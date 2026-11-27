@@ -15,22 +15,20 @@ jobs:
         with:
           nix_path: nixpkgs=channel:nixos-unstable
 
-      - name: Build Lean 4 Spec, Sparkle RTL & Formal Proofs (zero sorry)
+      - name: Build Lean 4 Spec, Sparkle RTL & Formal Proofs (zero sorryAx)
         run: |
           nix develop --command bash -c '
-            lake build Plumb plumb-golden plumb-smoke
-            lake exe plumb-smoke
-            ! grep -rn "\bsorry\b" lean/Plumb/
+            make lean sync-src smoke check-sorry
           '
 
       - name: Run Verilator + cocotb + Lean 4 Lockstep Suite
         run: |
-          nix develop --command bash -c 'make -C test'
+          nix develop --command bash -c 'make test'
 
-      - name: Run Yosys Synthesis Area & SAT Equivalence Proofs
+      - name: Run Yosys Synthesis Area, SAT Equivalence & Post-Synthesis Gate Sim
         run: |
-          nix develop --command bash -c './test/run_yosys_checks.sh'
+          nix develop --command bash -c 'make gate-sim'
 
       - name: Run SymbiYosys Formal Safety Properties
         run: |
-          nix develop --command bash -c 'cd test && sby -f plumb_formal.sby'
+          nix develop --command bash -c 'make formal'
