@@ -263,6 +263,8 @@ int main(int argc, char** argv) {
         step_lockstep(dut, gp, 1, ui, uio);
     }
     send_spi(dut, gp, cov, (0x7u << 28) | 0u); // READBACK_LANE
+    send_spi(dut, gp, cov, (0x8u << 28) | 1u); // STREAM_EN = 1 (non-halting live streaming!)
+    send_spi(dut, gp, cov, (0x8u << 28) | 0u); // STREAM_EN = 0
     send_spi(dut, gp, cov, (0x6u << 28));      // SOFT_RST
 
     // =========================================================================
@@ -298,6 +300,7 @@ int main(int argc, char** argv) {
         }
         send_spi(dut, gp, cov, (0x2u << 28) | (1u + rng.range(15)));
         send_spi(dut, gp, cov, (0x7u << 28) | rng.range(4));
+        send_spi(dut, gp, cov, (0x8u << 28) | (epoch & 1)); // Exercise BOTH stream_en=0 and stream_en=1 under random stimulus!
 
         // Run 4,500 cycles of random pin stimulus per epoch in strict Lean 4 lockstep
         for (int t = 0; t < 4500 && g_cycles < target_cycles; ++t) {
@@ -324,7 +327,7 @@ int main(int argc, char** argv) {
     for (int i = 0; i < 4; ++i)  if (cov.jmp_cond[i] > 0) jmp_hit++;
     for (int i = 0; i < 3; ++i)  if (cov.waitevt_mode[i] > 0) we_hit++;
     for (int i = 0; i < 4; ++i)  if (cov.hostio_sub[i] > 0) hio_hit++;
-    for (int i = 1; i < 8; ++i)  if (cov.spi_cmd[i] > 0) spi_hit++;
+    for (int i = 1; i <= 8; ++i) if (cov.spi_cmd[i] > 0) spi_hit++;
 
     std::printf("=== Plumb 100k-Cycle Differential Fuzzing & ISA Coverage Summary ===\n");
     std::printf("Total cycles bit-exact (Verilator tt_um_plumb === Lean 4 plumb-golden): %llu\n", (unsigned long long)g_cycles);
@@ -335,10 +338,10 @@ int main(int argc, char** argv) {
     std::printf("  JMP modes (U/NZ/Z/C):        %d/4  (100%%)\n", jmp_hit);
     std::printf("  WAITEVT modes (BLK/POL/RD):  %d/3  (100%%)\n", we_hit);
     std::printf("  HOST_IO modes (TX/RX/RP/WP): %d/4  (100%%)\n", hio_hit);
-    std::printf("  SPI Loader cmds (1..7):      %d/7  (100%%)\n", spi_hit);
+    std::printf("  SPI Loader cmds (1..8):      %d/8  (100%%)\n", spi_hit);
 
     if (op_hit != 16 || alu_hit != 16 || codec_hit != 15 || wp_hit != 4 ||
-        jmp_hit != 4 || we_hit != 3 || hio_hit != 4 || spi_hit != 7) {
+        jmp_hit != 4 || we_hit != 3 || hio_hit != 4 || spi_hit != 8) {
         std::fprintf(stderr, "ERROR: Incomplete ISA functional coverage!\n");
         return 1;
     }

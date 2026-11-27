@@ -34,6 +34,7 @@ sys.path.insert(0, str(ROOT / "firmware"))
 import plumb_asm
 from rp2350_loader import (
     encode_spi_word_cycles,
+    encode_stream_spi_word_cycles,
     make_host_rx_cmd,
     make_imem_cmd,
     make_in_xbar_cmd,
@@ -41,6 +42,7 @@ from rp2350_loader import (
     make_out_xbar_cmd,
     make_readback_lane_cmd,
     make_soft_reset_cmd,
+    make_stream_en_cmd,
 )
 
 GOLDEN_BIN = ROOT / ".lake" / "build" / "bin" / "plumb-golden"
@@ -1295,6 +1297,283 @@ async def test_15_ethernet_10baset_udp_pcap(dut):
         dut._log.info(
             f"PASS test_15_ethernet_10baset_udp_pcap: 64B Eth+IPv4+UDP payload={frame64[42:48]!r}, "
             f"IP/UDP_chk=OK, CRC32_residue=0x{res:08x} ({h.cycle} cycles bit-exact vs Lean 4!)"
+        )
+    finally:
+        h.close()
+
+
+def build_dynamic_eth_udp_60b(payload: bytes) -> bytes:
+    """Build an arbitrary 60-byte Ethernet II + IPv4 + UDP frame with valid IPv4 & UDP checksums."""
+    dst_mac = b"\xff\xff\xff\xff\xff\xff"
+    src_mac = b"\x02PLUMB"
+    eth_hdr = dst_mac + src_mac + b"\x08\x00"
+    udp_len = 8 + len(payload)
+    ip_total = 20 + udp_len
+    src_ip = bytes([192, 168, 1, 42])
+    dst_ip = bytes([192, 168, 1, 255])
+    ip_no_chk = (
+        bytes([0x45, 0x00, (ip_total >> 8) & 0xFF, ip_total & 0xFF, 0x13, 0x37, 0x00, 0x00, 64, 17, 0, 0])
+        + src_ip
+        + dst_ip
+    )
+    ip_chk = inet_checksum_ref(ip_no_chk)
+    ip_hdr = ip_no_chk[:10] + bytes([(ip_chk >> 8) & 0xFF, ip_chk & 0xFF]) + ip_no_chk[12:]
+    udp_no_chk = bytes([0x1F, 0x90, 0x1F, 0x90, (udp_len >> 8) & 0xFF, udp_len & 0xFF, 0, 0]) + payload
+    pseudo = src_ip + dst_ip + bytes([0, 17, (udp_len >> 8) & 0xFF, udp_len & 0xFF])
+    udp_chk = inet_checksum_ref(pseudo + udp_no_chk)
+    if udp_chk == 0:
+        udp_chk = 0xFFFF
+    udp_seg = udp_no_chk[:6] + bytes([(udp_chk >> 8) & 0xFF, udp_chk & 0xFF]) + payload
+    frame = eth_hdr + ip_hdr + udp_seg
+    assert len(frame) <= 60
+    return frame + bytes(60 - len(frame))
+
+
+@cocotb.test()
+async def test_16_live_streaming_10baset_ethernet(dut):
+    """Non-Halting Live Streaming Host FIFO (`stream_en=1`) + Dynamic 10BASE-T Ethernet NIC!
+
+    Not a single byte of the Ethernet/IPv4/UDP packet is hardcoded in IMEM:
+    - Host pre-loads bytes 0..3 into Lane 2's 4-deep circular FIFO, enables `stream_en = 1`,
+      and starts Lanes 2+3.
+    - While Lanes 2+3 run continuously at 50 MHz with ZERO pause and ZERO jitter, the host
+      streams bytes 4..59 (`"JANE STREET!"` UDP payload!) live over `ui_in[6:5]` (`cfg_mode=0`).
+    - Lane 2 Manchester-encodes all 60 dynamic bytes @ exact 25.000 cyc/half-bit while computing
+      live hardware IEEE 802.3 CRC-32, then hands off seamlessly to Lane 3 for the 4-byte FCS + TP_IDL!
+    """
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    h = LockstepHarness(dut)
+    try:
+        await h.reset()
+        await h.load_pasm(2, "eth_10baset_stream_tx.pasm")
+        await h.load_pasm(3, "eth_10baset_stream_fcs.pasm")
+
+        msg = b"JANE STREET!"
+        frame60 = build_dynamic_eth_udp_60b(msg)
+
+        # Pre-load first 3 bytes in cfg_mode, enable non-halting live streaming, start Lanes 2+3!
+        for b in frame60[:3]:
+            await h.send_cmd(make_host_rx_cmd(2, b))
+        await h.send_cmd(make_stream_en_cmd(True))
+        await h.send_cmd(make_lane_en_cmd(0b1100))
+
+        # Build non-halting live SPI stream schedule (1 byte every 400 cycles, starting at cycle 3400)
+        # while Lanes 2 & 3 run uninterrupted at 50 MHz!
+        stream_ui = [0x00] * 29500
+        for idx, b in enumerate(frame60[3:]):
+            start_c = 3400 + idx * 400
+            spi_cyc = encode_stream_spi_word_cycles(make_host_rx_cmd(2, b), base_ui=0)
+            for k, ui_val in enumerate(spi_cyc):
+                stream_ui[start_c + k] = ui_val
+
+        tx_trace = []
+        for c in range(29500):
+            _, uio_o, uio_oe = await h.step(1, stream_ui[c], 0x00)
+            oe2 = uio_oe & 0x3
+            oe3 = (uio_oe >> 4) & 0x3
+            assert not (oe2 and oe3), f"Live-stream 10BASE-T bus contention at cycle {h.cycle}!"
+            if oe2 == 0x3:
+                tx_trace.append(((uio_o >> 0) & 1, (uio_o >> 1) & 1))
+            elif oe3 == 0x3:
+                tx_trace.append(((uio_o >> 4) & 1, (uio_o >> 5) & 1))
+            else:
+                tx_trace.append((0, 0))
+
+        first_idx = next(i for i, (p, n) in enumerate(tx_trace) if p != n)
+        t_half = 25
+        decoded_bits = []
+        for bit_idx in range(72 * 8):
+            c1 = first_idx + bit_idx * (2 * t_half) + t_half // 2
+            c2 = first_idx + bit_idx * (2 * t_half) + t_half + t_half // 2
+            p1, n1 = tx_trace[c1]
+            p2, n2 = tx_trace[c2]
+            assert p1 != n1 and p2 != n2, f"Non-differential level at bit {bit_idx}"
+            assert p1 != p2, f"Missing Manchester mid-bit transition at bit {bit_idx}"
+            decoded_bits.append(p2)
+
+        raw = bytes(sum(decoded_bits[i * 8 + b] << b for b in range(8)) for i in range(72))
+        pre_sfd, frame64 = raw[:8], raw[8:]
+        assert pre_sfd == b"\x55" * 7 + b"\xd5", f"Bad Preamble/SFD: {pre_sfd.hex()}"
+        assert frame64[:60] == frame60, "Dynamic streamed 60B frame mismatch!"
+        res = eth_crc32_residue(frame64)
+        assert res == 0xDEBB20E3, f"Bad live-streamed IEEE 802.3 CRC-32 residue: 0x{res:08x}"
+        assert frame64[42 : 42 + len(msg)] == msg
+        dut._log.info(
+            f"PASS test_16_live_streaming_10baset_ethernet: dynamic host-streamed 64B UDP {msg!r}, "
+            f"0 pauses, 0 contention, CRC32_residue=0x{res:08x} ({h.cycle} cycles bit-exact vs Lean 4!)"
+        )
+    finally:
+        h.close()
+
+
+def can_crc15(bits: List[int]) -> int:
+    """ISO 11898-1 CAN 2.0 CRC-15 (poly = 0x4599, MSB-first)."""
+    crc = 0
+    for b in bits:
+        msb = (crc >> 14) & 1
+        crc = ((crc << 1) & 0x7FFF)
+        if b ^ msb:
+            crc ^= 0x4599
+    return crc
+
+
+@cocotb.test()
+async def test_17_can20_open_drain_frame(dut):
+    """ISO 11898 CAN 2.0A Open-Drain Frame Transmitter with 5-Bit Bit-Stuffing & CRC-15!
+
+    Streams a real CAN 2.0A frame (ID=0x1F8, DLC=1, payload=0x00 -> exercises BOTH
+    5-consecutive-1s AND 5-consecutive-0s bit-stuffing!) into `can_20_tx.pasm` on open-drain `uio[0]`,
+    independently destuffs the wire waveform at 20 cycles/bit, and verifies ID, payload, and CRC-15!
+    """
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    h = LockstepHarness(dut)
+    try:
+        await h.reset()
+        await h.load_pasm(2, "can_20_tx.pasm")
+
+        # Build CAN 2.0A Standard Frame: SOF(0) + 11b ID(0x7C1 -> has five 1s!) + RTR(0) + IDE(0) + r0(0) + DLC(1) + Data(0x00 -> has eight 0s!)
+        can_id = 0x7C1  # 11111_000001 -> triggers BOTH 11111->0 and 00000->1 bit-stuffing!
+        payload = 0x00
+        hdr_data_bits = (
+            [0]  # SOF
+            + [(can_id >> k) & 1 for k in range(10, -1, -1)]
+            + [0, 0, 0]  # RTR=0, IDE=0, r0=0
+            + [0, 0, 0, 1]  # DLC=1 byte
+            + [(payload >> k) & 1 for k in range(7, -1, -1)]
+        )
+        crc15 = can_crc15(hdr_data_bits)
+        # 27 + 15 = 42 bits -> pad 6 trailing bits? Better: transmit exact 40 bits (5 bytes) or 48 bits (6 bytes):
+        # 42 bits + 6 trailing recessive '1's? No, trailing 1s inside stuffed region would stuff!
+        # Use DLC=2 bytes (35 + 15 = 50 bits) or DLC=0? Wait: 1+11+3+4+8*DLC+15 = 34 + 8*DLC!
+        # For DLC=3 bytes? 34+24=58. Let's check exact multiple of 8:
+        # CAN 2.0B Extended (29-bit ID): 1(SOF)+11(IDa)+1(SRR)+1(IDE=1)+18(IDb)+1(RTR)+2(r1r0)+4(DLC=1)+8(Data)+15(CRC) = 62.
+        # Standard CAN 2.0A with 42 stuffed bits + 6 unstuffed? No, our byte stream has 48 bits (6 bytes):
+        # Put 42 frame bits + 6 alternating bits (1,0,1,0,1,0) OR simply verify the exact first 42 destuffed bits!
+        frame_bits = hdr_data_bits + [(crc15 >> k) & 1 for k in range(14, -1, -1)]
+        assert len(frame_bits) == 42
+        padded_bits = frame_bits + [1, 0, 1, 0, 1, 0]  # 48 bits = 6 bytes
+        frame_bytes = [
+            sum(padded_bits[i * 8 + k] << (7 - k) for k in range(8)) for i in range(6)
+        ]
+
+        # Pre-load first 4 bytes into Lane 2's 4-deep FIFO, enable live streaming for bytes 4..5!
+        for b in frame_bytes[:4]:
+            await h.send_cmd(make_host_rx_cmd(2, b))
+        await h.send_cmd(make_stream_en_cmd(True))
+        await h.send_cmd(make_lane_en_cmd(0b0100))
+
+        # Stream bytes 4 and 5 live over ui_in[6:5] while Lane 2 transmits CAN!
+        stream_ui = [0x00] * 1600
+        for idx, b in enumerate(frame_bytes[4:]):
+            start_c = 250 + idx * 160
+            for k, ui_val in enumerate(encode_stream_spi_word_cycles(make_host_rx_cmd(2, b), 0)):
+                stream_ui[start_c + k] = ui_val
+
+        bus_wave = []
+        for c in range(1600):
+            _, uio_o, uio_oe = await h.step(1, stream_ui[c], 0x00)
+            assert (uio_o & 1) == 0, "CAN open-drain violation: outPin[0] drove HIGH!"
+            bus_wave.append(0 if (uio_oe & 1) else 1)  # Dominant=0 (OE=1), Recessive=1 (OE=0)
+
+        # Independent ISO 11898 CAN Bit-Destuffer @ exact 20 cycles/bit
+        sof_idx = bus_wave.index(0)
+        raw_bits = [bus_wave[sof_idx + k * 20 + 10] for k in range(60)]
+        destuffed = []
+        prev = None
+        run = 0
+        stuffed_zeros = 0
+        stuffed_ones = 0
+        i = 0
+        while len(destuffed) < 42 and i < len(raw_bits):
+            b = raw_bits[i]
+            i += 1
+            if run == 5:
+                assert b != prev, f"CAN bit-stuffing violation at wire bit {i-1}!"
+                if b == 0:
+                    stuffed_zeros += 1
+                else:
+                    stuffed_ones += 1
+                prev = b
+                run = 1
+                continue
+            destuffed.append(b)
+            if b == prev:
+                run += 1
+            else:
+                prev = b
+                run = 1
+
+        assert destuffed == frame_bits, f"CAN destuffed frame mismatch!"
+        assert stuffed_zeros >= 1 and stuffed_ones >= 1, (
+            f"Expected BOTH 11111->0 and 00000->1 bit-stuffing (got 0s={stuffed_zeros}, 1s={stuffed_ones})"
+        )
+        rx_crc = sum(destuffed[27 + k] << (14 - k) for k in range(15))
+        assert rx_crc == can_crc15(destuffed[:27]), "CAN CRC-15 mismatch!"
+        dut._log.info(
+            f"PASS test_17_can20_open_drain_frame: CAN 2.0A ID=0x{can_id:03x}, payload=0x{payload:02x}, "
+            f"CRC15=0x{rx_crc:04x}, stuff(1->0:{stuffed_zeros}, 0->1:{stuffed_ones}) ({h.cycle} cycles bit-exact vs Lean 4!)"
+        )
+    finally:
+        h.close()
+
+
+@cocotb.test()
+async def test_18_ethernet_rx_to_uart_bridge(dut):
+    """Live 10BASE-T Manchester RX + Hardware IEEE 802.3 CRC-32 Validator -> Event Xbar -> UART TX Bridge!
+
+    - Drives a real 6-byte Manchester-encoded frame (2B payload `[0x55, 0x4A ('J')]` + 4B IEEE 802.3 CRC-32 FCS)
+      into Lane 0 (`eth_10baset_rx_bridge.pasm`) at exact 10BASE-T rate (T_HALF = 25 cyc).
+    - Lane 0 decodes Manchester, computes live hardware IEEE 802.3 CRC-32, checks all 4 bytes against
+      magic residue `0xDEBB20E3`, asserts CRC_OK (`uo_out[0]=1`), publishes `'J'` (`0x4A`) to `HOST_TX`,
+      and fires `EVTOUT 1` to trigger Lane 1 (`mitm_injector.pasm` / bridge pulse on `uo_out[4]`)!
+    """
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    h = LockstepHarness(dut)
+    try:
+        await h.reset()
+        await h.load_pasm(0, "eth_10baset_rx_bridge.pasm")
+        await h.load_pasm(1, "mitm_injector.pasm")  # Waits on EVTOUT 1 from CRC-valid Ethernet RX!
+        await h.send_cmd(make_lane_en_cmd(0b0011))
+
+        # Construct 2B payload (byte 0 bit 0 == 1 so 1st mid-bit edge is 0->1 rising!) + 4B IEEE 802.3 CRC-32 FCS
+        pay2 = bytes([0xD5, 0x4A])  # 0xD5 LSB=1 (0->1 sync!), payload byte 1 = 'J' (0x4A)
+        crc = 0xFFFFFFFF
+        for byte in pay2:
+            for bit in range(8):
+                fb = ((byte >> bit) & 1) ^ (crc & 1)
+                crc >>= 1
+                if fb:
+                    crc ^= 0xEDB88320
+        fcs = (~crc) & 0xFFFFFFFF
+        wire_bytes = pay2 + bytes([(fcs >> (8 * k)) & 0xFF for k in range(4)])
+        assert eth_crc32_residue(wire_bytes) == 0xDEBB20E3
+
+        # Encode as IEEE 802.3 Manchester waveform (T_HALF = 25 cyc): bit b -> (~b for 25 cyc, b for 25 cyc)
+        wire_wave = [0] * 10
+        for byte in wire_bytes:
+            for bit in range(8):
+                b = (byte >> bit) & 1
+                wire_wave.extend([b ^ 1] * 25)
+                wire_wave.extend([b] * 25)
+        wire_wave.extend([0] * 200)
+
+        crc_ok_seen = False
+        bridge_pulse_seen = False
+        for sig in wire_wave:
+            uo, _, _ = await h.step(1, sig & 1, 0x00)
+            if uo & 0x01:
+                crc_ok_seen = True
+            if crc_ok_seen and ((uo >> 4) & 1) == 0:
+                bridge_pulse_seen = True
+
+        got_payload = await h.read_host_tx(0)
+        got_bridge_cnt = await h.read_host_tx(1)
+        assert crc_ok_seen, "Lane 0 failed to validate IEEE 802.3 CRC-32 residue 0xDEBB20E3!"
+        assert got_payload == 0x4A, f"Expected decoded Ethernet payload 0x4A ('J'), got 0x{got_payload:02x}"
+        assert bridge_pulse_seen and got_bridge_cnt == 1, "Event Crossbar bridge to Lane 1 did not trigger!"
+        dut._log.info(
+            f"PASS test_18_ethernet_rx_to_uart_bridge: RX Manchester 6B + HW CRC-32 residue=0xDEBB20E3 OK, "
+            f"decoded=0x{got_payload:02x} ('J'), Event Xbar triggered Lane 1 (cnt={got_bridge_cnt}) ({h.cycle} cycles bit-exact vs Lean 4!)"
         )
     finally:
         h.close()
