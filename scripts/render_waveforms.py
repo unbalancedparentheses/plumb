@@ -271,10 +271,63 @@ def gen_mitm_fault() -> None:
         sim.close()
 
 
+def gen_eth_10baset_udp() -> None:
+    sim = GoldenSim()
+    try:
+        sim.reset()
+        sim.load_pasm(0, "eth_10baset_s0.pasm")
+        sim.load_pasm(1, "eth_10baset_s1.pasm")
+        sim.load_pasm(2, "eth_10baset_tx.pasm")
+        sim.load_pasm(3, "eth_10baset_fcs.pasm")
+        sim.send_cmd(make_lane_en_cmd(0xF))
+
+        # Capture the exact seamless Lane 2 -> Lane 3 handoff window around cycle 26900..29050!
+        # Downsample by 5x (5 cycles/sample -> 5 samples per 25-cycle half-bit) for crisp SVG display!
+        txp_w, txn_w, oe2_w, oe3_w = [], [], [], []
+        w_start, w_end = 26900, 29050
+        for t in range(w_end):
+            _, uio_o, uio_oe = sim.step(1, 0x00, 0x00)
+            if t >= w_start and (t - w_start) % 5 == 0:
+                oe2 = 1 if (uio_oe & 0x3) == 0x3 else 0
+                oe3 = 1 if ((uio_oe >> 4) & 0x3) == 0x3 else 0
+                if oe2:
+                    txp, txn = (uio_o >> 0) & 1, (uio_o >> 1) & 1
+                elif oe3:
+                    txp, txn = (uio_o >> 4) & 1, (uio_o >> 5) & 1
+                else:
+                    txp, txn = 0, 0
+                txp_w.append(txp)
+                txn_w.append(txn)
+                oe2_w.append(oe2)
+                oe3_w.append(oe3)
+
+        handoff_x = (27225 - w_start) // 5
+        tp_idl_x = (28825 - w_start) // 5
+        render_svg(
+            "Plumb 10BASE-T Ethernet II + IPv4 + UDP ('PLUMB!') — Seamless Lane 2 -> Lane 3 HW CRC-32 FCS Handoff",
+            "Differential Manchester TX+/TX- (exact 25-cyc half-bits, 5x zoom) | IEEE 802.3 CRC-32 residue = 0xDEBB20E3 | Zero Bus Contention",
+            [
+                ("10BT TX+ (diff)", "#38bdf8", txp_w),
+                ("10BT TX- (diff)", "#fb7185", txn_w),
+                ("L2 Frame OE", "#34d399", oe2_w),
+                ("L3 HW-FCS OE", "#f59e0b", oe3_w),
+            ],
+            [
+                (0, handoff_x, "Lane 2: 60B Frame End", "#34d399"),
+                (handoff_x, tp_idl_x, "Lane 3: 4B HW CRC-32 FCS (0xA85461C6)", "#f59e0b"),
+                (tp_idl_x, len(txp_w) - 1, "TP_IDL", "#a78bfa"),
+            ],
+            OUT_DIR / "eth_10baset_udp.svg",
+        )
+    finally:
+        sim.close()
+
+
 def main() -> None:
     gen_usb_ls_hid()
     gen_multilane_4proto()
     gen_mitm_fault()
+    gen_eth_10baset_udp()
 
 
 if __name__ == "__main__":

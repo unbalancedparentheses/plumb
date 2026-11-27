@@ -13,7 +13,7 @@ module PlumbCore (
   logic [71:0] lane1_st;
   logic [71:0] lane2_st;
   logic [71:0] lane3_st;
-  logic [47:0] codec_st;
+  logic [79:0] codec_st;
   logic [63:0] in_sel64;
   logic [63:0] out_sel64;
   logic [3:0] lane_en;
@@ -55,7 +55,7 @@ module PlumbCore (
   logic [71:0] _sl_1;
   logic [71:0] _sl_2;
   logic [71:0] _sl_3;
-  logic [47:0] u_codec_step_next_state;
+  logic [79:0] u_codec_step_next_state;
   logic [17:0] u_codec_step_resp;
   logic [71:0] _sl_4;
   logic [15:0] _sl_5;
@@ -510,7 +510,7 @@ module PlumbCore (
       lane1_st <= 72'd0;
       lane2_st <= 72'd0;
       lane3_st <= 72'd0;
-      codec_st <= 48'd5566278926367;
+      codec_st <= 80'd23906980319613478240287;
       in_sel64 <= 64'd18364758544493064720;
       out_sel64 <= 64'd18364758544493064720;
       lane_en <= 4'd0;
@@ -564,7 +564,7 @@ module PlumbCore (
         lane1_st <= 72'd0;
         lane2_st <= 72'd0;
         lane3_st <= 72'd0;
-        codec_st <= 48'd5566278926367;
+        codec_st <= 80'd23906980319613478240287;
       end
       // rule: rule_cfg_rb_lane
       if (((cfg_commit) & (((cfg_opcode) == (4'd7))))) begin

@@ -46,7 +46,7 @@ def plumbCoreMod : HModule :=
   let l1     := bvRef 72 "lane1_st"
   let l2     := bvRef 72 "lane2_st"
   let l3     := bvRef 72 "lane3_st"
-  let cst    := bvRef 48 "codec_st"
+  let cst    := bvRef 80 "codec_st"
   let inSel  := bvRef 64 "in_sel64"
   let outSel := bvRef 64 "out_sel64"
   let laneEn := bvRef 4  "lane_en"
@@ -104,7 +104,7 @@ def plumbCoreMod : HModule :=
   -- Submodule output references
   let routedIn  := bvRef 16 "u_in_xbar_out"
   let evtBus    := bvRef 4  "u_evt_xbar_out"
-  let codecNext := bvRef 48 "u_codec_step_next_state"
+  let codecNext := bvRef 80 "u_codec_step_next_state"
   let codecResp := bvRef 18 "u_codec_step_resp"
   let l0Next    := bvRef 72 "u_lane0_next_state"
   let l1Next    := bvRef 72 "u_lane1_next_state"
@@ -166,7 +166,7 @@ def plumbCoreMod : HModule :=
       , { name := "lane1_st",     ty := .bv 72, init := 0#72 }
       , { name := "lane2_st",     ty := .bv 72, init := 0#72 }
       , { name := "lane3_st",     ty := .bv 72, init := 0#72 }
-      , { name := "codec_st",     ty := .bv 48, init := initCodecBits }
+      , { name := "codec_st",     ty := .bv 80, init := initCodecBits }
       , { name := "in_sel64",     ty := .bv 64, init := identitySel64 }
       , { name := "out_sel64",    ty := .bv 64, init := identitySel64 }
       , { name := "lane_en",      ty := .bv 4,  init := 0#4 }
@@ -207,11 +207,11 @@ def plumbCoreMod : HModule :=
           outPorts := [ { name := "out", ty := .bv 4 } ] }
       , { instName := "u_codec_step", moduleName := "PlumbCodecStep"
           inWires  := [ { portName := "valid",    ty := .bit,   expr := cValid }
-                      , { portName := "state_in", ty := .bv 48, expr := cst }
+                      , { portName := "state_in", ty := .bv 80, expr := cst }
                       , { portName := "cmd",      ty := .bv 4,  expr := cCmd }
                       , { portName := "data_in",  ty := .bv 8,  expr := cData }
                       , { portName := "bit_in",   ty := .bv 1,  expr := cBit } ]
-          outPorts := [ { name := "next_state", ty := .bv 48 }
+          outPorts := [ { name := "next_state", ty := .bv 80 }
                       , { name := "resp",       ty := .bv 18 } ] }
       , { instName := "u_lane0", moduleName := "PlumbLaneStep"
           inWires  := [ { portName := "en",          ty := .bit,   expr := en0 }
@@ -300,7 +300,7 @@ def plumbCoreMod : HModule :=
             , .setReg "lane1_st" (.bv 72) (.litBV 0#72)
             , .setReg "lane2_st" (.bv 72) (.litBV 0#72)
             , .setReg "lane3_st" (.bv 72) (.litBV 0#72)
-            , .setReg "codec_st" (.bv 48) (.litBV initCodecBits) ] }
+            , .setReg "codec_st" (.bv 80) (.litBV initCodecBits) ] }
       , { name    := "rule_cfg_rb_lane"
           guard   := cfgCommit &&& (cfgOp === .litBV 0x7#4)
           updates := [ .setReg "rb_lane" (.bv 2) (.bvSlice cfgNextW 0 2) ] }
@@ -311,7 +311,7 @@ def plumbCoreMod : HModule :=
             , .setReg "lane1_st"     (.bv 72) l1Next
             , .setReg "lane2_st"     (.bv 72) l2Next
             , .setReg "lane3_st"     (.bv 72) l3Next
-            , .setReg "codec_st"     (.bv 48) codecNext
+            , .setReg "codec_st"     (.bv 80) codecNext
             , .setReg "host_rx_vld"  (.bv 4)  (hrxVld &&& clearMask)
             , .setReg "cfg_prev_clk" .bit     (.litBit false)
             , .setReg "cfg_shift"    (.bv 31) (.litBV 0#31)

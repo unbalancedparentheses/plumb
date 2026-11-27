@@ -24,8 +24,10 @@ ZERO theorems depend on `sorryAx` or custom axioms!
 #print axioms Plumb.Proofs.nrzi_decode_encode
 #print axioms Plumb.Proofs.usb_crc5_zero_token
 #print axioms Plumb.Proofs.usb_crc16_universal_residue
+#print axioms Plumb.Proofs.eth_crc32_universal_residue
 #print axioms Plumb.Proofs.usb_bitstuff_after_six_ones
 #print axioms Plumb.Proofs.manchester_codec_two_step
+#print axioms Plumb.Proofs.manchester_crc32_single_step
 #print axioms Plumb.Proofs.laneStepExpr_eq_spec
 #print axioms Plumb.Proofs.plumbLaneMod_eq_spec
 #print axioms Plumb.Proofs.delay_preserves_state

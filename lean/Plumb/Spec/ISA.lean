@@ -60,6 +60,11 @@ def CRC_HI    : BitVec 4 := 0x6#4
 def NRZI_DEC  : BitVec 4 := 0x7#4
 def STUFF_BIT : BitVec 4 := 0x8#4
 def CRC_RAW   : BitVec 4 := 0x9#4
+def POLY_B2   : BitVec 4 := 0xA#4
+def POLY_B3   : BitVec 4 := 0xB#4
+def CRC_B2    : BitVec 4 := 0xC#4
+def CRC_B3    : BitVec 4 := 0xD#4
+def RESET_32  : BitVec 4 := 0xE#4
 end CodecCmd
 
 /-- Complete 72-bit architectural state of one Plumb protocol lane. -/
@@ -314,9 +319,9 @@ def stepLane
           carry := cresp.outBit
           r3    := (BitVec.extractLsb' 1 7 s.r3) ++ cresp.stuffReq
         }
-      else if cmd == CodecCmd.CRC_LO then
+      else if (cmd == CodecCmd.CRC_LO) || (cmd == CodecCmd.CRC_B2) then
         setReg base rd cresp.crcLo
-      else if cmd == CodecCmd.CRC_HI then
+      else if (cmd == CodecCmd.CRC_HI) || (cmd == CodecCmd.CRC_B3) then
         setReg base rd cresp.crcHi
       else if (cmd == CodecCmd.NRZI_DEC) || (cmd == CodecCmd.STUFF_BIT) || (cmd == CodecCmd.CRC_RAW) then
         { base with carry := cresp.outBit }

@@ -207,7 +207,9 @@ def laneStepExpr
     priorityMux
       [ (sub === litBV CodecCmd.FEED,      stCodecFeed)
       , (sub === litBV CodecCmd.CRC_LO,    stCodecLo)
+      , (sub === litBV CodecCmd.CRC_B2,    stCodecLo)
       , (sub === litBV CodecCmd.CRC_HI,    stCodecHi)
+      , (sub === litBV CodecCmd.CRC_B3,    stCodecHi)
       , (sub === litBV CodecCmd.NRZI_DEC,  stCodecBit)
       , (sub === litBV CodecCmd.STUFF_BIT, stCodecBit)
       , (sub === litBV CodecCmd.CRC_RAW,   stCodecBit)

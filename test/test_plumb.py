@@ -1202,3 +1202,99 @@ async def test_14_4lane_simultaneous_kitchen_sink(dut):
         )
     finally:
         h.close()
+
+
+def eth_crc32_residue(frame64: bytes) -> int:
+    """Independent IEEE 802.3 reflected CRC-32 residue checker (must equal 0xDEBB20E3)."""
+    crc = 0xFFFFFFFF
+    for byte in frame64:
+        for bit in range(8):
+            fb = ((byte >> bit) & 1) ^ (crc & 1)
+            crc >>= 1
+            if fb:
+                crc ^= 0xEDB88320
+    return crc
+
+
+def inet_checksum_ref(data: bytes) -> int:
+    """Independent RFC 791 / RFC 768 16-bit one's-complement checksum."""
+    if len(data) % 2:
+        data += b"\x00"
+    s = sum((data[i] << 8) | data[i + 1] for i in range(0, len(data), 2))
+    while s >> 16:
+        s = (s & 0xFFFF) + (s >> 16)
+    return (~s) & 0xFFFF
+
+
+@cocotb.test()
+async def test_15_ethernet_10baset_udp_pcap(dut):
+    """Jane Street Stretch Goal #2: 10BASE-T Ethernet II + IPv4 + UDP + Hardware IEEE 802.3 CRC-32!
+
+    All 4 lanes collaborate in cycle-exact lockstep:
+      - Lanes 0, 1, 3 stream a 60-byte Ethernet II + IPv4 + UDP ("PLUMB!") packet over the
+        zero-suppressed Inter-Lane Event Crossbar.
+      - Lane 2 drives differential IEEE 802.3 Manchester TX+/TX- on uio[1:0] while stepping
+        Plumb's shared 32-bit hardware IEEE 802.3 CRC-32 engine (`CODEC_RESET_32` + `CODEC_FEED`).
+      - On the exact last frame bit, Lane 2 hands off seamlessly via `EVTOUT 0x8` -> `WAITEVT 0x8`
+        to Lane 3 (`uio[5:4]`, zero bus contention!) which reads `CRC_LO/HI/B2/B3`, complements,
+        emits the 4-byte hardware CRC-32 FCS in differential Manchester, and terminates with TP_IDL!
+    """
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    h = LockstepHarness(dut)
+    try:
+        await h.reset()
+        await h.load_pasm(0, "eth_10baset_s0.pasm")
+        await h.load_pasm(1, "eth_10baset_s1.pasm")
+        await h.load_pasm(2, "eth_10baset_tx.pasm")
+        await h.load_pasm(3, "eth_10baset_fcs.pasm")
+        await h.send_cmd(make_lane_en_cmd(0xF))
+
+        tx_trace = []
+        for _ in range(29200):
+            _, uio_o, uio_oe = await h.step(1, 0x00, 0x00)
+            oe2 = uio_oe & 0x3
+            oe3 = (uio_oe >> 4) & 0x3
+            assert not (oe2 and oe3), f"10BASE-T tri-state bus contention at cycle {h.cycle}!"
+            if oe2 == 0x3:
+                tx_trace.append(((uio_o >> 0) & 1, (uio_o >> 1) & 1))
+            elif oe3 == 0x3:
+                tx_trace.append(((uio_o >> 4) & 1, (uio_o >> 5) & 1))
+            else:
+                tx_trace.append((0, 0))
+
+        # Independent 10BASE-T Differential Manchester PHY Decoder (T_HALF = 25 cycles)
+        first_idx = next(i for i, (p, n) in enumerate(tx_trace) if p != n)
+        t_half = 25
+        decoded_bits = []
+        for bit_idx in range(72 * 8):
+            c1 = first_idx + bit_idx * (2 * t_half) + t_half // 2
+            c2 = first_idx + bit_idx * (2 * t_half) + t_half + t_half // 2
+            p1, n1 = tx_trace[c1]
+            p2, n2 = tx_trace[c2]
+            assert p1 != n1 and p2 != n2, f"Non-differential 10BASE-T level at bit {bit_idx}"
+            assert p1 != p2, f"Missing Manchester mid-bit transition at bit {bit_idx}"
+            decoded_bits.append(p2)  # IEEE 802.3: 1->0 is 0, 0->1 is 1
+
+        # Verify TP_IDL (TX+=1, TX-=0) right after FCS!
+        tp_idl_idx = first_idx + 72 * 8 * (2 * t_half) + 40
+        assert tx_trace[tp_idl_idx] == (1, 0), f"Expected TP_IDL (1,0), got {tx_trace[tp_idl_idx]}"
+
+        raw = bytes(sum(decoded_bits[i * 8 + b] << b for b in range(8)) for i in range(72))
+        pre_sfd, frame64 = raw[:8], raw[8:]
+        assert pre_sfd == b"\x55" * 7 + b"\xd5", f"Bad Ethernet Preamble/SFD: {pre_sfd.hex()}"
+        assert frame64[0:6] == b"\xff" * 6, "Expected broadcast Dst MAC"
+        assert frame64[6:12] == b"\x02PLUMB", f"Bad Src MAC: {frame64[6:12].hex()}"
+        assert frame64[12:14] == b"\x08\x00", "Expected EtherType IPv4 (0x0800)"
+        assert inet_checksum_ref(frame64[14:34]) == 0, "Invalid IPv4 header checksum!"
+        pseudo = frame64[26:34] + bytes([0, 17]) + frame64[38:40]
+        assert inet_checksum_ref(pseudo + frame64[34:48]) == 0, "Invalid UDP checksum!"
+        assert frame64[42:48] == b"PLUMB!", f"Bad UDP payload: {frame64[42:48]!r}"
+        res = eth_crc32_residue(frame64)
+        assert res == 0xDEBB20E3, f"Bad IEEE 802.3 CRC-32 residue: 0x{res:08x}"
+
+        dut._log.info(
+            f"PASS test_15_ethernet_10baset_udp_pcap: 64B Eth+IPv4+UDP payload={frame64[42:48]!r}, "
+            f"IP/UDP_chk=OK, CRC32_residue=0x{res:08x} ({h.cycle} cycles bit-exact vs Lean 4!)"
+        )
+    finally:
+        h.close()

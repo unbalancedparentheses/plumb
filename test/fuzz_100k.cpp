@@ -217,9 +217,14 @@ int main(int argc, char** argv) {
         enc(0xE, 0, 0, 0x7),  // CODEC_NRZI_DEC
         enc(0xE, 0, 0, 0x8),  // CODEC_STUFF_BIT
         enc(0xE, 0, 0, 0x9),  // CODEC_CRC_RAW
+        enc(0xE, 0, 0, 0xE),  // CODEC_RESET_32 (IEEE 802.3 CRC-32!)
+        enc(0xE, 0, 0, 0xA),  // CODEC_POLY_B2
+        enc(0xE, 0, 0, 0xB),  // CODEC_POLY_B3
         enc(0x1, 0, 0, 0x08), // Manchester mode!
         enc(0xE, 0, 0, 0x3),  // CODEC_MODE
-        enc(0xE, 0, 0, 0x4),  // CODEC_FEED (Manchester)
+        enc(0xE, 0, 0, 0x4),  // CODEC_FEED (Manchester + CRC-32!)
+        enc(0xE, 0, 0, 0xC),  // CODEC_CRC_B2
+        enc(0xE, 1, 0, 0xD),  // CODEC_CRC_B3
         enc(0xD, 0, 0, 0x0F), // WAITEVT BLOCK
         enc(0xD, 1, 0, 0x0F), // WAITEVT POLL
         enc(0xD, 2, 0, 0x00), // WAITEVT READ
@@ -279,7 +284,7 @@ int main(int argc, char** argv) {
                 else if (op == 0x9 || op == 0xA) imm = rng.range(32);
                 else if (op == 0xB) { op = 0x1; imm = rng.range(6); }
                 else if (op == 0xD) { rd = rng.range(2) + 1; imm = rng.range(16); }
-                else if (op == 0xE) imm = rng.range(10);
+                else if (op == 0xE) imm = rng.range(15);
                 uint16_t inst = enc(op, rd, rs, imm);
                 cov.record_inst(inst);
                 send_spi(dut, gp, cov, cmd_imem(lane, addr, inst));
@@ -314,7 +319,7 @@ int main(int argc, char** argv) {
     int op_hit = 0, alu_hit = 0, codec_hit = 0, wp_hit = 0, jmp_hit = 0, we_hit = 0, hio_hit = 0, spi_hit = 0;
     for (int i = 0; i < 16; ++i) if (cov.opcode[i] > 0) op_hit++;
     for (int i = 0; i < 16; ++i) if (cov.alu_sub[i] > 0) alu_hit++;
-    for (int i = 0; i < 10; ++i) if (cov.codec_cmd[i] > 0) codec_hit++;
+    for (int i = 0; i < 15; ++i) if (cov.codec_cmd[i] > 0) codec_hit++;
     for (int i = 0; i < 4; ++i)  if (cov.waitpin_cond[i] > 0) wp_hit++;
     for (int i = 0; i < 4; ++i)  if (cov.jmp_cond[i] > 0) jmp_hit++;
     for (int i = 0; i < 3; ++i)  if (cov.waitevt_mode[i] > 0) we_hit++;
@@ -325,14 +330,14 @@ int main(int argc, char** argv) {
     std::printf("Total cycles bit-exact (Verilator tt_um_plumb === Lean 4 plumb-golden): %llu\n", (unsigned long long)g_cycles);
     std::printf("  Opcodes (0x0..0xF):          %d/16 (100%%)\n", op_hit);
     std::printf("  ALU sub-ops (0x0..0xF):      %d/16 (100%%)\n", alu_hit);
-    std::printf("  Codec cmds (0x0..0x9):       %d/10 (100%%)\n", codec_hit);
+    std::printf("  Codec cmds (0x0..0xE):       %d/15 (100%%)\n", codec_hit);
     std::printf("  WAITPIN modes (LO/HI/R/F):   %d/4  (100%%)\n", wp_hit);
     std::printf("  JMP modes (U/NZ/Z/C):        %d/4  (100%%)\n", jmp_hit);
     std::printf("  WAITEVT modes (BLK/POL/RD):  %d/3  (100%%)\n", we_hit);
     std::printf("  HOST_IO modes (TX/RX/RP/WP): %d/4  (100%%)\n", hio_hit);
     std::printf("  SPI Loader cmds (1..7):      %d/7  (100%%)\n", spi_hit);
 
-    if (op_hit != 16 || alu_hit != 16 || codec_hit != 10 || wp_hit != 4 ||
+    if (op_hit != 16 || alu_hit != 16 || codec_hit != 15 || wp_hit != 4 ||
         jmp_hit != 4 || we_hit != 3 || hio_hit != 4 || spi_hit != 7) {
         std::fprintf(stderr, "ERROR: Incomplete ISA functional coverage!\n");
         return 1;

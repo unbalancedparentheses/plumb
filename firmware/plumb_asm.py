@@ -47,6 +47,8 @@ CODEC_CMD = {
     "RESET": 0x0, "POLY_LO": 0x1, "POLY_HI": 0x2, "MODE": 0x3,
     "FEED": 0x4, "CRC_LO": 0x5, "CRC_HI": 0x6,
     "NRZI_DEC": 0x7, "STUFF_BIT": 0x8, "CRC_RAW": 0x9,
+    "POLY_B2": 0xA, "POLY_B3": 0xB, "CRC_B2": 0xC, "CRC_B3": 0xD,
+    "RESET_32": 0xE,
 }
 
 REGS = {"R0": 0, "R1": 1, "R2": 2, "R3": 3}

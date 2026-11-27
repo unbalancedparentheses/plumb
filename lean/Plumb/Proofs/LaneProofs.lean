@@ -56,6 +56,20 @@ private theorem djnz_pc_eq (decV : BitVec 8) (pc1 target : BitVec 6) :
   · have hne : (decV != 0#8) = false := by simp [bne, h]
     simp [hne]
 
+private theorem codec_or_lo (c : BitVec 4) (a b : BitVec 72) :
+    (if (c == CodecCmd.CRC_LO) = true then a
+     else if (c == CodecCmd.CRC_B2) = true then a
+     else b) =
+    (if ((c == CodecCmd.CRC_LO) || (c == CodecCmd.CRC_B2)) = true then a else b) := by
+  cases (c == CodecCmd.CRC_LO) <;> cases (c == CodecCmd.CRC_B2) <;> rfl
+
+private theorem codec_or_hi (c : BitVec 4) (a b : BitVec 72) :
+    (if (c == CodecCmd.CRC_HI) = true then a
+     else if (c == CodecCmd.CRC_B3) = true then a
+     else b) =
+    (if ((c == CodecCmd.CRC_HI) || (c == CodecCmd.CRC_B3)) = true then a else b) := by
+  cases (c == CodecCmd.CRC_HI) <;> cases (c == CodecCmd.CRC_B3) <;> rfl
+
 private theorem codec_or_cond (c : BitVec 4) (a b : BitVec 72) :
     (if (c == CodecCmd.NRZI_DEC) = true then a
      else if (c == CodecCmd.STUFF_BIT) = true then a
@@ -204,7 +218,9 @@ private def laneStepPure
   let stCodec :=
     if sub == CodecCmd.FEED then stCodecFeed
     else if sub == CodecCmd.CRC_LO then stCodecLo
+    else if sub == CodecCmd.CRC_B2 then stCodecLo
     else if sub == CodecCmd.CRC_HI then stCodecHi
+    else if sub == CodecCmd.CRC_B3 then stCodecHi
     else if sub == CodecCmd.NRZI_DEC then stCodecBit
     else if sub == CodecCmd.STUFF_BIT then stCodecBit
     else if sub == CodecCmd.CRC_RAW then stCodecBit
@@ -279,7 +295,7 @@ private theorem laneStepPure_eq_spec
           show (0xF#4 == 0x0#4) = false by decide, show (0xF#4 == 0x1#4) = false by decide, show (0xF#4 == 0x2#4) = false by decide, show (0xF#4 == 0x3#4) = false by decide, show (0xF#4 == 0x4#4) = false by decide, show (0xF#4 == 0x5#4) = false by decide, show (0xF#4 == 0x6#4) = false by decide, show (0xF#4 == 0x7#4) = false by decide, show (0xF#4 == 0x8#4) = false by decide, show (0xF#4 == 0x9#4) = false by decide, show (0xF#4 == 0xA#4) = false by decide, show (0xF#4 == 0xB#4) = false by decide, show (0xF#4 == 0xC#4) = false by decide, show (0xF#4 == 0xD#4) = false by decide, show (0xF#4 == 0xE#4) = false by decide,
           Bool.false_eq_true, packLane_ite]
          simp only [packLane, sub9_borrow_eq_ult, bool_not_eq_zero_8, bool_not_eq_zero_4,
-          djnz_pc_eq, codec_or_cond])
+          djnz_pc_eq, codec_or_lo, codec_or_hi, codec_or_cond])
 
 /--
 **Master LambdaHDL Combinational Refinement Theorem (`laneStepExpr_eq_spec`)**:
