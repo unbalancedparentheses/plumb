@@ -1,4 +1,4 @@
-.PHONY: all lean emit sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat formal fpga-ulx3s clean
+.PHONY: all lean emit sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat formal synth-ihp fpga-ulx3s clean
 
 all: lean emit sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k yosys-sat gate-sim formal
 
@@ -48,6 +48,9 @@ gate-sim: yosys-sat
 
 formal:
 	cd test && sby -f plumb_formal.sby
+
+synth-ihp:
+	./scripts/synth_ihp_cmos5l.sh
 
 fpga-ulx3s:
 	./fpga/ulx3s/build_ulx3s.sh
