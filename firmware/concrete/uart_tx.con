@@ -1,0 +1,32 @@
+// Plumb UART TX (8N1, 8 cycles/bit) written in Concrete!
+// Demonstrates capability-checked hardware protocol firmware (`with(Pins, Timing, HostIO)`)
+// lowered directly to Plumb ISA v1 16-bit machine words.
+
+mod uart_tx {
+    const TX_PIN: u8 = 0;
+    const TX_MASK: u8 = 0x1;
+    const BIT_DELAY: u8 = 6;     // OUTBIT(1) + dly(6) + DJNZ(1) = 8 cycles/bit exact!
+    const START_CYCLES: u8 = 7;  // SETPIN(1) + delay(7) = 8 cycles start bit exact!
+    const STOP_CYCLES: u8 = 7;   // SETPIN(1) + delay(7) = 8 cycles stop bit exact!
+
+    #[requires(BIT_DELAY == 6)]
+    #[ensures(uart_8n1_bit_period == 8)]
+    #[cycle_budget(80)]
+    pub fn run() with(Pins, Timing, HostIO) {
+        let mut byte: u8 = 0;
+        pins::set_oe(TX_MASK, TX_MASK);
+        pins::set(TX_MASK, TX_MASK);       // UART idle HIGH
+
+        loop {
+            if host::rx(byte) {
+                pins::set(0, TX_MASK);     // START bit (LOW)
+                timing::delay(START_CYCLES);
+                for bit in 0..8 {
+                    pins::out_bit_lsb(byte, TX_PIN, BIT_DELAY);
+                }
+                pins::set(TX_MASK, TX_MASK); // STOP bit (HIGH)
+                timing::delay(STOP_CYCLES);
+            }
+        }
+    }
+}

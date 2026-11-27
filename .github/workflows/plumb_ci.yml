@@ -18,7 +18,7 @@ jobs:
       - name: Build Lean 4 Spec, Sparkle RTL & Formal Proofs (zero sorryAx)
         run: |
           nix develop --command bash -c '
-            make lean sync-src smoke check-sorry
+            make lean sync-src smoke verify-asm check-sorry
           '
 
       - name: Run Verilator + cocotb + Lean 4 Lockstep Suite

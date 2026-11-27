@@ -485,3 +485,341 @@ async def test_07_constrained_random_4lane_lockstep(dut):
         )
     finally:
         h.close()
+
+
+def usb_crc5_ref(val11: int) -> int:
+    """Independent USB 1.1 CRC5 (poly=0x14, init=0x1F, inverted 5-bit output)."""
+    crc = 0x1F
+    for bit in range(11):
+        fb = ((val11 >> bit) & 1) ^ (crc & 1)
+        crc >>= 1
+        if fb:
+            crc ^= 0x14
+    return (~crc) & 0x1F
+
+
+def usb_crc16_residue(data_plus_crc: bytes) -> int:
+    """USB 1.1 CRC16 check residue (must equal 0xB001 for any valid packet!)."""
+    crc = 0xFFFF
+    for b in data_plus_crc:
+        for bit in range(8):
+            fb = ((b >> bit) & 1) ^ (crc & 1)
+            crc >>= 1
+            if fb:
+                crc ^= 0xA001
+    return crc
+
+
+def usb_encode_ls_packet(pid: int, payload: bytes, bit_period: int = 24) -> List[int]:
+    """
+    Encode a spec-strict Low-Speed USB 1.1 differential packet onto uio_in[1:0] = {D-, D+}.
+      J (idle / NRZI=1): 0b10 (D-=1, D+=0)
+      K (NRZI=0):        0b01 (D-=0, D+=1)
+      SE0 (EOP):         0b00 (D-=0, D+=0)
+    Includes SYNC (0x80), NRZI encoding, automatic USB bit-stuffing after 6 ones, and EOP.
+    """
+    # Build raw bitstream: SYNC (0x80) + PID + payload (all LSB-first)
+    raw_bytes = bytes([0x80, pid]) + payload
+    symbols: List[int] = []
+    nrzi = 1  # J idle
+    ones = 0
+    for byte_idx, b in enumerate(raw_bytes):
+        for bit_idx in range(8):
+            bit = (b >> bit_idx) & 1
+            if bit == 0:
+                nrzi ^= 1
+                ones = 0
+            else:
+                ones += 1
+            symbols.append(0x2 if nrzi else 0x1)
+            # USB bit stuffing applies to everything after SYNC (byte_idx >= 1)
+            if byte_idx >= 1 and ones == 6:
+                nrzi ^= 1
+                ones = 0
+                symbols.append(0x2 if nrzi else 0x1)
+    # EOP: 2 bit-times SE0 + 1 bit-time J idle
+    symbols.extend([0x0, 0x0, 0x2])
+    samples: List[int] = []
+    for sym in symbols:
+        samples.extend([sym] * bit_period)
+    return samples
+
+
+def usb_decode_ls_packet(samples: List[int], bit_period: int = 24) -> dict:
+    """
+    Independent spec-strict Low-Speed USB 1.1 packet decoder & validator.
+    Checks: zero SE1, exact 8-bit SYNC, NRZI decode, bit-unstuffing (asserts never 7 ones),
+    valid PID complement nibble, and EOP (SE0 -> J).
+    """
+    assert 0x3 not in samples, "Illegal USB SE1 (D+=1, D-=1) observed on bus!"
+    # Locate Start-Of-Packet: first K (0x1)
+    sop = next((i for i, s in enumerate(samples) if s == 0x1), None)
+    assert sop is not None, "No USB Start-Of-Packet (K) observed from device!"
+
+    # Sample at bit centers until SE0 (0x0)
+    bus_bits: List[int] = []
+    pos = sop + bit_period // 2
+    se0_pos = None
+    while pos < len(samples):
+        sym = samples[pos]
+        if sym == 0x0:
+            se0_pos = pos
+            break
+        assert sym in (0x1, 0x2), f"Unexpected USB symbol {sym} at sample {pos}"
+        bus_bits.append(1 if sym == 0x2 else 0)  # J=1, K=0
+        pos += bit_period
+
+    assert se0_pos is not None, "USB End-Of-Packet (SE0) not observed!"
+    assert len(bus_bits) >= 16, f"USB packet too short: only {len(bus_bits)} bits"
+    # Verify exact 8-bit SYNC: K J K J K J K K = [0, 1, 0, 1, 0, 1, 0, 0]
+    assert bus_bits[:8] == [0, 1, 0, 1, 0, 1, 0, 0], f"Bad USB SYNC: {bus_bits[:8]}"
+
+    # NRZI decode + USB bit-unstuffing starting from final K (0) of SYNC
+    prev = 0
+    ones = 0
+    stuffed_bits = 0
+    skip_next = False
+    decoded_bits: List[int] = []
+    for idx, cur in enumerate(bus_bits[8:]):
+        bit = 1 if cur == prev else 0
+        prev = cur
+        if skip_next:
+            assert bit == 0, f"USB bit-stuffing violation (7 consecutive 1s!) at bit {idx}"
+            stuffed_bits += 1
+            ones = 0
+            skip_next = False
+            continue
+        decoded_bits.append(bit)
+        if bit == 1:
+            ones += 1
+            if ones == 6:
+                skip_next = True
+        else:
+            ones = 0
+
+    assert len(decoded_bits) % 8 == 0, f"Non-byte-aligned USB packet: {len(decoded_bits)} bits"
+    out_bytes = bytearray()
+    for i in range(0, len(decoded_bits), 8):
+        val = 0
+        for k in range(8):
+            val |= decoded_bits[i + k] << k
+        out_bytes.append(val)
+
+    pid = out_bytes[0]
+    assert (pid & 0xF) == ((~pid >> 4) & 0xF), f"Invalid USB PID check nibble: 0x{pid:02x}"
+    return {
+        "pid": pid,
+        "body": bytes(out_bytes[1:]),
+        "stuffed_bits": stuffed_bits,
+        "raw_bits": len(bus_bits),
+    }
+
+
+@cocotb.test()
+async def test_08_usb_ls_bidirectional_hid_enumeration(dut):
+    """
+    Headline Demo: Full Bidirectional Low-Speed USB 1.1 HID Enumeration Sequence!
+    - Lane 2 (`usb_ls_rx.pasm`): decodes Host SETUP, DATA0, and IN tokens over D+/D- (`uio[1:0]`).
+    - Lane 3 (`usb_ls_tx.pasm`): routed to `uio[1:0]` via Pin Crossbar; triggered by Lane 2 over
+      Event Crossbar to transmit spec-valid USB ACK (0xD2) and DATA1 (0x4B) HID packets with
+      hardware CRC16, NRZI encoding, automatic USB bit-stuffing, and clean Hi-Z turnaround!
+    - Verified by an independent spec-strict Virtual USB 1.1 Host + 100% Lean 4 cycle lockstep!
+    """
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    h = LockstepHarness(dut)
+    try:
+        await h.reset()
+        await h.load_pasm(2, "usb_ls_rx.pasm")
+        await h.load_pasm(3, "usb_ls_tx.pasm")
+
+        # Route Lane 3 outputs (logical 12=D+, 13=D-) to physical uio[0..1] (phys 8..9)!
+        await h.send_cmd(make_out_xbar_cmd(8, 12))
+        await h.send_cmd(make_out_xbar_cmd(9, 13))
+
+        # Preload HID keyboard payload byte 0xFF (8 consecutive 1s -> forces hardware bit-stuffing!)
+        hid_payload = 0xFF
+        await h.send_cmd(make_host_rx_cmd(3, hid_payload))
+        await h.send_cmd(make_lane_en_cmd(0b1100))  # Enable Lane 2 (USB RX) + Lane 3 (USB TX)
+
+        # Idle J (D-=1, D+=0 -> 0x02) for 20 cycles
+        for _ in range(20):
+            _, _, oe = await h.step(1, 0x00, 0x02)
+            assert (oe & 0x3) == 0, "USB device drove bus during idle!"
+
+        # 1) Virtual USB Host sends SETUP token (addr=0, ep=0)
+        tok_val = (0 << 7) | 0
+        tok_word = tok_val | (usb_crc5_ref(tok_val) << 11)
+        setup_pkt = usb_encode_ls_packet(0x2D, bytes([tok_word & 0xFF, (tok_word >> 8) & 0xFF]))
+        for sym in setup_pkt:
+            await h.step(1, 0x00, sym)
+        for _ in range(48):
+            await h.step(1, 0x00, 0x02)  # inter-packet J idle
+
+        # 2) Virtual USB Host sends DATA0 (GET_DESCRIPTOR Device request + CRC16)
+        setup_req = bytes([0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x08, 0x00])
+        req_crc = usb_crc16_ref(setup_req)
+        data0_pkt = usb_encode_ls_packet(0xC3, setup_req + bytes([req_crc & 0xFF, (req_crc >> 8) & 0xFF]))
+        for sym in data0_pkt:
+            await h.step(1, 0x00, sym)
+
+        # Capture Plumb's USB ACK handshake response on uio_out[1:0] while host releases to J pull-up!
+        ack_capture: List[int] = []
+        ack_released = False
+        for _ in range(550):
+            _, uio_out, uio_oe = await h.step(1, 0x00, 0x02)
+            if (uio_oe & 0x3) == 0x3:
+                ack_capture.append(uio_out & 0x3)
+            elif ack_capture:
+                ack_released = True
+                break
+
+        assert ack_released, "USB TX never released D+/D- to Hi-Z after ACK!"
+        ack_dec = usb_decode_ls_packet(ack_capture, bit_period=24)
+        assert ack_dec["pid"] == 0xD2, f"Expected USB ACK (0xD2), got 0x{ack_dec['pid']:02x}"
+        assert ack_dec["body"] == b"", f"ACK packet should have empty body, got {ack_dec['body']!r}"
+
+        for _ in range(40):
+            await h.step(1, 0x00, 0x02)
+
+        # 3) Virtual USB Host sends IN token (addr=0, ep=1) -> Plumb responds with DATA1 HID packet!
+        in_val = (1 << 7) | 0
+        in_word = in_val | (usb_crc5_ref(in_val) << 11)
+        in_pkt = usb_encode_ls_packet(0x69, bytes([in_word & 0xFF, (in_word >> 8) & 0xFF]))
+        for sym in in_pkt:
+            await h.step(1, 0x00, sym)
+
+        # Capture Plumb's USB DATA1 HID response (SYNC + PID=0x4B + 0xFF + CRC16 + bit-stuffing + EOP)!
+        data1_capture: List[int] = []
+        data1_released = False
+        for _ in range(1100):
+            _, uio_out, uio_oe = await h.step(1, 0x00, 0x02)
+            if (uio_oe & 0x3) == 0x3:
+                data1_capture.append(uio_out & 0x3)
+            elif data1_capture:
+                data1_released = True
+                break
+
+        assert data1_released, "USB TX never released D+/D- to Hi-Z after DATA1!"
+        d1_dec = usb_decode_ls_packet(data1_capture, bit_period=24)
+        assert d1_dec["pid"] == 0x4B, f"Expected USB DATA1 (0x4B), got 0x{d1_dec['pid']:02x}"
+        assert len(d1_dec["body"]) == 3, f"Expected 1 payload + 2 CRC16 bytes, got {len(d1_dec['body'])}"
+        assert d1_dec["body"][0] == hid_payload, (
+            f"USB DATA1 payload mismatch: got 0x{d1_dec['body'][0]:02x}, expected 0x{hid_payload:02x}"
+        )
+        assert d1_dec["stuffed_bits"] >= 1, "Expected USB bit-stuffing on 0xFF payload (8 ones)!"
+        residue = usb_crc16_residue(d1_dec["body"])
+        assert residue == 0xB001, (
+            f"USB 1.1 CRC16 residue FAILED: got 0x{residue:04x}, expected 0xB001 "
+            f"(body={d1_dec['body'].hex()})"
+        )
+
+        # Confirm Lane 2 also published last decoded host PID (IN = 0x69) to HOST_TX
+        last_pid = await h.read_host_tx(2)
+        assert last_pid == 0x69, f"Expected Lane 2 HOST_TX=0x69 (IN), got 0x{last_pid:02x}"
+
+        # 4) Back-to-back second IN poll with real HID keyboard keycode 0x04 ('a')!
+        hid_key_a = 0x04
+        await h.send_cmd(make_host_rx_cmd(3, hid_key_a))
+        for _ in range(30):
+            await h.step(1, 0x00, 0x02)
+        for sym in in_pkt:
+            await h.step(1, 0x00, sym)
+
+        data1_a_capture: List[int] = []
+        data1_a_released = False
+        for _ in range(1100):
+            _, uio_out, uio_oe = await h.step(1, 0x00, 0x02)
+            if (uio_oe & 0x3) == 0x3:
+                data1_a_capture.append(uio_out & 0x3)
+            elif data1_a_capture:
+                data1_a_released = True
+                break
+
+        assert data1_a_released, "USB TX never released D+/D- after second DATA1 HID packet!"
+        d1_a = usb_decode_ls_packet(data1_a_capture, bit_period=24)
+        assert d1_a["pid"] == 0x4B, f"Expected DATA1 (0x4B), got 0x{d1_a['pid']:02x}"
+        assert d1_a["body"][0] == hid_key_a, f"Expected HID key 'a' (0x04), got 0x{d1_a['body'][0]:02x}"
+        residue_a = usb_crc16_residue(d1_a["body"])
+        assert residue_a == 0xB001, f"Second DATA1 CRC16 residue failed: 0x{residue_a:04x}"
+
+        dut._log.info(
+            f"PASS test_08_usb_ls_bidirectional_hid_enumeration: "
+            f"SETUP->DATA0->ACK(0xD2), IN->DATA1(0xFF, stuffed={d1_dec['stuffed_bits']}, CRC16=0x{residue:04x}), "
+            f"IN->DATA1(key='a'/0x04, CRC16=0x{residue_a:04x}) ({h.cycle} cycles bit-exact vs Lean 4!)"
+        )
+    finally:
+        h.close()
+
+
+@cocotb.test()
+async def test_09_concrete_compiled_firmware(dut):
+    """
+    Compile real Concrete protocol programs (`uart_tx.con`, `spi_master.con`) with
+    capability checking -> Plumb ISA v1 machine words -> run BOTH concurrently on
+    `tt_um_plumb` in 100% cycle-exact Lean 4 lockstep!
+    """
+    sys.path.insert(0, str(ROOT / "firmware" / "concrete"))
+    import concrete_to_plumb as c2p
+
+    # Negative check: Concrete capability checker MUST reject undeclared hardware access!
+    bad_src = "mod bad { pub fn run() with(Timing) { pins::set(1, 1); } }"
+    try:
+        c2p.compile_concrete(bad_src)
+        raise AssertionError("Concrete compiler failed to reject missing `Pins` capability!")
+    except c2p.CompileError as exc:
+        assert "Pins" in str(exc)
+
+    _, uart_words, uart_meta = c2p.compile_concrete((ROOT / "firmware" / "concrete" / "uart_tx.con").read_text())
+    _, spi_words, spi_meta = c2p.compile_concrete((ROOT / "firmware" / "concrete" / "spi_master.con").read_text())
+    assert uart_meta["instruction_count"] <= 64 and spi_meta["instruction_count"] <= 64
+
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    h = LockstepHarness(dut)
+    try:
+        await h.reset()
+        for addr, inst in enumerate(uart_words):
+            await h.send_cmd(make_imem_cmd(0, addr, inst))
+        for addr, inst in enumerate(spi_words):
+            await h.send_cmd(make_imem_cmd(1, addr, inst))
+
+        uart_payload = 0x5C
+        spi_tx = 0xE1
+        spi_miso = 0x3A
+        await h.send_cmd(make_host_rx_cmd(0, uart_payload))
+        await h.send_cmd(make_host_rx_cmd(1, spi_tx))
+        await h.send_cmd(make_lane_en_cmd(0b0011))
+
+        uart_wave: List[int] = []
+        captured_mosi = 0
+        spi_edges = 0
+        prev_sclk = 0
+        miso_idx = 7
+
+        for _ in range(120):
+            miso_bit = (spi_miso >> miso_idx) & 1 if miso_idx >= 0 else 0
+            # Lane 1 input pin 0 is ui_in[4]
+            uo, _, _ = await h.step(1, (miso_bit << 4), 0x00)
+            uart_wave.append((uo >> 0) & 1)
+            mosi = (uo >> 4) & 1
+            sclk = (uo >> 5) & 1
+            cs_n = (uo >> 6) & 1
+            if cs_n == 0 and prev_sclk == 0 and sclk == 1:
+                captured_mosi = (captured_mosi << 1) | mosi
+                spi_edges += 1
+            if cs_n == 0 and prev_sclk == 1 and sclk == 0:
+                miso_idx = max(0, miso_idx - 1)
+            prev_sclk = sclk
+
+        decoded_uart = decode_uart_8n1(uart_wave, bit_period=8)
+        got_miso = await h.read_host_tx(1)
+        assert decoded_uart == [uart_payload], f"Concrete UART TX decoded {decoded_uart}, expected [0x{uart_payload:02x}]"
+        assert spi_edges == 8 and captured_mosi == spi_tx, f"Concrete SPI MOSI=0x{captured_mosi:02x} (edges={spi_edges})"
+        assert got_miso == spi_miso, f"Concrete SPI MISO=0x{got_miso:02x}, expected 0x{spi_miso:02x}"
+
+        dut._log.info(
+            f"PASS test_09_concrete_compiled_firmware: Concrete UART_TX=0x{uart_payload:02x} "
+            f"({uart_meta['instruction_count']} inst) + Concrete SPI(MOSI=0x{captured_mosi:02x}, MISO=0x{got_miso:02x}, "
+            f"{spi_meta['instruction_count']} inst) ({h.cycle} cycles bit-exact vs Lean 4!)"
+        )
+    finally:
+        h.close()

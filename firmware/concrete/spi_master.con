@@ -1,0 +1,32 @@
+// Plumb Full-Duplex SPI Master (Mode 0, CPOL=0, CPHA=0) written in Concrete!
+// Pin 0 = MOSI (out) / MISO (in), Pin 1 = SCLK (out), Pin 2 = CS_n (out, active low).
+
+mod spi_master {
+    const ALL_OUT: u8 = 0x7;
+    const CS_IDLE: u8 = 0x4;
+    const SCLK_MASK: u8 = 0x2;
+    const CS_MASK: u8 = 0x4;
+
+    #[ensures(spi_mode == 0 && bits_per_frame == 8)]
+    #[cycle_budget(48)]
+    pub fn run() with(Pins, Timing, HostIO) {
+        let mut tx_byte: u8 = 0;
+        let mut rx_byte: u8 = 0;
+        pins::set_oe(ALL_OUT, ALL_OUT);
+        pins::set(CS_IDLE, ALL_OUT);       // CS_n = 1, SCLK = 0, MOSI = 0
+
+        loop {
+            if host::rx(tx_byte) {
+                pins::set(0, CS_MASK);     // assert CS_n = 0
+                for bit in 0..8 {
+                    pins::out_bit_msb(tx_byte, 0, 0);
+                    pins::set(SCLK_MASK, SCLK_MASK); // SCLK rising edge
+                    pins::in_bit_msb(rx_byte, 0, 0); // sample MISO
+                    pins::set(0, SCLK_MASK);         // SCLK falling edge
+                }
+                pins::set(CS_MASK, CS_MASK); // deassert CS_n = 1
+                host::tx(rx_byte);
+            }
+        }
+    }
+}

@@ -26,3 +26,5 @@ mechanically verify that ZERO theorems depend on `sorryAx` or custom axioms.
 #print axioms Plumb.Proofs.uartTx_waveform_exact
 #print axioms Plumb.Proofs.spiMaster_waveform_exact
 #print axioms Plumb.Proofs.mitm_event_trigger_exact
+#print axioms Plumb.Proofs.uartRx_waveform_exact
+#print axioms Plumb.Proofs.i2cMaster_waveform_exact

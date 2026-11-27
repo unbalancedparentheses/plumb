@@ -1,6 +1,6 @@
-.PHONY: all lean sync-src smoke test test-icarus gate-sim yosys-sat formal fpga-ulx3s check-sorry clean
+.PHONY: all lean sync-src smoke verify-asm check-sorry test test-icarus gate-sim yosys-sat formal fpga-ulx3s clean
 
-all: lean sync-src smoke check-sorry test test-icarus yosys-sat gate-sim formal
+all: lean sync-src smoke verify-asm check-sorry test test-icarus yosys-sat gate-sim formal
 
 lean:
 	lake build Plumb plumb-golden plumb-smoke
@@ -11,6 +11,9 @@ sync-src:
 
 smoke:
 	lake exe plumb-smoke
+
+verify-asm:
+	python3 scripts/verify_asm_match.py
 
 check-sorry:
 	@mkdir -p build

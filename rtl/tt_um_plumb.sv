@@ -324,5 +324,38 @@ module tt_um_plumb (
         end
     end
 
+`ifdef FORMAL
+    reg f_past_valid = 1'b0;
+    always @(posedge clk) f_past_valid <= 1'b1;
+
+    always @(*) begin
+        if (!f_past_valid) assume(!rst_n);
+        // Property 1: During configuration mode, bidirectional pads are ALWAYS Hi-Z!
+        if (ui_in[7]) assert(uio_oe == 8'h00);
+    end
+
+    always @(posedge clk) begin
+        // Property 2: Immediately after reset, outputs=0, crossbars=identity, lanes disabled!
+        if (f_past_valid && !$past(rst_n)) begin
+            assert(uo_out    == 8'h00);
+            assert(uio_out   == 8'h00);
+            assert(uio_oe    == 8'h00);
+            assert(in_sel64  == 64'hFEDCBA9876543210);
+            assert(out_sel64 == 64'hFEDCBA9876543210);
+            assert(lane_en   == 4'h0);
+        end
+        // Property 3 & 4: Config immutability & disabled-lane isolation during run mode!
+        if (f_past_valid && $past(rst_n) && rst_n && !$past(ui_in[7])) begin
+            assert($stable(in_sel64));
+            assert($stable(out_sel64));
+            assert($stable(lane_en));
+            assert($stable(imem0[0]));
+            if (!$past(lane_en[0])) begin
+                assert($stable(lane0_st));
+            end
+        end
+    end
+`endif
+
 endmodule
 `default_nettype wire
