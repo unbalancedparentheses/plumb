@@ -1,5 +1,6 @@
 import LambdaHDL
 import Plumb.Asm
+import Plumb.Concrete
 import Plumb.Proofs.CrossbarProofs
 import Plumb.Proofs.CodecProofs
 import Plumb.Proofs.FifoProofs
@@ -22,8 +23,15 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.plumbCore_hassert_always_holds
 #print axioms Plumb.Proofs.plumbCore_cfgMode_hiz
 #print axioms Plumb.Proofs.plumbCore_runMode_cfg_immutable
+#print axioms Plumb.Proofs.plumbCore_outputs_eq_spec
+#print axioms Plumb.Proofs.plumbCore_streamMode_nonhalting
 #print axioms Plumb.Asm.asm_decode_encode
 #print axioms Plumb.Asm.asm_encode_decode
+#print axioms Plumb.Concrete.concrete_cap_sound
+#print axioms Plumb.Concrete.concrete_fits_imem
+#print axioms Plumb.Concrete.concrete_uartTx_compiles
+#print axioms Plumb.Concrete.concrete_uartTx_rom_exact
+#print axioms Plumb.Concrete.concrete_rejects_missing_pins
 #print axioms Plumb.Proofs.route16Expr_eq_spec
 #print axioms Plumb.Proofs.route16_identity
 #print axioms Plumb.Proofs.setSel64_readback

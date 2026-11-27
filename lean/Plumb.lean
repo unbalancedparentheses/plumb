@@ -4,6 +4,7 @@ import Plumb.Spec.Crossbar
 import Plumb.Spec.Fifo
 import Plumb.Spec.System
 import Plumb.Asm
+import Plumb.Concrete
 import Plumb.RTL.Crossbar
 import Plumb.RTL.Codec
 import Plumb.RTL.Fifo

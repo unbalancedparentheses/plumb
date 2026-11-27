@@ -1,3 +1,4 @@
+import Std.Tactic.BVDecide
 import LambdaHDL
 import Plumb.Spec.System
 import Plumb.RTL.System
@@ -158,5 +159,68 @@ theorem plumbCore_runMode_cfg_immutable (readEnv stateEnv : HEnv)
               Bool.false_eq_true, ↓reduceIte,
               HEnv.setVal, HEnv.setBV, HEnv.setBit]
    simp)
+
+/-- **Direct LambdaHDL Full-Chip Output Refinement Theorem (`plumbCore_outputs_eq_spec`):**
+    Proves directly on `PlumbCore`'s output assigner (`src/PlumbCore.sv`) that whenever
+    the combinational environment holds `st`'s packed lane registers, `rb_lane`, `cfg_mode`,
+    and the proven `PlumbPinXbar` outputs (`route16 allOut st.outSel64`, `route16 allOe st.outSel64`),
+    `PlumbCore`'s `(uo_out, uio_out, uio_oe)` equal `Plumb.Spec.chipOutputs st cfgMode` bit-for-bit! -/
+theorem plumbCore_outputs_eq_spec (st : ChipState) (cfgMode : Bool) (readEnv : HEnv)
+    (hcfg : readEnv.bits "cfg_mode" = cfgMode)
+    (hrb  : readEnv.bvs 2 "rb_lane" = st.rbLane)
+    (hl0  : readEnv.bvs 72 "lane0_st" = packLane st.lane0)
+    (hl1  : readEnv.bvs 72 "lane1_st" = packLane st.lane1)
+    (hl2  : readEnv.bvs 72 "lane2_st" = packLane st.lane2)
+    (hl3  : readEnv.bvs 72 "lane3_st" = packLane st.lane3)
+    (hout : readEnv.bvs 16 "u_out_xbar_out" =
+      route16 (st.lane3.outPin ++ st.lane2.outPin ++ st.lane1.outPin ++ st.lane0.outPin) st.outSel64)
+    (hoe  : readEnv.bvs 16 "u_oe_xbar_out" =
+      route16 (st.lane3.outOe ++ st.lane2.outOe ++ st.lane1.outOe ++ st.lane0.outOe) st.outSel64) :
+    let outEnv := Plumb.RTL.plumbCoreMod.outputs.foldl
+      (fun (env : HEnv) (o : OutAssign) => env.setVal (t := o.ty) o.name (o.expr.eval readEnv))
+      HEnv.empty
+    outEnv.bvs 8 "uo_out"  = (chipOutputs st cfgMode).uoOut ∧
+    outEnv.bvs 8 "uio_out" = (chipOutputs st cfgMode).uioOut ∧
+    outEnv.bvs 8 "uio_oe"  = (chipOutputs st cfgMode).uioOe := by
+  have hex : ∀ (l : LaneState), BitVec.extractLsb' 63 8 (packLane l) = l.hostTx := by
+    intro l; cases l; unfold packLane; bv_decide
+  simp only [Plumb.RTL.plumbCoreMod, List.foldl, HEnv.setVal, HEnv.setBV,
+             HExpr.mux4, HExpr.bitRef, HExpr.bvRef, HExpr.eval, HEnv.lookup,
+             hcfg, hrb, hl0, hl1, hl2, hl3, hout, hoe, hex, chipOutputs]
+  simp
+
+/-- **Direct LambdaHDL Non-Halting Live Streaming Theorem (`plumbCore_streamMode_nonhalting`):**
+    Proves directly on `PlumbCore`'s 12 `HRule`s that during active non-halting SPI streaming
+    (`cfg_mode = false`, `spi_active = true`, `cfg_rising = true`, `word_done = true`,
+    `cfg_commit = false`, `soft_rst = false`), ALL 4 lanes STILL advance (`u_lane0..3_next_state`),
+    ALL 4 FIFOs step (`u_fifo0..3_next_state`), the 80-bit codec steps (`u_codec_step_next_state`),
+    and the SPI shift/counter clears cleanly for the next streamed byte with ZERO stall! -/
+theorem plumbCore_streamMode_nonhalting (readEnv stateEnv : HEnv)
+    (hcfg  : readEnv.bits "cfg_mode" = false)
+    (hspi  : readEnv.bits "spi_active" = true)
+    (hrise : readEnv.bits "cfg_rising" = true)
+    (hwd   : readEnv.bits "word_done" = true)
+    (hcom  : readEnv.bits "cfg_commit" = false)
+    (hsrst : readEnv.bits "soft_rst" = false)
+    (hcnt  : (readEnv.bvs 5 "cfg_bit_cnt" == 31#5) = true) :
+    let nextRegs := Plumb.RTL.plumbCoreMod.rules.foldl (stepRule readEnv) stateEnv
+    nextRegs.bvs 72 "lane0_st" = readEnv.bvs 72 "u_lane0_next_state" ∧
+    nextRegs.bvs 72 "lane1_st" = readEnv.bvs 72 "u_lane1_next_state" ∧
+    nextRegs.bvs 72 "lane2_st" = readEnv.bvs 72 "u_lane2_next_state" ∧
+    nextRegs.bvs 72 "lane3_st" = readEnv.bvs 72 "u_lane3_next_state" ∧
+    nextRegs.bvs 80 "codec_st" = readEnv.bvs 80 "u_codec_step_next_state" ∧
+    nextRegs.bvs 39 "fifo0_st" = readEnv.bvs 39 "u_fifo0_next_state" ∧
+    nextRegs.bvs 39 "fifo1_st" = readEnv.bvs 39 "u_fifo1_next_state" ∧
+    nextRegs.bvs 39 "fifo2_st" = readEnv.bvs 39 "u_fifo2_next_state" ∧
+    nextRegs.bvs 39 "fifo3_st" = readEnv.bvs 39 "u_fifo3_next_state" ∧
+    nextRegs.bvs 5  "cfg_bit_cnt" = 0#5 := by
+  simp only [Plumb.RTL.plumbCoreMod, List.foldl, stepRule, RegUpdate.apply,
+             Complement.complement, HAnd.hAnd, HOr.hOr, AndOp.and, OrOp.or,
+             HExpr.bitRef, HExpr.bvRef, HExpr.eval, HEnv.lookup,
+             hcfg, hspi, hrise, hwd, hcom, hsrst, hcnt,
+             Bool.not_false, Bool.not_true, Bool.false_and, Bool.true_and,
+             Bool.false_eq_true, ↓reduceIte,
+             HEnv.setVal, HEnv.setBV, HEnv.setBit]
+  simp
 
 end Plumb.Proofs
