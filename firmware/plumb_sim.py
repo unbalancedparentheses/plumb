@@ -42,6 +42,15 @@ OP_NAMES = {
 }
 
 
+CODEC_NAMES = {
+    0x0: "RESET", 0x1: "POLY_LO", 0x2: "POLY_HI", 0x3: "MODE",
+    0x4: "FEED", 0x5: "CRC_LO", 0x6: "CRC_HI",
+    0x7: "NRZI_DEC", 0x8: "STUFF_BIT", 0x9: "CRC_RAW",
+    0xA: "POLY_B2", 0xB: "POLY_B3", 0xC: "CRC_B2", 0xD: "CRC_B3",
+    0xE: "RESET_32",
+}
+
+
 def disassemble_word(w: int) -> str:
     op = (w >> 12) & 0xF
     rd = (w >> 10) & 0x3
@@ -58,6 +67,9 @@ def disassemble_word(w: int) -> str:
         return f"{name} val=0x{(imm >> 4) & 0xF:x}, mask=0x{imm & 0xF:x}"
     if op == 0xA:
         return f"DJNZ r{rd}, {imm & 0x3F}"
+    if op == 0xE:
+        sub = CODEC_NAMES.get(imm & 0xF, f"0x{imm & 0xF:x}")
+        return f"CODEC_{sub} r{rd}"
     return f"{name} rd={rd}, rs={rs}, imm=0x{imm:02x}"
 
 

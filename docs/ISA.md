@@ -104,21 +104,26 @@ On every rising clock edge where the lane is enabled (`!cfg_mode && lane_en[i]`)
 
 ## 4. Shared CRC / LFSR / Line-Codec Unit (`op = 0xE`)
 
-One shared codec engine is accessible to any lane (lowest lane index wins on simultaneous same-cycle requests). State is packed in 48 bits:
-- `crc[15:0]`, `poly[15:0]`, `mode[3:0]`, `nrziState`, `onesCnt[2:0]`, `lastOut`, `stuffReq`, `rxNrzi`.
+One shared codec engine is accessible to any lane (lowest lane index wins on simultaneous same-cycle requests). State is packed in **80 bits**:
+- `crc[31:0]`, `poly[31:0]`, `mode[3:0]`, `nrziState`, `onesCnt[2:0]`, `lastOut`, `stuffReq`, `rxNrzi`, `crc32En`, `pad[3:0]`.
 
 | `cmd` | Name | Action |
 | :-: | --- | --- |
-| `0x0` | `CODEC_RESET` | `crc ← mode[0] ? 0xFFFF : 0x001F`; `nrziState ← 1` (USB J idle); `rxNrzi ← 1`; `onesCnt ← 0`; `stuffReq ← 0` |
+| `0x0` | `CODEC_RESET` | `crc ← mode[0] ? 0x0000FFFF : 0x0000001F`; `crc32En ← 0`; `nrziState ← 1` (USB J idle / Manchester phase 1); `rxNrzi ← 1`; `onesCnt ← 0`; `stuffReq ← 0` |
 | `0x1` | `CODEC_POLY_LO` | `poly[7:0] ← reg[rd]` |
 | `0x2` | `CODEC_POLY_HI` | `poly[15:8] ← reg[rd]` |
-| `0x3` | `CODEC_MODE` | `mode ← reg[rd][3:0]` (`b0`: CRC16 vs CRC5, `b1`: NRZI en, `b2`: bit-stuff en, `b3`: Manchester) |
-| `0x4` | `CODEC_FEED` | Feeds `carry` bit into CRC shift register (MSB-xor or LSB-reflected per polynomial) + NRZI encoder (`0` toggles `nrziState`, `1` holds `nrziState`) + bit-stuff counter (`onesCnt` increments on `1`, resets on `0`; `stuffReq ← (onesCnt == 6)`). Lane receives `carry ← nrziOut` and `r3[0] ← stuffReq`. |
+| `0x3` | `CODEC_MODE` | `mode ← reg[rd][3:0]` (`b0`: CRC16 vs CRC5, `b1`: NRZI en, `b2`: bit-stuff en, `b3`: IEEE 802.3 Manchester) |
+| `0x4` | `CODEC_FEED` | Feeds `carry` bit into reflected 16-bit or 32-bit CRC shift register (`crc32En`) + NRZI encoder (`0` toggles `nrziState`, `1` holds `nrziState`) + bit-stuff counter (`onesCnt` increments on `1`, resets on `0`; `stuffReq ← (onesCnt == 6)`). In Manchester mode (`mode[3]=1, mode[1]=0`), CRC steps only on the first half-bit (`nrziState == 1`) so two `CODEC_FEED` calls emit exact IEEE 802.3 `(~~~b, b)` and advance CRC-32 once per bit. Lane receives `carry ← outBit` and `r3[0] ← stuffReq`. |
 | `0x5` | `CODEC_CRC_LO` | `reg[rd] ← crc[7:0]` |
 | `0x6` | `CODEC_CRC_HI` | `reg[rd] ← crc[15:8]` |
 | `0x7` | `CODEC_NRZI_DEC` | Decodes NRZI wire bit in `carry`: `decoded = (carry == rxNrzi) ? 1 : 0`; updates `rxNrzi ← carry`; returns `carry ← decoded`. |
 | `0x8` | `CODEC_STUFF_BIT` | Inserts stuffed `0` into NRZI encoder (`nrziState ← ~nrziState`, `onesCnt ← 0`, `stuffReq ← 0`) without touching CRC; returns `carry ← nrziState`. |
-| `0x9` | `CODEC_CRC_RAW` | Feeds `carry` into CRC only (without advancing NRZI/stuffing); `carry ← crc[0]`. |
+| `0x9` | `CODEC_CRC_RAW` | Feeds `carry` into 16/32-bit CRC only (without advancing NRZI/stuffing); `carry ← crc[0]`. |
+| `0xA` | `CODEC_POLY_B2` | `poly[23:16] ← reg[rd]` |
+| `0xB` | `CODEC_POLY_B3` | `poly[31:24] ← reg[rd]` |
+| `0xC` | `CODEC_CRC_B2` | `reg[rd] ← crc[23:16]` |
+| `0xD` | `CODEC_CRC_B3` | `reg[rd] ← crc[31:24]` |
+| `0xE` | `CODEC_RESET_32` | Initializes IEEE 802.3 Ethernet CRC-32 in 1 cycle: `crc ← 0xFFFFFFFF`, `poly ← 0xEDB88320`, `crc32En ← 1`, `nrziState ← 1`, `onesCnt ← 0`, `stuffReq ← 0`. |
 
 ---
 

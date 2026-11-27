@@ -6,13 +6,13 @@ Instead of fixed UART, SPI, or I2C peripherals, Plumb executes small 16-bit cycl
 
 - **4 Concurrent Protocol Lanes (`PlumbLaneStep` ×4):** Each lane has 64 × 16-bit instructions, four 8-bit registers (`r0..r3`), 4 logical outputs + 4 output-enables (for true open-drain I2C / bidirectional USB), a cycle-exact `delay` timer, edge-triggered `WAITPIN`, and 1-cycle bit shift instructions (`OUTBIT`/`INBIT`).
 - **16×16 Pin Crossbar (`PlumbPinXbar` ×3):** Routes any lane's logical inputs, outputs, and output-enables to any of the 24 digital pins (`ui_in`, `uo_out`, `uio`). Resets to a clean identity mapping.
-- **Shared CRC / LFSR / Line-Codec Engine (`PlumbCodecStep`):** Programmable 16-bit reflected polynomial (USB 1.1 CRC5 `0x0014`, USB 1.1 CRC16 `0xA001`, custom LFSRs), NRZI encode/decode, automatic USB 6-ones bit-stuffing, and Manchester line coding.
-- **Inter-Lane Event Crossbar (`PlumbEventXbar`):** 4-channel broadcast event bus enabling concurrent multi-protocol bridging, protocol-aware Man-in-the-Middle (MitM), and cycle-exact fault injection.
+- **Shared 32-Bit CRC / LFSR / Line-Codec Engine (`PlumbCodecStep`):** Programmable up to 32-bit reflected polynomial (IEEE 802.3 Ethernet CRC-32 `0xEDB88320`, USB 1.1 CRC-16 `0xA001`, USB 1.1 CRC-5 `0x0014`, custom LFSRs), NRZI encode/decode, automatic USB 6-ones bit-stuffing, and IEEE 802.3 Manchester line coding.
+- **Inter-Lane Event Crossbar (`PlumbEventXbar`):** 4-channel broadcast event bus enabling zero-suppressed 10BASE-T packet streaming, concurrent multi-protocol bridging, protocol-aware Man-in-the-Middle (MitM), and cycle-exact fault injection.
 - **Host SPI Configuration Loader (Guarded Atomic Rules in `PlumbCore`):** Assert `ui_in[7] = 1` (`CFG_MODE`) and shift 32-bit MSB-first commands on `ui_in[6]` (`CFG_SCLK`) and `ui_in[5]` (`CFG_MOSI`) to load lane programs, remap the pin crossbar, push/read host mailboxes, and enable lanes.
 
-### Formal Verification
+### Formal Verification & Silicon Metrics
 
-The full chip is written in **LambdaHDL** (Lean 4) and proven bit-exact against an executable Lean 4 ISA model by mathematical induction (**26 theorems, `0 sorryAx`**), combined with Yosys SAT equivalence against the synthesized gate netlist, SymbiYosys IC3/PDR unbounded safety proofs (`2.36s`), **67,437 cycles** of cocotb bit-exact lockstep testing (Verilator, Icarus `-g2012`, and randomized-FF gate sim), and a **100,066-cycle** C++ differential fuzzer with **100% functional ISA coverage**.
+The full chip is written in **LambdaHDL** (Lean 4) and proven bit-exact against an executable Lean 4 ISA model by mathematical induction (**34 theorems, `0 sorryAx`** including total 65,536-word ISA bijection, universal IEEE 802.3 CRC-32 & USB CRC-16 residues, and direct `PlumbCore` hardware safety theorems), combined with Yosys SAT equivalence against the synthesized gate netlist, SymbiYosys IC3/PDR unbounded safety proofs (`1.77s`), **15/15** cocotb bit-exact lockstep tests (Verilator, Icarus `-g2012`, and randomized-FF gate sim — incl. both **Low-Speed USB 1.1** and **10BASE-T Ethernet UDP**), and a **100,074-cycle** C++ differential fuzzer with **100% functional ISA coverage** (15/15 codec commands). Synthesized directly to **IHP 130nm CMOS5L (`ihp-sg13cmos5l`)**: `460,411 µm²` (`37.6%` of `8×4` area) with `+12.14 ns` typ / `+7.74 ns` slow (`1.08V, 125C`) pre-layout setup slack at 50 MHz.
 
 ## How to test
 

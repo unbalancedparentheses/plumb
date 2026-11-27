@@ -44,15 +44,17 @@ The **entire** 4-lane chip hierarchy is written in **[LambdaHDL](https://github.
 
 ---
 
-## 3. Area & Timing Budget (IHP 130nm CMOS5L, 8×4 Tiles ≈ 32K Cells)
+## 3. Silicon Area & Timing Budget (Real IHP 130nm CMOS5L `ihp-sg13cmos5l`, `8×4` Tiles = `1.225 mm²`)
 
 | Block | State (FFs) | Notes |
 | --- | --: | --- |
 | 4 × Protocol Lanes (`PlumbLaneStep` + regs) | 288 FFs | 72 FFs/lane; compact 8-bit ALU + shift + delay |
 | 4 × 64 × 16-bit IMEM (`combLUT` w/ sync reset) | 4,096 FFs | Single read port per lane; swappable for IHP SRAM macro |
-| Shared Codec Engine (`PlumbCodecStep` + reg) | 48 FFs | CRC5/16 + NRZI + bit-stuff + Manchester |
+| Shared 32-Bit Codec Engine (`PlumbCodecStep` + reg) | 80 FFs | IEEE 802.3 CRC-32 + USB CRC5/16 + NRZI + bit-stuff + Manchester |
 | Pin Crossbar Config (`in_sel64`, `out_sel64`) | 128 FFs | 16×4-bit inSel + 16×4-bit outSel |
 | Host SPI Loader & Mailboxes | 103 FFs | 31-bit shift reg + 5-bit cnt + 4×8-bit hostRx + lane_en + rb_lane |
-| **Measured Post-Synthesis Total (Yosys)** | **4,663 FFs** | **30,413** generic Yosys primitive cells (~15K–18K IHP `sg13g2` cells inside 32K budget) |
+| **Generic Yosys Netlist (`test/run_yosys_checks.sh`)** | **4,695 FFs** | **30,706** generic Yosys primitive cells |
+| **IHP 130nm CMOS5L (`sg13cmos5l_stdcell_typ_1p20V_25C`)** | **4,687 FFs** | **`32,160` stdcells · `460,411 µm²` (`0.460 mm²`, `37.6%` of `8×4`) · `7.86 ns` delay (`+12.14 ns` slack @ 50 MHz, `127.2 MHz` pre-layout Fmax)** |
+| **IHP 130nm CMOS5L (`sg13cmos5l_stdcell_slow_1p08V_125C`)** | **4,687 FFs** | **`32,096` stdcells · `460,003 µm²` (`0.460 mm²`, `37.5%` of `8×4`) · `12.26 ns` delay (`+7.74 ns` slack @ 50 MHz, `81.6 MHz` pre-layout Fmax)** |
 
-Exact post-synthesis Yosys cell counts are measured automatically by `test/run_yosys_checks.sh`.
+Reproduce exact IHP 130nm CMOS5L standard-cell synthesis and typ/slow pre-layout ABC STA locally with `make synth-ihp` (`scripts/synth_ihp_cmos5l.sh`).

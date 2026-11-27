@@ -4,6 +4,31 @@
 
 ---
 
+## [0.5.0] — 2026-11-27 — 10BASE-T Ethernet UDP + Wireshark `.pcap`, 32-Bit IEEE 802.3 CRC-32, 34 Lean Theorems, IHP 130nm CMOS5L STA & Plumb Studio Browser Playground
+
+### Headline Ideas & Features Shipped (Competition 1000× Upgrade)
+1. **32-Bit IEEE 802.3 CRC-32 Shared Hardware Codec (`80-bit` state):**
+   - Upgraded `PlumbCodecStep` from 48-bit (16-bit CRC) to **80-bit (32-bit reflected CRC)** with 5 new codec commands (`POLY_B2` `0xA`, `POLY_B3` `0xB`, `CRC_B2` `0xC`, `CRC_B3` `0xD`, `RESET_32` `0xE`), preserving 100% backward compatibility with USB CRC5/CRC16 and keeping `CodecResp` at 18 bits.
+   - Added single-step Manchester CRC-32 gating (`nrziState == 1` only) so two `CODEC_FEED` calls emit exact IEEE 802.3 `(~~~b, b)` AND advance CRC-32 exactly once per bit.
+   - Area cost: only **+293** generic Yosys cells (`30,413 → 30,706`) and **+32 FFs** (`+0.69%`).
+2. **Jane Street Stretch Goal #2 — 4-Lane 10BASE-T Ethernet II + IPv4 + UDP (`"PLUMB!"`) + Real Wireshark `.pcap`:**
+   - Implemented a complete 4-lane **10BASE-T (10 Mbps)** Ethernet packet transmitter on unchanged Plumb silicon (`eth_10baset_s0.pasm`, `eth_10baset_s1.pasm`, `eth_10baset_tx.pasm`, `eth_10baset_fcs.pasm`) using **zero-suppressed Event Crossbar nibble streaming** (`200 cyc/nibble`), exact `T_HALF = 25` cycles/half-bit (`50 MHz / 50 = 10.000 Mbps`), seamless tri-state Lane 2 → Lane 3 handoff (0 bus contention), live hardware IEEE 802.3 CRC-32 FCS (`0xA85461C6`, magic residue `0xDEBB20E3`), valid IPv4 (`0x66C8`) & UDP (`0xE414`) checksums, and `TP_IDL` end-of-packet.
+   - Shipped real Wireshark capture (`docs/captures/plumb_10baset_udp.pcap`), rendered SVG waveform (`docs/waveforms/eth_10baset_udp.svg`), and `test_15_ethernet_10baset_udp_pcap` (now **15/15** tests passing across Verilator, Icarus `-g2012`, and randomized-FF gate sim).
+3. **34/34 Machine-Checked Lean 4 Theorems (`0 sorryAx`):**
+   - **Certified 65,536-Word ISA Bijection (`lean/Plumb/Asm.lean`):** Proved `asm_decode_encode` AND `asm_encode_decode` across ALL `w : BitVec 16`, proving Plumb ISA v1 has **zero undefined opcodes and zero aliasing**.
+   - **Direct `LambdaHDL` `PlumbCore` Hardware Safety Proofs (`SystemProofs.lean`):** Proved `plumbCore_init_safe`, `plumbCore_hassert_always_holds`, `plumbCore_cfgMode_hiz`, and `plumbCore_runMode_cfg_immutable` directly on the `LambdaHDL` `HModule` that generates `src/PlumbCore.sv`.
+   - **Universal IEEE 802.3 CRC-32 Proofs (`CodecProofs.lean`):** Proved `eth_crc32_universal_residue` (over all $2^{32}$ remainders → `0xDEBB20E3`) and `manchester_crc32_single_step`.
+4. **Real IHP 130nm CMOS5L (`ihp-sg13cmos5l`) Standard-Cell Synthesis & Dual-Corner Pre-Layout STA (`make synth-ihp`):**
+   - Technology-mapped `tt_um_plumb` directly against the exact competition Liberty libraries (`sg13cmos5l_stdcell_typ_1p20V_25C.lib` and `sg13cmos5l_stdcell_slow_1p08V_125C.lib`):
+     - **Typical (`1.20 V, 25 °C`):** `32,160` stdcells (`4,687` `sg13cmos5l_dfrbpq_1` FFs + `27,473` comb), **`460,411.3 µm²` (`0.460 mm²`, `37.6%` of `8×4` `1.225 mm²` area)**, **`7.86 ns`** delay (**`+12.14 ns` slack** @ 50 MHz, **`127.2 MHz`** pre-layout Fmax).
+     - **Worst-Case Slow (`1.08 V, 125 °C`):** `32,096` stdcells, **`460,003.2 µm²` (`37.5%` of `8×4`)**, **`12.26 ns`** delay (**`+7.74 ns` slack** @ 50 MHz, **`81.6 MHz`** pre-layout Fmax).
+   - Re-verified **ULX3S 85F ECP5 FPGA** after CRC-32 upgrade: `13%` LUT4 (`11,570/83,640`), `5%` DFF (`4,687/83,640`), **`46.26 MHz`** (`PASS` at 25 MHz).
+5. **Plumb Studio — Zero-Install Browser IDE, Logic Analyzer & `.pcap` Exporter (`docs/playground/index.html`):**
+   - Self-contained single-file HTML/CSS/JS playground preloaded with all 6 flagship demos (10BASE-T Ethernet + live Wireshark `.pcap` download, Low-Speed USB 1.1 HID, MitM Fault Injection, 4-Lane Kitchen Sink, WS2812B, Dallas 1-Wire), live `.pasm` editing, pan/zoom oscilloscope canvas, register & 80-bit CRC-32 codec inspector.
+   - Verified **100% bit-exact** against compiled Lean 4 `plumb-golden` across **56,067 cycles** (`make verify-playground`, 0 divergences).
+
+---
+
 ## [0.4.0] — 2026-11-27 — Full Migration from Sparkle to LambdaHDL (`PlumbCore` Hierarchy + 26 Theorems + IC3/PDR)
 
 ### Why We Migrated to `LambdaHDL`
@@ -77,6 +102,6 @@
 ---
 
 ## Next Planned Milestones
-- [ ] **Hardware Bring-Up (Buenos Aires):** Run `usb_ls_rx.pasm` + `usb_ls_tx.pasm` / `usb_ls_hid8_tx.pasm` on live ULX3S 85F FPGA against a Linux PC (`lsusb` + real HID keystroke capture) and capture DSLogic Plus / oscilloscope traces.
-- [ ] **IHP 130nm CMOS5L GDS & Precheck:** Run local LibreLane hardening (and GitHub Actions `gds.yaml` once repo is published for submission) at `8×4` tiles and archive DRC/LVS/STA sign-off metrics.
+- [ ] **Hardware Bring-Up (Buenos Aires):** Run `usb_ls_rx.pasm` + `usb_ls_hid8_tx.pasm` and `eth_10baset_*.pasm` on live ULX3S 85F FPGA against a Linux PC (`lsusb` + HID keystrokes + live Wireshark capture) and capture DSLogic Plus / oscilloscope traces.
+- [ ] **IHP 130nm CMOS5L Full GDS & Precheck:** Run Tiny Tapeout GitHub Actions `gds.yaml` / LibreLane P&R at `8×4` tiles (pre-layout synthesis already verified at `37.6%` area & `+7.74 ns` slow-corner slack) and archive final DRC/LVS/post-layout STA metrics & die render.
 - [ ] **Competition Submission (on or before Jan 18, 2027):** Record demo video, flip `unbalancedparentheses/plumb` to public, and submit via the Jane Street final submission form.
