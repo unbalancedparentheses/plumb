@@ -4,6 +4,30 @@
 
 ---
 
+## [0.6.0] — 2026-11-27 — Non-Halting Streaming Host FIFOs, 44 Lean Proofs (Certified Concrete Compiler + `PlumbCore` Refinement), Live-Stream 10BASE-T NIC, CAN 2.0A, 10BASE-T RX Bridge & GitHub Pages
+
+### Headline Upgrades
+1. **Non-Halting 4-Deep Streaming Host RX FIFOs (`PlumbRxFifo` + SPI Cmd `0x8` `stream_en`):**
+   - Added a formally verified 39-bit circular ring FIFO module (`PlumbRxFifo`, 4× instantiated in `PlumbCore`) plus a 1-bit `stream_en` control register (`0x8`, default `0` on reset — 100% backward-compatible).
+   - When `stream_en = 1`, the RP2350 host can stream unlimited dynamic `0x5` (`HOST_RX`) bytes over `ui_in[6:5]` **while `cfg_mode = 0` and all 4 lanes run uninterrupted at 50 MHz with ZERO pause and ZERO jitter** (64 cycles/byte SPI push vs 400 cycles/byte 10BASE-T wire time → **>6× streaming headroom**!).
+   - **Real IHP 130nm CMOS5L impact (`make synth-ihp`):** only **+0.8%** area (`37.6% → 38.4%` of `8×4`), and timing **improved**:
+     - **Typical (`1.20 V, 25 °C`):** `32,688` stdcells (`4,808` FFs), **`470,353 µm²` (`0.470 mm²`, `38.4%` of `8×4`)**, **`7.73 ns`** (`+12.27 ns` slack @ 50 MHz, **`129.4 MHz`** pre-layout Fmax).
+     - **Slow (`1.08 V, 125 °C`):** `32,582` stdcells, **`469,888 µm²` (`38.4%` of `8×4`)**, **`12.13 ns`** (`+7.87 ns` slack @ 50 MHz, **`82.4 MHz`** pre-layout Fmax).
+   - **SymbiYosys `abc pdr`:** Expanded to **21/21** unbounded safety assertions (adding `fifo0..3_cnt <= 4` overflow safety & `stream_en` run-mode immutability), proved in **`2.23s`** (`DONE (PASS, rc=0)`).
+2. **44/44 Machine-Checked Lean 4 Theorems (`0 sorryAx`):**
+   - **Certified Capability-Checked Concrete → Plumb Compiler (`lean/Plumb/Concrete.lean`):** Proved `concrete_cap_sound`, `concrete_fits_imem`, `concrete_uartTx_compiles`, `concrete_uartTx_rom_exact` (`∀ b : BitVec 8`), and `concrete_rejects_missing_pins`.
+   - **Direct `LambdaHDL` `PlumbCore` Output & Non-Halting Streaming Refinement (`SystemProofs.lean`):** Proved `plumbCore_outputs_eq_spec` (`PlumbCore`'s `(uo_out, uio_out, uio_oe)` ≡ `chipOutputs` bit-for-bit) and `plumbCore_streamMode_nonhalting` (live streaming commits NEVER stall any lane!).
+   - **Streaming FIFO Proofs (`FifoProofs.lean`):** Proved `rxFifoStepExpr_eq_spec` (`PlumbRxFifo.sv` ≡ `stepRxFifoBits` by pure `rfl`!), `stepRxFifo_cnt_le_4`, and `stepRxFifo_fifo_ordering`.
+3. **3 Killer New Protocols (18/18 Bit-Exact cocotb Tests + 100,668-Cycle 8/8-SPI Fuzzer):**
+   - **Dynamic Live-Streaming 10BASE-T Ethernet NIC (`eth_10baset_stream_tx.pasm` + `eth_10baset_stream_fcs.pasm`, `test_16`):** Transmits **arbitrary host-streamed Ethernet II + IPv4 + UDP frames (`"JANE STREET!"`)** at exact `10.000 Mbps` with **0 bytes hardcoded in IMEM**, 0 pauses, 0 bus contention, and live hardware IEEE 802.3 CRC-32 (`residue == 0xDEBB20E3`), leaving Lanes 0 & 1 completely free!
+   - **ISO 11898 CAN 2.0A/2.0B Open-Drain Bit-Stuffing Transceiver (`can_20_tx.pasm`, `test_17`):** True open-drain dominant/recessive on `uio[0]`, exact 20 cycles/bit 5-bit bit-stuffing on BOTH `11111→0` and `00000→1`, verified against independent ISO 11898 destuffer & CRC-15 (`0x4599`).
+   - **10BASE-T Manchester RX + Hardware CRC-32 Validator → Event Crossbar Bridge (`eth_10baset_rx_bridge.pasm`, `test_18`):** Decodes live Manchester frames on `ui_in[0]`, validates all 4 bytes of hardware IEEE 802.3 CRC-32 against `0xDEBB20E3`, publishes decoded payload (`'J'`), and triggers peer Lane 1 via Event Crossbar!
+4. **Plumb Studio Upgraded & GitHub Pages Configured (`https://unbalancedparentheses.github.io/plumb/`):**
+   - Upgraded [docs/playground/index.html](./docs/playground/index.html) with the 4-deep streaming FIFO engine, **custom editable UDP payload box** (type any message, stream live over SPI, download real Wireshark `.pcap`!), and **CAN 2.0A** live bit-destuffer — verified **100% bit-exact** against Lean 4 `plumb-golden` across **98,283 cycles** (6 flagship demos, 0 divergences via `make verify-playground`).
+   - Added `.github/workflows/pages.yaml` + `docs/index.html` + `docs/.nojekyll` and enabled GitHub Pages (`https://unbalancedparentheses.github.io/plumb/`).
+
+---
+
 ## [0.5.0] — 2026-11-27 — 10BASE-T Ethernet UDP + Wireshark `.pcap`, 32-Bit IEEE 802.3 CRC-32, 34 Lean Theorems, IHP 130nm CMOS5L STA & Plumb Studio Browser Playground
 
 ### Headline Ideas & Features Shipped (Competition 1000× Upgrade)

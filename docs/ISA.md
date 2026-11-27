@@ -137,8 +137,9 @@ When `ui_in[7] == 1`:
   - `0x2`: Set Lane Enable Mask — `lane_en = w[3:0]`
   - `0x3`: Set Output Crossbar — `phys_out = w[19:16]`, `log_src = w[3:0]`
   - `0x4`: Set Input Crossbar — `log_in = w[19:16]`, `phys_src = w[3:0]`
-  - `0x5`: Push Host RX Byte — `lane = w[25:24]`, `data = w[7:0]`
-  - `0x6`: Soft-reset lane states & codec (preserves IMEM and crossbar config)
+  - `0x5`: Push Host RX Byte — `lane = w[25:24]`, `data = w[7:0]` (pushes into that lane's **4-deep circular hardware FIFO**; accepted in BOTH `cfg_mode == 1` AND non-halting live streaming mode when `stream_en == 1`!)
+  - `0x6`: Soft-reset lane states & codec (preserves IMEM, FIFOs, and crossbar config)
   - `0x7`: Select Readback Lane — `readback_lane = w[1:0]` (exposed on `uo_out[7:0]` while `cfg_mode == 1`)
+  - `0x8`: Set Live Streaming Mode — `stream_en = w[0]` (default `0` on reset; when `1`, allows non-halting `0x5` Host RX FIFO pushes over `ui_in[6:5]` while `cfg_mode == 0` with zero lane stall and guaranteed IMEM/crossbar immutability!)
 
-When `ui_in[7] == 0`, the bit counter resets and enabled lanes run cycle-for-cycle in lockstep with `clk`.
+When `ui_in[7] == 0`, enabled lanes run cycle-for-cycle in lockstep with `clk` (and if `stream_en == 0`, the SPI bit counter stays reset at `0`).

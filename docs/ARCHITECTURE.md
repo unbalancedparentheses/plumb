@@ -34,9 +34,10 @@ The **entire** 4-lane chip hierarchy is written in **[LambdaHDL](https://github.
 
 | Module | Lean Source | Synced Tiny Tapeout SV | Proof Theorem |
 | --- | --- | --- | --- |
-| Full 4-Lane Core (`PlumbCore`) | `lean/Plumb/RTL/System.lean` | `src/PlumbCore.sv` | `Plumb.Proofs.plumbDesign_wf` + `SystemProofs.*` + SymbiYosys `abc pdr` |
+| Full 4-Lane Core (`PlumbCore`) | `lean/Plumb/RTL/System.lean` | `src/PlumbCore.sv` | `plumbDesign_wf` + `plumbCore_outputs_eq_spec` + `plumbCore_streamMode_nonhalting` + 21/21 SymbiYosys `abc pdr` |
 | Protocol Lane Stepper (`PlumbLaneStep`, 4×) | `lean/Plumb/RTL/Lane.lean` | `src/PlumbLaneStep.sv` | `Plumb.Proofs.laneStepExpr_eq_spec` & `plumbLaneMod_eq_spec` |
-| Shared CRC / LFSR / Line-Codec (`PlumbCodecStep`) | `lean/Plumb/RTL/Codec.lean` | `src/PlumbCodecStep.sv` | `Plumb.Proofs.codecStepExpr_eq_spec` & `plumbCodecMod_eq_spec` |
+| Non-Halting Streaming Host RX FIFO (`PlumbRxFifo`, 4×) | `lean/Plumb/RTL/Fifo.lean` | `src/PlumbRxFifo.sv` | `rxFifoStepExpr_eq_spec` + `stepRxFifo_cnt_le_4` + `stepRxFifo_fifo_ordering` |
+| Shared 32-Bit CRC / LFSR / Line-Codec (`PlumbCodecStep`) | `lean/Plumb/RTL/Codec.lean` | `src/PlumbCodecStep.sv` | `Plumb.Proofs.codecStepExpr_eq_spec` & `plumbCodecMod_eq_spec` |
 | Pin Crossbar (`PlumbPinXbar`, 3×: In, Out, OE) | `lean/Plumb/RTL/Crossbar.lean` | `src/PlumbPinXbar.sv` | `Plumb.Proofs.route16Expr_eq_spec` + `route16_identity` + `setSel64_readback` |
 | Inter-Lane Event Crossbar (`PlumbEventXbar`) | `lean/Plumb/RTL/Crossbar.lean` | `src/PlumbEventXbar.sv` | `Plumb.Proofs.eventXbarExpr_eq_spec` |
 
@@ -52,9 +53,9 @@ The **entire** 4-lane chip hierarchy is written in **[LambdaHDL](https://github.
 | 4 × 64 × 16-bit IMEM (`combLUT` w/ sync reset) | 4,096 FFs | Single read port per lane; swappable for IHP SRAM macro |
 | Shared 32-Bit Codec Engine (`PlumbCodecStep` + reg) | 80 FFs | IEEE 802.3 CRC-32 + USB CRC5/16 + NRZI + bit-stuff + Manchester |
 | Pin Crossbar Config (`in_sel64`, `out_sel64`) | 128 FFs | 16×4-bit inSel + 16×4-bit outSel |
-| Host SPI Loader & Mailboxes | 103 FFs | 31-bit shift reg + 5-bit cnt + 4×8-bit hostRx + lane_en + rb_lane |
-| **Generic Yosys Netlist (`test/run_yosys_checks.sh`)** | **4,695 FFs** | **30,706** generic Yosys primitive cells |
-| **IHP 130nm CMOS5L (`sg13cmos5l_stdcell_typ_1p20V_25C`)** | **4,687 FFs** | **`32,160` stdcells · `460,411 µm²` (`0.460 mm²`, `37.6%` of `8×4`) · `7.86 ns` delay (`+12.14 ns` slack @ 50 MHz, `127.2 MHz` pre-layout Fmax)** |
-| **IHP 130nm CMOS5L (`sg13cmos5l_stdcell_slow_1p08V_125C`)** | **4,687 FFs** | **`32,096` stdcells · `460,003 µm²` (`0.460 mm²`, `37.5%` of `8×4`) · `12.26 ns` delay (`+7.74 ns` slack @ 50 MHz, `81.6 MHz` pre-layout Fmax)** |
+| 4 × Non-Halting 4-Deep Host RX FIFOs (`PlumbRxFifo`) | 156 FFs | 39 FFs/lane (4×8B circular buffer + rd/wr/cnt); live SPI streaming (`stream_en`) |
+| Host SPI Loader & Control | 40 FFs | 31-bit shift reg + 5-bit cnt + `lane_en` + `rb_lane` + `stream_en` + `cfg_prev_clk` |
+| **IHP 130nm CMOS5L (`sg13cmos5l_stdcell_typ_1p20V_25C`)** | **4,808 FFs** | **`32,688` stdcells · `470,353 µm²` (`0.470 mm²`, `38.4%` of `8×4`) · `7.73 ns` delay (`+12.27 ns` slack @ 50 MHz, `129.4 MHz` pre-layout Fmax)** |
+| **IHP 130nm CMOS5L (`sg13cmos5l_stdcell_slow_1p08V_125C`)** | **4,808 FFs** | **`32,582` stdcells · `469,888 µm²` (`0.470 mm²`, `38.4%` of `8×4`) · `12.13 ns` delay (`+7.87 ns` slack @ 50 MHz, `82.4 MHz` pre-layout Fmax)** |
 
 Reproduce exact IHP 130nm CMOS5L standard-cell synthesis and typ/slow pre-layout ABC STA locally with `make synth-ihp` (`scripts/synth_ihp_cmos5l.sh`).

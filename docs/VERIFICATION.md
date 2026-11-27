@@ -13,20 +13,30 @@ nix develop --command make fpga-ulx3s   # ULX3S ECP5-85F synthesis + P&R
 
 ---
 
-## 1. Machine-Checked Lean 4 Proof Suite (34 Headline Theorems — `0 sorry`, `0 sorryAx`)
+## 1. Machine-Checked Lean 4 Proof Suite (44 Headline Theorems — `0 sorry`, `0 sorryAx`)
 
 Audited mechanically by the Lean 4 kernel via [`lean/Plumb/Proofs/AxiomAudit.lean`](../lean/Plumb/Proofs/AxiomAudit.lean):
 
 | Module | Theorem | Guarantee |
 | --- | --- | --- |
 | `LambdaHDL.Proofs` | `eval_opt` | **Unconditional HDL optimizer soundness:** `HExpr.opt` preserves exact evaluation for EVERY `HExpr` across all bitwidths, muxes, and environments |
-| `SystemProofs` | `plumbDesign_wf` | **Full-chip static well-formedness (`rfl`):** `LambdaHDL.Check.checkDesign plumbDesign = .ok ()` — zero combinational loops, zero undefined signals, exact port/type ABI across all 5 modules (`PlumbCore` + 4 submodules) |
+| `SystemProofs` | `plumbDesign_wf` | **Full-chip static well-formedness (`rfl`):** `LambdaHDL.Check.checkDesign plumbDesign = .ok ()` — zero combinational loops, zero undefined signals, exact port/type ABI across all 6 modules (`PlumbCore` + 5 submodules) |
 | `SystemProofs` | `plumbCore_init_safe` | **Direct LambdaHDL reset init:** `initDesignState plumbDesign` initializes all 4 lanes to `0#72`, 80-bit codec to `initCodecBits`, crossbars to identity, and `lane_en = 0#4` |
 | `SystemProofs` | `plumbCore_hassert_always_holds` | **Direct LambdaHDL `HAssert` soundness:** `checkModuleAsserts plumbCoreMod env = []` for EVERY environment — hardware `$fatal` is mathematically unreachable |
 | `SystemProofs` | `plumbCore_cfgMode_hiz` | **Direct LambdaHDL output safety:** `plumbCoreMod`'s output assigner ALWAYS drives `uio_oe = 0#8` whenever `cfg_mode = true` |
-| `SystemProofs` | `plumbCore_runMode_cfg_immutable` | **Direct LambdaHDL 10-rule `HRule` immutability:** stepping all 10 guarded rules in run mode preserves `in_sel64`, `out_sel64`, and `lane_en` unchanged |
+| `SystemProofs` | `plumbCore_runMode_cfg_immutable` | **Direct LambdaHDL 12-rule `HRule` immutability:** stepping all 12 guarded rules in run mode preserves `in_sel64`, `out_sel64`, `lane_en`, and `stream_en` unchanged (even during live streaming!) |
+| `SystemProofs` | `plumbCore_outputs_eq_spec` | **Direct LambdaHDL top-level output refinement:** `PlumbCore`'s `(uo_out, uio_out, uio_oe)` outputs match `Plumb.Spec.chipOutputs st cfgMode` bit-for-bit |
+| `SystemProofs` | `plumbCore_streamMode_nonhalting` | **Direct LambdaHDL non-halting streaming theorem:** active live SPI streaming commits (`stream_en=1, cfg_mode=0, word_done=1`) advance all 4 lanes, all 4 FIFOs, and the codec with **zero pause** |
 | `Plumb.Asm` | `asm_decode_encode` | **Certified assembler left-inverse:** `decode (encode i) = i` for every well-typed `Instr` across all 16 opcodes |
 | `Plumb.Asm` | `asm_encode_decode` | **Certified 65,536-word ISA total bijection:** `encode (decode w) = w` for ALL `w : BitVec 16` — zero undefined encodings and zero aliasing |
+| `Plumb.Concrete` | `concrete_cap_sound` | **Certified Concrete capability soundness:** any program violating `with(Pins, Timing, HostIO, Events, Codec)` is deterministically rejected (`compile p = none`) |
+| `Plumb.Concrete` | `concrete_fits_imem` | **Certified IMEM bound:** every compiled Concrete program strictly fits in `≤ 64` instructions |
+| `Plumb.Concrete` | `concrete_uartTx_compiles` | **Certified Concrete compilation:** `uartTxCon b` compiles cleanly to exact 9 instructions for ALL 256 bytes `b` |
+| `Plumb.Concrete` | `concrete_uartTx_rom_exact` | **Certified Concrete ROM equivalence:** compiled `uartTxCon b` emits exact cycle-locked 8N1 UART machine words for ALL `b : BitVec 8` |
+| `Plumb.Concrete` | `concrete_rejects_missing_pins` | **Certified negative capability test:** omitting `Pins` causes `compile` to return `none` |
+| `FifoProofs` | `rxFifoStepExpr_eq_spec` | **Bit-exact `PlumbRxFifo` refinement (`rfl`):** optimized `LambdaHDL` `rxFifoStepExpr.opt` (emitted to `PlumbRxFifo.sv`) equals `stepRxFifoBits` for ALL 39-bit FIFO states & push/pop inputs |
+| `FifoProofs` | `stepRxFifo_cnt_le_4` | **Universal FIFO capacity safety:** `f.cnt ≤ 4 → (stepRxFifo f push d pop).cnt ≤ 4` across all simultaneous push/pop combinations |
+| `FifoProofs` | `stepRxFifo_fifo_ordering` | **Universal FIFO ordering:** pushing any `a, b : BitVec 8` into an empty FIFO and popping twice delivers `a` then `b` then empty |
 | `LaneProofs` | `laneStepExpr_eq_spec` | Optimized LambdaHDL `laneStepExpr.opt` (emitted to `PlumbLaneStep`) equals `Plumb.Spec.stepLaneBits` across **all 16 opcodes**, **all 72-bit states**, and **all inputs** |
 | `LaneProofs` | `plumbLaneMod_eq_spec` | **Sequential induction over `∀ t : Nat`:** stepping `plumbLaneMod` via `LambdaHDL.stepModule` matches `laneTrace` at every cycle `t ≥ 0` |
 | `LaneProofs` | `delay_preserves_state` | Multi-cycle `delay` stalls strictly preserve `pc`, `outPin`, and `outOe` while decrementing `delay` by 1/cycle |
@@ -79,12 +89,15 @@ Every single cycle compares `(uo_out, uio_out, uio_oe)` bit-for-bit against comp
 | `test_13_usb_ls_8byte_hid_keyboard_report` | **Full 8-Byte USB 1.1 HID Boot Keyboard Report** (`00000b0000000000` + hardware CRC-16 `residue == 0xB001`, 64/64 inst!) | PASS |
 | `test_14_4lane_simultaneous_kitchen_sink` | **All 4 Lanes Concurrent:** UART (`0x55`) + WS2812B (`0xC9`) + Open-Drain I2C (`0x7E`) + Full-Duplex SPI (`0xB4/0x2D`) | PASS |
 | `test_15_ethernet_10baset_udp_pcap` | **Jane Street Stretch Goal #2 — 4-Lane 10BASE-T Ethernet II + IPv4 + UDP (`"PLUMB!"`):** 576/576 Manchester bits @ exact `25.000` cyc/half-bit, 0 contention, live HW IEEE 802.3 CRC-32 FCS `0xA85461C6` (residue `0xDEBB20E3`), exports Wireshark `.pcap` | PASS |
+| `test_16_live_streaming_10baset_ethernet` | **Non-Halting Live-Streaming 10BASE-T NIC (`stream_en=1`):** Dynamic host-streamed 64B Ethernet+IPv4+UDP (`"JANE STREET!"`), 0 bytes hardcoded in IMEM, 0 pauses, 0 contention, HW CRC-32 residue `0xDEBB20E3` | PASS |
+| `test_17_can20_open_drain_frame` | **ISO 11898 CAN 2.0A Open-Drain Bit-Stuffing Transceiver:** `ID=0x7C1`, `payload=0x00`, exact 20 cyc/bit, verified BOTH `11111→0` & `00000→1` bit-stuffing & CRC-15 (`0x5439`) | PASS |
+| `test_18_ethernet_rx_to_uart_bridge` | **10BASE-T Manchester RX + Hardware CRC-32 Validator → Event Xbar Bridge:** Decodes Manchester frame, validates all 4 bytes against `0xDEBB20E3`, triggers peer Lane 1 via Event Crossbar | PASS |
 
-All 15 tests pass identically across **Verilator RTL**, **Icarus Verilog `-g2012` (`tb.fst`)**, AND **Yosys post-synthesis gate-level simulation with `--x-initial unique` randomized ASIC FF power-up** (**112,000 cycles** per simulator, 0 divergent bits).
+All **18** tests pass identically across **Verilator RTL**, **Icarus Verilog `-g2012` (`tb.fst`)**, AND **Yosys post-synthesis gate-level simulation with `--x-initial unique` randomized ASIC FF power-up** (**160,505 cycles** per simulator, 0 divergent bits).
 
 ---
 
-## 3. 100,074-Cycle Differential Fuzzing & 100% ISA Coverage Matrix (`make fuzz-100k`)
+## 3. 100,668-Cycle Differential Fuzzing & 100% ISA Coverage Matrix (`make fuzz-100k`)
 
 Executed via C++ Verilator (`test/fuzz_100k.cpp`) against compiled Lean 4 `plumb-golden`:
 
@@ -97,8 +110,8 @@ Executed via C++ Verilator (`test/fuzz_100k.cpp`) against compiled Lean 4 `plumb
 | `JMP` Branch Modes (`JMP/JNZ/JZ/JC`) | **4 / 4 (100%)** | PASS |
 | `WAITEVT` Synchronization Modes (`BLOCK/POLL/READ`) | **3 / 3 (100%)** | PASS |
 | `HOST_IO` Sub-Operations (`HOST_TX/HOST_RX/READ_PINS/WRITE_PINS`) | **4 / 4 (100%)** | PASS |
-| 32-bit SPI Host Loader Commands (`1..7`) | **7 / 7 (100%)** | PASS |
-| **Total Differential Cycles Verified (0 Divergent Bits)** | **100,074 cycles** | **PASS** |
+| 32-bit SPI Host Loader Commands (`1..8`, incl. `stream_en`) | **8 / 8 (100%)** | PASS |
+| **Total Differential Cycles Verified (0 Divergent Bits)** | **100,668 cycles** | **PASS** |
 
 ---
 
@@ -106,9 +119,9 @@ Executed via C++ Verilator (`test/fuzz_100k.cpp`) against compiled Lean 4 `plumb
 
 - **Lint:** `verilator --lint-only -Wall --top-module tt_um_plumb src/*.sv` → **0 warnings, 0 errors**.
 - **Real IHP 130nm CMOS5L Standard-Cell Synthesis & Pre-Layout ABC STA (`make synth-ihp`, exact competition PDK `ihp-sg13cmos5l`):**
-  - **Typical (`1.20 V, 25 °C`):** `32,160` stdcells (`4,687` `sg13cmos5l_dfrbpq_1` DFFs + `27,473` comb), **`460,411.3 µm²` (`0.460 mm²`, `37.6%` of `8×4` `1.225 mm²` area)**, worst-case delay **`7.86 ns`** (**`+12.14 ns` setup slack @ 50 MHz**, **`127.2 MHz`** pre-layout Fmax).
-  - **Worst-Case Slow (`1.08 V, 125 °C`):** `32,096` stdcells (`4,687` DFFs + `27,409` comb), **`460,003.2 µm²` (`0.460 mm²`, `37.5%` of `8×4`)**, worst-case delay **`12.26 ns`** (**`+7.74 ns` setup slack @ 50 MHz**, **`81.6 MHz`** pre-layout Fmax).
-- **Generic Yosys Synthesis & 6 SAT Proofs (`test/run_yosys_checks.sh`):** **30,706** generic cells (**4,695 FFs**); 6/6 combinational & temporal-induction SAT equivalence proofs PASS (`rtl/gen/plumb_design.sv` ≡ `src/*.sv` ≡ gate netlists).
-- **SymbiYosys (`abc pdr`, `mode prove`):** `Property proved. Time = 1.77 sec — DONE (PASS, rc=0)` proving all 15 safety assertions unboundedly (`∀ t ≥ 0`): config Hi-Z, reset identity, run-mode IMEM/crossbar immutability, and disabled-lane isolation across **all 4 lanes (`lane0_st..lane3_st`)**.
-- **Plumb Studio Browser Playground Verification (`make verify-playground`):** **56,067 cycles** across 4 flagship demos (incl. full 29,050-cycle 10BASE-T Ethernet) match compiled Lean 4 `plumb-golden` with **0 divergences**.
-- **ULX3S 85F FPGA P&R (`nextpnr-ecp5`):** **`46.26 MHz`** (`PASS` at `25.00 MHz`), `13%` LUT4s (`11,570/83,640`), `5%` DFFs (`4,687/83,640`).
+  - **Typical (`1.20 V, 25 °C`):** `32,688` stdcells (`4,808` `sg13cmos5l_dfrbpq_1` DFFs + `27,880` comb), **`470,353.3 µm²` (`0.470 mm²`, `38.4%` of `8×4` `1.225 mm²` area)**, worst-case delay **`7.73 ns`** (**`+12.27 ns` setup slack @ 50 MHz**, **`129.4 MHz`** pre-layout Fmax).
+  - **Worst-Case Slow (`1.08 V, 125 °C`):** `32,582` stdcells (`4,808` DFFs + `27,774` comb), **`469,888.1 µm²` (`0.470 mm²`, `38.4%` of `8×4`)**, worst-case delay **`12.13 ns`** (**`+7.87 ns` setup slack @ 50 MHz**, **`82.4 MHz`** pre-layout Fmax).
+- **7/7 Yosys SAT Proofs (`test/run_yosys_checks.sh`):** Combinational & temporal-induction SAT equivalence across `PlumbLaneStep`, `PlumbCodecStep`, `PlumbPinXbar`, `PlumbEventXbar`, `PlumbRxFifo`, sequential `PlumbLane`/`PlumbCodec`, and `rtl/gen/plumb_design.sv` ≡ `src/*.sv`.
+- **SymbiYosys (`abc pdr`, `mode prove`):** `Property proved. Time = 2.23 sec — DONE (PASS, rc=0)` proving all **21/21** safety assertions unboundedly (`∀ t ≥ 0`): config Hi-Z, reset identity, **4× FIFO non-overflow (`cnt <= 4`)**, run-mode IMEM/crossbar/`stream_en` immutability, and disabled-lane isolation across **all 4 lanes (`lane0_st..lane3_st`)**.
+- **Plumb Studio Browser Playground Verification (`make verify-playground`):** **98,283 cycles** across 6 flagship demos (incl. live-stream 10BASE-T Ethernet & CAN 2.0A) match compiled Lean 4 `plumb-golden` with **0 divergences**.
+- **ULX3S 85F FPGA P&R (`nextpnr-ecp5`):** **`49.22 MHz`** (`PASS` at `25.00 MHz`), `14%` LUT4s, `5%` DFFs (`4,808/83,640`).
