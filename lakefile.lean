@@ -5,7 +5,7 @@ package «plumb» where
   version := v!"0.2.0"
 
 require «lambda-hdl» from git
-  "https://github.com/unbalancedparentheses/lambda-hdl.git" @ "9fa7c3bae30b4b9c50eeff41285340f3c97c27e6"
+  "https://github.com/unbalancedparentheses/lambda-hdl.git" @ "b63c7168c871918af8c55eae430ab80e17771f2d"
 
 @[default_target]
 lean_lib «Plumb» where

@@ -4,6 +4,14 @@
 
 ---
 
+## [0.7.2] — 2026-11-28 — Updated `lambda-hdl` Dependency to `v0.14.0` (`b63c716`)
+
+- Updated [`lakefile.lean`](./lakefile.lean) & [`lake-manifest.json`](./lake-manifest.json) from `lambda-hdl` `9fa7c3b` → **`v0.14.0` (`b63c7168c871918af8c55eae430ab80e17771f2d`)** (bringing verified DAG CSE, verified DCE, full N-rule ORAAT, HAssume/SMT2, multi-clock CDC, and compiled arcilator C++).
+- Re-built all 109 Lake jobs cleanly with zero breaking changes, re-emitted `rtl/gen/` + synced `src/*.sv`: **`src/*.sv` is 100% bit-identical (`0` bytes changed)**, preserving our exact routed IHP 130nm CMOS5L GDS (`0` DRC, `0` LVS, `10/10` precheck, `18/18` power-aware `GL_TEST`).
+- Re-verified **50/50 Lean 4 proofs (`0 sorryAx`)**, **7/7 Yosys SAT**, **21/21 SymbiYosys `abc pdr`**, **18/18 Verilator cocotb tests**, and **13/13 `make submission-check`**.
+
+---
+
 ## [0.7.1] — 2026-11-28 — 50/50 Lean Proofs (All 4 Concrete Protocols Certified), Live-Stream `"JANE STREET!"` `.pcap` + CAN/ETH SVGs, Competition Write-Up & `make submission-check`
 
 1. **50/50 Machine-Checked Lean 4 Theorems (`0 sorryAx`):** Extended `lean/Plumb/Concrete.lean` + `AxiomAudit.lean` with certified compilation and bit-exact ROM equivalence proofs (`∀ b : BitVec 8`) for **all 4 Concrete protocols** (`uartTxCon`, `spiMasterCon`, `i2cMasterCon`, `ws2812Con`), composing directly with the proven hardware wire-waveform theorems in `FirmwareProofs.lean`.

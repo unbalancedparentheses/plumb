@@ -299,32 +299,32 @@ circuit PlumbCore :
     connect imem0.r.addr, bits(lane0_st, 5, 0)
     connect imem0.w.clk, clock
     connect imem0.w.en, and(and(cfg_commit, eq(cfg_opcode, UInt<4>(1))), eq(bits(cfg_next_w, 25, 24), UInt<2>(0)))
-    connect imem0.w.mask, UInt<1>(1)
     connect imem0.w.addr, bits(cfg_next_w, 21, 16)
+    connect imem0.w.mask, UInt<1>(1)
     connect imem0.w.data, bits(cfg_next_w, 15, 0)
     connect imem1.r.clk, clock
     connect imem1.r.en, UInt<1>(1)
     connect imem1.r.addr, bits(lane1_st, 5, 0)
     connect imem1.w.clk, clock
     connect imem1.w.en, and(and(cfg_commit, eq(cfg_opcode, UInt<4>(1))), eq(bits(cfg_next_w, 25, 24), UInt<2>(1)))
-    connect imem1.w.mask, UInt<1>(1)
     connect imem1.w.addr, bits(cfg_next_w, 21, 16)
+    connect imem1.w.mask, UInt<1>(1)
     connect imem1.w.data, bits(cfg_next_w, 15, 0)
     connect imem2.r.clk, clock
     connect imem2.r.en, UInt<1>(1)
     connect imem2.r.addr, bits(lane2_st, 5, 0)
     connect imem2.w.clk, clock
     connect imem2.w.en, and(and(cfg_commit, eq(cfg_opcode, UInt<4>(1))), eq(bits(cfg_next_w, 25, 24), UInt<2>(2)))
-    connect imem2.w.mask, UInt<1>(1)
     connect imem2.w.addr, bits(cfg_next_w, 21, 16)
+    connect imem2.w.mask, UInt<1>(1)
     connect imem2.w.data, bits(cfg_next_w, 15, 0)
     connect imem3.r.clk, clock
     connect imem3.r.en, UInt<1>(1)
     connect imem3.r.addr, bits(lane3_st, 5, 0)
     connect imem3.w.clk, clock
     connect imem3.w.en, and(and(cfg_commit, eq(cfg_opcode, UInt<4>(1))), eq(bits(cfg_next_w, 25, 24), UInt<2>(3)))
-    connect imem3.w.mask, UInt<1>(1)
     connect imem3.w.addr, bits(cfg_next_w, 21, 16)
+    connect imem3.w.mask, UInt<1>(1)
     connect imem3.w.data, bits(cfg_next_w, 15, 0)
     connect fifo0_st, u_fifo0_next_state
     connect fifo1_st, u_fifo1_next_state
