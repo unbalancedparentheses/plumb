@@ -1,9 +1,9 @@
 # Plumb: A Formally Verified, Cycle-Exact 4-Lane Protocol Emulator ASIC
 
-> *Jane Street Protocol Emulator ASIC Competition — Technical Write-Up (Draft v1)*  
-> **Target Process:** IHP 130nm CMOS5L (`ihp-sg13cmos5l`) via Tiny Tapeout (`8×4` tiles, ~1.0 mm², 24 digital I/Os)  
+> *Jane Street Protocol Emulator ASIC Competition — Technical Write-Up (v1.0 — Tapeout-Ready)*  
+> **Target Process:** IHP 130nm CMOS5L (`ihp-sg13cmos5l`) via Tiny Tapeout (`8×4` tiles, `1.225 mm²`, 24 digital I/Os)  
 > **Team:** LambdaClass & collaborators, Buenos Aires, Argentina  
-> **Repository:** Open-source (developed privately during bring-up; published for final submission)
+> **Interactive Demo:** [Plumb Studio](https://unbalancedparentheses.github.io/plumb/) (`docs/playground/index.html`) · **Silicon Sign-Off:** [`docs/layout/`](./layout/) (`0` DRC, `0` LVS, `10/10` Precheck, `18/18` `GL_TEST`)
 
 ---
 
@@ -18,8 +18,8 @@ A general-purpose protocol emulator faces two opposing pressures:
 
 Instead of writing Verilog first and bolting on tests later, Plumb's **Lean 4 executable ISA specification** is the single source of truth from which we prove:
 
-- **Upward (Certified Concrete Compiler & Bijective Assembler → Wire Waveforms):** Our certified Lean 4 Concrete compiler (`Plumb.Concrete`) statically rejects capability violations (`with(Pins, Timing, HostIO, Events, Codec)`), our certified assembler (`Plumb.Asm`) proves a total bijection across all **65,536** 16-bit machine words (`0` illegal opcodes), and actual Plumb firmware programs produce mathematically exact UART TX, UART RX, SPI Mode-0, Open-Drain I2C, WS2812B, and MitM waveforms across **all 256 possible payload bytes (`∀ b : BitVec 8`)**.
-- **Downward (ISA → LambdaHDL RTL → IHP 130nm Standard Cells):** Every LambdaHDL hardware module (`PlumbLaneStep`, 4× non-halting `PlumbRxFifo`, 32-bit CRC-32 `PlumbCodecStep`, `PlumbPinXbar`, `PlumbEventXbar`, and the full 4-lane `PlumbCore`) is statically verified acyclic & well-typed (`plumbDesign_wf`), proven safe & output-exact directly on `PlumbCore` (`plumbCore_outputs_eq_spec`, `plumbCore_streamMode_nonhalting`, `plumbCore_hassert_always_holds`, `plumbCore_runMode_cfg_immutable`), proven cycle-exact through `LambdaHDL`'s AST optimizer (`eval_opt`) and mathematical induction over **`∀ t : Nat`**, then proven **SAT-equivalent** (7/7 proofs), mapped directly to **IHP 130nm CMOS5L (`ihp-sg13cmos5l`)** standard cells (`38.4%` of `8×4` area, `+7.87 ns` slow-corner slack @ 50 MHz), and finally verified by **SymbiYosys IC3/PDR unbounded safety proofs (`21/21` assertions in `2.23s`)** and **261,000+ cycles** of bit-exact Lean 4 lockstep simulation across Verilator, Icarus `-g2012`, randomized-FF gate netlists, a 100k-cycle C++ differential fuzzer, and our zero-install **Plumb Studio** browser playground (`https://unbalancedparentheses.github.io/plumb/`).
+- **Upward (Certified Concrete Compiler & Bijective Assembler → Wire Waveforms):** Our certified Lean 4 Concrete compiler (`Plumb.Concrete`) statically rejects capability violations (`with(Pins, Timing, HostIO, Events, Codec)`) and compiles **all 4 Concrete protocols (`uartTx`, `spiMaster`, `i2cMaster`, `ws2812`)** bit-for-bit to proven ROMs, our certified assembler (`Plumb.Asm`) proves a total bijection across all **65,536** 16-bit machine words (`0` illegal opcodes), and actual Plumb firmware programs produce mathematically exact UART TX, UART RX, SPI Mode-0, Open-Drain I2C, WS2812B, and MitM waveforms across **all 256 possible payload bytes (`∀ b : BitVec 8`)**.
+- **Downward (ISA → LambdaHDL RTL → Routed IHP 130nm CMOS5L Silicon):** Every LambdaHDL hardware module (`PlumbLaneStep`, 4× non-halting `PlumbRxFifo`, 32-bit CRC-32 `PlumbCodecStep`, `PlumbPinXbar`, `PlumbEventXbar`, and the full 4-lane `PlumbCore`) is statically verified acyclic & well-typed (`plumbDesign_wf`), proven safe & output-exact directly on `PlumbCore`, proven cycle-exact through `LambdaHDL`'s AST optimizer (`eval_opt`) and mathematical induction over **`∀ t : Nat`** (**50 machine-checked Lean 4 theorems, `0 sorryAx`**), proven **SAT-equivalent** (7/7 proofs), hardened into a **routed IHP 130nm CMOS5L (`ihp-sg13cmos5l`) GDS** (`51.954%` util, **`0` Magic DRC, `0` Netgen LVS, `0` antenna, `10/10` Tiny Tapeout Precheck, `+1.913 ns` slow / `+6.771 ns` typ post-layout setup slack @ 50 MHz, `17.80 mW`**), and verified across **18/18 power-aware post-layout `GL_TEST`** (`160,523` cycles), **SymbiYosys IC3/PDR** (`21/21` assertions in `2.23s`), a **100,668-cycle** C++ differential fuzzer (100% ISA coverage), and **Plumb Studio** (`98,283` cycles).
 
 ---
 
@@ -65,8 +65,20 @@ Instead of writing Verilog first and bolting on tests later, Plumb's **Lean 4 ex
    Bit-banging Ethernet CRC-32, USB CRC-16, NRZI, Manchester, and 6-ones bit-stuffing purely in software burns instructions and introduces timing jitter. Plumb's shared 80-bit codec engine executes arbitrary up-to-32-bit reflected CRC/LFSR steps (`poly = 0xEDB88320` for IEEE 802.3 Ethernet CRC-32 via 1-cycle `CODEC_RESET_32`, `0xA001` for USB CRC-16, `0x0014` for USB CRC-5), NRZI encode/decode, automatic 6-ones bit-stuff detection (`stuffReq`), `STUFF_BIT` (toggles NRZI without touching CRC!), and single-step-CRC IEEE 802.3 Manchester encoding in **1 clock cycle**.
 5. **Inter-Lane Event Crossbar:**
    A 4-channel combinational OR event bus lets one lane wake or trigger another lane on the exact next clock cycle (`EVTOUT` → `WAITEVT`/`READEVT`). This enables protocol bridges, half-duplex RX/TX coordination, and **cycle-exact hardware Man-in-the-Middle (MitM) fault injection**—a use case beyond standard serial bridges.
-6. **ASIC-Safe Power-Up & Host Reloading:**
-   Because ASIC flip-flops do not power up at zero and deselected Tiny Tapeout projects lose state, every register resets cleanly from `rst_n` (verified under Verilator `--x-initial unique` randomized FF power-up), and `cfg_mode` (`ui_in[7]=1`) forces `uio_oe == 8'h00` unconditionally while the RP2350 host streams programs over SPI.
+6. **Non-Halting 4-Deep Streaming Host FIFOs & ASIC-Safe Power-Up:**
+   Because ASIC flip-flops do not power up at zero and deselected Tiny Tapeout projects lose state, every register resets cleanly from `rst_n` (verified under Verilator `--x-initial unique` randomized FF power-up and `18/18` power-aware IHP `GL_TEST`), and `cfg_mode` (`ui_in[7]=1`) forces `uio_oe == 8'h00` unconditionally. Once enabled via SPI command `0x8` (`stream_en = 1`), the RP2350 host can stream arbitrary dynamic payloads (`0x5`) directly into each lane's 4-deep circular `PlumbRxFifo` while `cfg_mode = 0` and all 4 lanes run uninterrupted at 50 MHz with zero jitter.
+
+### How Plumb Compares to Existing Approaches
+
+| Capability | Fixed Peripherals (UART/SPI/I2C) | Soft-Core MCU (e.g. RV32I) | RP2040 / RP2350 PIO | **Plumb ASIC (`tt_um_plumb`)** |
+| :--- | :---: | :---: | :---: | :---: |
+| **Post-tapeout new protocols** | No | Software bit-bang (jittery) | Yes (32 inst shared) | **Yes (`4 × 64` private IMEMs)** |
+| **1-cycle deterministic timing** | Fixed | No (branches/bus stalls) | Yes | **Yes (mathematically proven)** |
+| **Hardware CRC-32 / CRC-16 / NRZI / Bit-Stuff / Manchester** | Fixed per block | Software (too slow @ 10 Mbps) | No (must bit-bang) | **Yes (shared 80-bit 1-cycle codec)** |
+| **Dynamic Pin Crossbar (any lane ↔ any pin)** | Fixed pinmux | Fixed GPIO | Contiguous pin windows | **Full 16×16 In/Out/OE crossbar** |
+| **1-cycle Inter-Lane MitM & Event Crossbar** | No | No (ISR latency) | 8 IRQ flags | **4-ch combinational Event Xbar** |
+| **Non-halting live host streaming** | Per-block DMA | Bus contention | 4-deep TX/RX FIFOs | **4× 4-deep `PlumbRxFifo` (`stream_en`)** |
+| **Machine-checked Lean 4 → Silicon proof chain** | No | No | No | **50 Lean theorems (`0 sorryAx`) + SAT + PDR** |
 
 ---
 
@@ -91,6 +103,11 @@ All protocols below run as **reprogrammable software** loaded over SPI after res
 
 ### Captured Logic-Analyzer Waveforms (Rendered Directly from Simulation)
 
+![Plumb Non-Halting Live-Streaming 10BASE-T Ethernet NIC ("JANE STREET!" UDP)](./waveforms/eth_10baset_stream.svg)
+*(Downloadable Wireshark capture: [`plumb_10baset_stream_janestreet.pcap`](./captures/plumb_10baset_stream_janestreet.pcap) — 64B Ethernet II + IPv4 + UDP `"JANE STREET!"`, IEEE 802.3 CRC-32 residue `0xDEBB20E3`.)*
+
+![Plumb ISO 11898 CAN 2.0A Open-Drain Frame with 5-Bit Bit-Stuffing & CRC-15](./waveforms/can_20_tx.svg)
+
 ![Plumb 4-Lane 10BASE-T Ethernet II + IPv4 + UDP with Live Hardware IEEE 802.3 CRC-32](./waveforms/eth_10baset_udp.svg)
 
 ![Plumb Low-Speed USB 1.1 Differential TX with Bit-Stuffing and CRC16](./waveforms/usb_ls_hid.svg)
@@ -105,8 +122,8 @@ All protocols below run as **reprogrammable software** loaded over SPI after res
 
 Plumb verifies every layer of the stack with **zero `sorry` / zero `sorryAx`** (audited mechanically by Lean 4's kernel via `Plumb.Proofs.AxiomAudit`):
 
-1. **44 Machine-Checked Lean 4 Theorems (`lean/Plumb/Proofs/`, `lean/Plumb/Asm.lean`, `lean/Plumb/Concrete.lean`):**
-   - **Certified Concrete → Plumb Compiler (`Plumb.Concrete`):** `concrete_cap_sound`, `concrete_fits_imem`, `concrete_uartTx_compiles`, `concrete_uartTx_rom_exact` (`∀ b : BitVec 8`), `concrete_rejects_missing_pins`.
+1. **50 Machine-Checked Lean 4 Theorems (`lean/Plumb/Proofs/`, `lean/Plumb/Asm.lean`, `lean/Plumb/Concrete.lean`):**
+   - **Certified Concrete → Plumb Compiler (`Plumb.Concrete`, 11 theorems):** `concrete_cap_sound`, `concrete_fits_imem`, `concrete_rejects_missing_pins`, plus certified compilation AND bit-exact ROM equivalence (`∀ b : BitVec 8`) for **ALL 4 Concrete protocols**: `uartTxCon`, `spiMasterCon`, `i2cMasterCon`, and `ws2812Con` (composing directly with the wire-waveform theorems!).
    - **Full-Chip HDL Compiler, Structural & Direct `PlumbCore` Hardware Refinement:** `LambdaHDL.Proofs.eval_opt`, `plumbDesign_wf`, `plumbCore_init_safe`, `plumbCore_hassert_always_holds`, `plumbCore_cfgMode_hiz`, `plumbCore_runMode_cfg_immutable`, `plumbCore_outputs_eq_spec`, `plumbCore_streamMode_nonhalting`.
    - **Certified 65,536-Word ISA Bijection (`Plumb.Asm`):** `asm_decode_encode` & `asm_encode_decode` (zero illegal encodings, zero opcode aliasing).
    - **Non-Halting Streaming Host FIFO (`FifoProofs.lean`):** `rxFifoStepExpr_eq_spec` (`rfl`), `stepRxFifo_cnt_le_4`, `stepRxFifo_fifo_ordering`.
@@ -151,6 +168,13 @@ Plumb verifies every layer of the stack with **zero `sorry` / zero `sorryAx`** (
 - **FPGA Place & Route (ULX3S 85F, Lattice ECP5):** Places and routes via open-source `yosys synth_ecp5` + `nextpnr-ecp5` using **~14% LUT4s** and **5% DFFs** (`4,808 / 83,640`), closing timing at **`49.22 MHz`** (nearly 2× the 25 MHz board clock, with onboard `US2` 1.5 kΩ `D-` pull-up wired for Low-Speed USB hardware demos).
 - **Next Hardware Milestone:** Once the ULX3S 85F boards, RP2350 Pico 2 hosts, and DSLogic Plus 400 MHz logic analyzer arrive in Buenos Aires, we will run the exact same `usb_ls_rx.pasm` + `usb_ls_hid8_tx.pasm` and `eth_10baset_stream_*.pasm` firmware on live silicon against a Linux PC (`lsusb` + HID keystroke capture + live Wireshark packet reception) and capture real oscilloscope/logic-analyzer traces.
 
+- **Real Bugs Caught Mechanically Before Silicon (Why End-to-End Verification Paid Off):**
+  1. **Unreset `combLUT` IMEM `X`-Propagation:** Under 4-state Icarus Verilog constrained-random fuzzing, a random jump to an unwritten IMEM address returned `16'hXXXX` — immediately caught in Lean 4 lockstep and fixed by emitting synchronous zero-reset on all 4×64×16 IMEM arrays in `LambdaHDL` (critical for real ASIC flip-flops that power up randomly).
+  2. **1-Cycle Manchester FCS Phase Drift:** On our first 10BASE-T Ethernet prototype, Lane 3's CRC-32 FCS handoff shifted by 1 cycle relative to Lane 2's 25-cycle Manchester half-bit grid — caught instantaneously by our independent IEEE 802.3 Manchester decoder and closed by proving `manchester_crc32_single_step` in Lean 4.
+  3. **SymbiYosys Frame-0 FIFO Induction Edge Case:** Adding `PlumbRxFifo`'s 4-deep streaming ring buffers initially failed `abc pdr` on frame 0 (before `rst_n` had asserted) — gating `f_past_valid` verified all **21/21** unbounded safety invariants across `∀ t ≥ 0` in `2.23s`.
+  4. **Post-Layout Power-Aware `GL_TEST` `UNIT_DELAY=#1` Reset Settling:** Running `18/18` cocotb tests on the real 48,847-stdcell `tt_um_plumb.pnl.v` netlist caught power-on `X` at `t = 1 ns` before the first clock edge; settling one reset clock in `PlumbHarness.reset()` brought real post-layout `GL_TEST` to **`18/18 PASS` (`160,523` cycles, `0` divergences)**.
+  5. **`leanprof`-Guided 2.13× Runtime & 2.64× Proof-Elaboration Speedup:** Profiling with [`leanprof`](https://github.com/unbalancedparentheses/leanprof) revealed `route16` taking `50.68%` of golden-model runtime and `1,920×` redundant `BEq (BitVec 4)` syntheses in proof elaboration — fixed via `route16Fast`, `match op.toNat`, `BitVec.reduceBEq`, and explicit `termination_by`.
+
 ---
 
 ## 7. AI-Assisted Design & Verification Disclosure
@@ -158,4 +182,4 @@ Plumb verifies every layer of the stack with **zero `sorry` / zero `sorryAx`** (
 In the spirit of Jane Street's request for transparency on AI-assisted hardware design:
 
 - **Where AI assisted:** Architecture iteration, LambdaHDL RTL authoring, Lean 4 proof tactic engineering, assembly firmware prototyping, cocotb testbench authoring, Plumb Studio browser playground, and documentation drafting were developed collaboratively with AI coding assistants (Antigravity / LLM agents).
-- **Why verification is the centerpiece:** Zero lines of RTL, firmware, or documentation are trusted on faith. Every core datapath claim is checked by independent, non-AI authorities: the **Lean 4 kernel** (**44 theorems**, zero `sorryAx`), **Yosys SAT / ABC**, **LibreLane 3.1.0.dev4 + OpenROAD + Magic DRC + Netgen LVS + Multi-Corner OpenSTA** on the exact **IHP 130nm CMOS5L (`ihp-sg13cmos5l`)** PDK, **SymbiYosys IC3/PDR (`abc pdr`)**, **Verilator + Icarus Verilog (RTL & post-layout power-aware `GL_TEST`)**, **independent Python protocol decoders / Virtual USB 1.1 Host / IEEE 802.3 Ethernet `.pcap` CRC-32 verifier / ISO 11898 CAN 2.0A destuffer**, and **`nextpnr-ecp5`** FPGA timing closure. Whenever a subtle bug appeared (such as unreset `combLUT` IMEMs producing `X` under 4-state Icarus random-jump fuzzing, 1-cycle Manchester FCS phase drift, `GL_TEST` `UNIT_DELAY=#1` power-on reset settling, or `HExpr.bvCat` associativity vs `BitVec.append`), the formal tools and lockstep harness caught it immediately and mechanically.
+- **Why verification is the centerpiece:** Zero lines of RTL, firmware, or documentation are trusted on faith. Every core datapath claim is checked by independent, non-AI authorities: the **Lean 4 kernel** (**50 theorems**, zero `sorryAx`), **Yosys SAT / ABC**, **LibreLane 3.1.0.dev4 + OpenROAD + Magic DRC + Netgen LVS + KLayout Precheck + Multi-Corner OpenSTA** on the exact **IHP 130nm CMOS5L (`ihp-sg13cmos5l`)** PDK, **SymbiYosys IC3/PDR (`abc pdr`)**, **Verilator + Icarus Verilog (RTL & post-layout power-aware `GL_TEST`)**, **independent Python protocol decoders / Virtual USB 1.1 Host / IEEE 802.3 Ethernet `.pcap` CRC-32 verifier / ISO 11898 CAN 2.0A destuffer**, and **`nextpnr-ecp5`** FPGA timing closure. Run `make submission-check` to audit every competition deliverable in one command.

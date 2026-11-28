@@ -1,4 +1,4 @@
-.PHONY: all lean emit sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat formal synth-ihp verify-playground fpga-ulx3s clean
+.PHONY: all lean emit sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat formal synth-ihp verify-playground submission-check fpga-ulx3s clean
 
 all: lean emit sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k yosys-sat gate-sim formal
 
@@ -54,6 +54,9 @@ synth-ihp:
 
 verify-playground:
 	node scripts/verify_playground.mjs
+
+submission-check:
+	python3 scripts/submission_check.py
 
 fpga-ulx3s:
 	./fpga/ulx3s/build_ulx3s.sh

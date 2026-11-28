@@ -4,6 +4,15 @@
 
 ---
 
+## [0.7.1] — 2026-11-28 — 50/50 Lean Proofs (All 4 Concrete Protocols Certified), Live-Stream `"JANE STREET!"` `.pcap` + CAN/ETH SVGs, Competition Write-Up & `make submission-check`
+
+1. **50/50 Machine-Checked Lean 4 Theorems (`0 sorryAx`):** Extended `lean/Plumb/Concrete.lean` + `AxiomAudit.lean` with certified compilation and bit-exact ROM equivalence proofs (`∀ b : BitVec 8`) for **all 4 Concrete protocols** (`uartTxCon`, `spiMasterCon`, `i2cMasterCon`, `ws2812Con`), composing directly with the proven hardware wire-waveform theorems in `FirmwareProofs.lean`.
+2. **New Wireshark `.pcap` & Publication SVG Waveforms (`make waveforms`):** Generated [`docs/captures/plumb_10baset_stream_janestreet.pcap`](./docs/captures/plumb_10baset_stream_janestreet.pcap) (live-streamed 64B Ethernet II + IPv4 + UDP `"JANE STREET!"`, IEEE 802.3 CRC-32 residue `0xDEBB20E3`), [`docs/waveforms/eth_10baset_stream.svg`](./docs/waveforms/eth_10baset_stream.svg), and [`docs/waveforms/can_20_tx.svg`](./docs/waveforms/can_20_tx.svg).
+3. **Final Competition Polish (`docs/info.md` & `docs/WRITEUP.md`):** Updated Tiny Tapeout's official `docs/info.md` datasheet with the real die shot, `stream_en` (`0x8`), 10BASE-T/CAN external hardware notes, and post-layout IHP 130nm sign-off; expanded `docs/WRITEUP.md` with an architectural comparison table (vs fixed peripherals, RV32I soft-cores, and RP2040/RP2350 PIO) and a *"Real Bugs Caught Mechanically"* verification war-story section.
+4. **One-Command Deliverable Audit (`make submission-check`, `scripts/submission_check.py`):** Mechanically verifies `info.yaml`, all docs, `0` DRC / `0` LVS / `0` antenna / positive multi-corner OpenSTA in `metrics.json`, `10/10 ✅` Tiny Tapeout Precheck, both Wireshark `.pcap` CRC-32 residues, all 6 SVG waveforms, strict Verilator lint, `50/50` Lean theorems (`0 sorryAx`), assembler match, and `98,283`-cycle Plumb Studio bit-exactness. Zero RTL changes (`src/*.sv` frozen).
+
+---
+
 ## [0.7.0] — 2026-11-28 — Real Routed IHP 130nm CMOS5L GDS (`0` DRC · `0` LVS), 10/10 Tiny Tapeout Precheck, Multi-Corner OpenSTA, 18/18 Power-Aware `GL_TEST` & Real Silicon Die Shot
 
 ### Tapeout-Ready Physical Silicon Sign-Off (`LibreLane 3.1.0.dev4`, `ihp-sg13cmos5l`, `8×4` Tiles)

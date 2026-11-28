@@ -13,7 +13,7 @@ nix develop --command make fpga-ulx3s   # ULX3S ECP5-85F synthesis + P&R
 
 ---
 
-## 1. Machine-Checked Lean 4 Proof Suite (44 Headline Theorems — `0 sorry`, `0 sorryAx`)
+## 1. Machine-Checked Lean 4 Proof Suite (50 Headline Theorems — `0 sorry`, `0 sorryAx`)
 
 Audited mechanically by the Lean 4 kernel via [`lean/Plumb/Proofs/AxiomAudit.lean`](../lean/Plumb/Proofs/AxiomAudit.lean):
 
@@ -34,6 +34,9 @@ Audited mechanically by the Lean 4 kernel via [`lean/Plumb/Proofs/AxiomAudit.lea
 | `Plumb.Concrete` | `concrete_uartTx_compiles` | **Certified Concrete compilation:** `uartTxCon b` compiles cleanly to exact 9 instructions for ALL 256 bytes `b` |
 | `Plumb.Concrete` | `concrete_uartTx_rom_exact` | **Certified Concrete ROM equivalence:** compiled `uartTxCon b` emits exact cycle-locked 8N1 UART machine words for ALL `b : BitVec 8` |
 | `Plumb.Concrete` | `concrete_rejects_missing_pins` | **Certified negative capability test:** omitting `Pins` causes `compile` to return `none` |
+| `Plumb.Concrete` | `concrete_spiMaster_compiles` & `concrete_spiMaster_rom_exact` | **Certified Concrete SPI Master (`∀ b : BitVec 8`):** compiles to exact 10 instructions matching `spiMasterRom b` bit-for-bit |
+| `Plumb.Concrete` | `concrete_i2cMaster_compiles` & `concrete_i2cMaster_rom_exact` | **Certified Concrete Open-Drain I2C (`∀ b : BitVec 8`):** compiles to exact 15 instructions matching `i2cMasterRom b` bit-for-bit |
+| `Plumb.Concrete` | `concrete_ws2812_compiles` & `concrete_ws2812_rom_exact` | **Certified Concrete WS2812B PWM (`∀ b : BitVec 8`):** compiles to exact 13 instructions matching `ws2812Rom b` bit-for-bit |
 | `FifoProofs` | `rxFifoStepExpr_eq_spec` | **Bit-exact `PlumbRxFifo` refinement (`rfl`):** optimized `LambdaHDL` `rxFifoStepExpr.opt` (emitted to `PlumbRxFifo.sv`) equals `stepRxFifoBits` for ALL 39-bit FIFO states & push/pop inputs |
 | `FifoProofs` | `stepRxFifo_cnt_le_4` | **Universal FIFO capacity safety:** `f.cnt ≤ 4 → (stepRxFifo f push d pop).cnt ≤ 4` across all simultaneous push/pop combinations |
 | `FifoProofs` | `stepRxFifo_fifo_ordering` | **Universal FIFO ordering:** pushing any `a, b : BitVec 8` into an empty FIFO and popping twice delivers `a` then `b` then empty |

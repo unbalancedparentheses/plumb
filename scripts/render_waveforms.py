@@ -11,6 +11,7 @@ and renders crisp, clean SVG timing diagrams into `docs/waveforms/` for `docs/WR
 """
 
 from __future__ import annotations
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -22,15 +23,18 @@ sys.path.insert(0, str(ROOT / "firmware"))
 import plumb_asm
 from rp2350_loader import (
     encode_spi_word_cycles,
+    encode_stream_spi_word_cycles,
     make_host_rx_cmd,
     make_imem_cmd,
     make_lane_en_cmd,
     make_out_xbar_cmd,
+    make_stream_en_cmd,
 )
 
 GOLDEN_BIN = ROOT / ".lake" / "build" / "bin" / "plumb-golden"
 PROG_DIR = ROOT / "firmware" / "programs"
 OUT_DIR = ROOT / "docs" / "waveforms"
+CAP_DIR = ROOT / "docs" / "captures"
 
 
 class GoldenSim:
@@ -323,11 +327,202 @@ def gen_eth_10baset_udp() -> None:
         sim.close()
 
 
+def _inet_checksum(data: bytes) -> int:
+    if len(data) % 2 == 1:
+        data += b"\x00"
+    s = sum((data[i] << 8) | data[i + 1] for i in range(0, len(data), 2))
+    while s >> 16:
+        s = (s & 0xFFFF) + (s >> 16)
+    return (~s) & 0xFFFF
+
+
+def _eth_crc32_residue(frame: bytes) -> int:
+    crc = 0xFFFFFFFF
+    for byte in frame:
+        for b in range(8):
+            bit = (byte >> b) & 1
+            if (crc ^ bit) & 1:
+                crc = (crc >> 1) ^ 0xEDB88320
+            else:
+                crc >>= 1
+    return crc
+
+
+def _build_eth_udp_60b(payload: bytes) -> bytes:
+    eth_hdr = b"\xff\xff\xff\xff\xff\xff\x02PLUMB\x08\x00"
+    udp_len = 8 + len(payload)
+    ip_total = 20 + udp_len
+    src_ip, dst_ip = bytes([192, 168, 1, 42]), bytes([192, 168, 1, 255])
+    ip_no_chk = (
+        bytes([0x45, 0x00, (ip_total >> 8) & 0xFF, ip_total & 0xFF, 0x13, 0x37, 0x00, 0x00, 64, 17, 0, 0])
+        + src_ip
+        + dst_ip
+    )
+    ip_chk = _inet_checksum(ip_no_chk)
+    ip_hdr = ip_no_chk[:10] + bytes([(ip_chk >> 8) & 0xFF, ip_chk & 0xFF]) + ip_no_chk[12:]
+    udp_no_chk = bytes([0x1F, 0x90, 0x1F, 0x90, (udp_len >> 8) & 0xFF, udp_len & 0xFF, 0, 0]) + payload
+    pseudo = src_ip + dst_ip + bytes([0, 17, (udp_len >> 8) & 0xFF, udp_len & 0xFF])
+    udp_chk = _inet_checksum(pseudo + udp_no_chk) or 0xFFFF
+    udp_seg = udp_no_chk[:6] + bytes([(udp_chk >> 8) & 0xFF, udp_chk & 0xFF]) + payload
+    frame = eth_hdr + ip_hdr + udp_seg
+    return frame + bytes(60 - len(frame))
+
+
+def _write_pcap(path: Path, frame64: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ghdr = struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+    phdr = struct.pack("<IIII", 1795800000, 0, len(frame64), len(frame64))
+    path.write_bytes(ghdr + phdr + frame64)
+
+
+def gen_eth_10baset_stream() -> None:
+    sim = GoldenSim()
+    try:
+        sim.reset()
+        sim.load_pasm(2, "eth_10baset_stream_tx.pasm")
+        sim.load_pasm(3, "eth_10baset_stream_fcs.pasm")
+        msg = b"JANE STREET!"
+        frame60 = _build_eth_udp_60b(msg)
+        for b in frame60[:3]:
+            sim.send_cmd(make_host_rx_cmd(2, b))
+        sim.send_cmd(make_stream_en_cmd(True))
+        sim.send_cmd(make_lane_en_cmd(0b1100))
+
+        stream_ui = [0x00] * 29500
+        for idx, b in enumerate(frame60[3:]):
+            start_c = 3400 + idx * 400
+            for k, ui_val in enumerate(encode_stream_spi_word_cycles(make_host_rx_cmd(2, b), 0)):
+                stream_ui[start_c + k] = ui_val
+
+        tx_trace = []
+        spi_clk_w, txp_w, txn_w, oe2_w, oe3_w = [], [], [], [], []
+        w_start, w_end = 26600, 29050
+        for t in range(29500):
+            _, uio_o, uio_oe = sim.step(1, stream_ui[t], 0x00)
+            oe2 = 1 if (uio_oe & 0x3) == 0x3 else 0
+            oe3 = 1 if ((uio_oe >> 4) & 0x3) == 0x3 else 0
+            if oe2:
+                txp, txn = (uio_o >> 0) & 1, (uio_o >> 1) & 1
+            elif oe3:
+                txp, txn = (uio_o >> 4) & 1, (uio_o >> 5) & 1
+            else:
+                txp, txn = 0, 0
+            tx_trace.append((txp, txn))
+            if w_start <= t < w_end and (t - w_start) % 5 == 0:
+                spi_clk_w.append((stream_ui[t] >> 6) & 1)
+                txp_w.append(txp)
+                txn_w.append(txn)
+                oe2_w.append(oe2)
+                oe3_w.append(oe3)
+
+        # Decode and verify full 64B Ethernet frame + export real Wireshark .pcap!
+        first_idx = next(i for i, (p, n) in enumerate(tx_trace) if p != n)
+        bits = [tx_trace[first_idx + k * 50 + 37][0] for k in range(72 * 8)]
+        raw = bytes(sum(bits[i * 8 + b] << b for b in range(8)) for i in range(72))
+        assert raw[:8] == b"\x55" * 7 + b"\xd5"
+        frame64 = raw[8:]
+        assert frame64[:60] == frame60
+        assert _eth_crc32_residue(frame64) == 0xDEBB20E3
+        pcap_path = CAP_DIR / "plumb_10baset_stream_janestreet.pcap"
+        _write_pcap(pcap_path, frame64)
+        print(f"Exported {pcap_path.relative_to(ROOT)} (64B Eth+IPv4+UDP {msg!r}, CRC32 residue=0xDEBB20E3)")
+
+        handoff_x = (27225 - w_start) // 5
+        tp_idl_x = (28825 - w_start) // 5
+        render_svg(
+            "Plumb Non-Halting Live-Streaming 10BASE-T NIC (stream_en=1, Dynamic 'JANE STREET!' UDP)",
+            "0 bytes hardcoded in IMEM | Live SPI push on ui[6:5] while Lanes 2+3 stream @ 10.000 Mbps + HW CRC-32 (0xDEBB20E3)",
+            [
+                ("Live SPI SCLK", "#a78bfa", spi_clk_w),
+                ("10BT TX+ (diff)", "#38bdf8", txp_w),
+                ("10BT TX- (diff)", "#fb7185", txn_w),
+                ("L2 Stream OE", "#34d399", oe2_w),
+                ("L3 HW-FCS OE", "#f59e0b", oe3_w),
+            ],
+            [
+                (0, handoff_x, "Live SPI -> FIFO -> Manchester", "#34d399"),
+                (handoff_x, tp_idl_x, "Lane 3: 4B HW CRC-32 FCS", "#f59e0b"),
+                (tp_idl_x, len(txp_w) - 1, "TP_IDL", "#a78bfa"),
+            ],
+            OUT_DIR / "eth_10baset_stream.svg",
+        )
+    finally:
+        sim.close()
+
+
+def _can_crc15(bits: List[int]) -> int:
+    crc = 0
+    for b in bits:
+        msb = (crc >> 14) & 1
+        crc = (crc << 1) & 0x7FFF
+        if b ^ msb:
+            crc ^= 0x4599
+    return crc
+
+
+def gen_can_20_tx() -> None:
+    sim = GoldenSim()
+    try:
+        sim.reset()
+        sim.load_pasm(2, "can_20_tx.pasm")
+        can_id, payload = 0x7C1, 0x00
+        hdr_data = (
+            [0]
+            + [(can_id >> k) & 1 for k in range(10, -1, -1)]
+            + [0, 0, 0, 0, 0, 0, 1]
+            + [(payload >> k) & 1 for k in range(7, -1, -1)]
+        )
+        crc15 = _can_crc15(hdr_data)
+        bits = hdr_data + [(crc15 >> k) & 1 for k in range(14, -1, -1)] + [1, 0, 1, 0, 1, 0]
+        frame_bytes = [sum(bits[i * 8 + k] << (7 - k) for k in range(8)) for i in range(6)]
+        for b in frame_bytes[:4]:
+            sim.send_cmd(make_host_rx_cmd(2, b))
+        sim.send_cmd(make_stream_en_cmd(True))
+        sim.send_cmd(make_lane_en_cmd(0b0100))
+
+        stream_ui = [0x00] * 1200
+        for idx, b in enumerate(frame_bytes[4:]):
+            start_c = 250 + idx * 160
+            for k, ui_val in enumerate(encode_stream_spi_word_cycles(make_host_rx_cmd(2, b), 0)):
+                stream_ui[start_c + k] = ui_val
+
+        bus_w, oe_w, spi_w = [], [], []
+        for t in range(1100):
+            _, uio_o, uio_oe = sim.step(1, stream_ui[t], 0x00)
+            assert (uio_o & 1) == 0, "CAN open-drain violation!"
+            if t % 2 == 0:
+                oe = uio_oe & 1
+                bus_w.append(0 if oe else 1)
+                oe_w.append(oe)
+                spi_w.append((stream_ui[t] >> 6) & 1)
+
+        sof_x = bus_w.index(0)
+        render_svg(
+            "Plumb ISO 11898 CAN 2.0A Open-Drain Frame (ID=0x7C1, Payload=0x00, CRC-15=0x5439)",
+            "True open-drain on uio[0] (outPin=0 always) | Exact 20 cyc/bit | Automatic 5-bit stuffing on BOTH 11111->0 & 00000->1 + live SPI FIFO",
+            [
+                ("CAN Bus (uio[0])", "#38bdf8", bus_w),
+                ("Open-Drain OE", "#fb7185", oe_w),
+                ("Live SPI SCLK", "#a78bfa", spi_w),
+            ],
+            [
+                (sof_x, sof_x + 120, "SOF + ID 0x7C1 (11111->0 stuff!)", "#38bdf8"),
+                (sof_x + 120, sof_x + 300, "DLC=1 + Data 0x00 (00000->1 stuff!)", "#34d399"),
+                (sof_x + 300, sof_x + 480, "CRC-15 (0x5439) + EOF", "#fbbf24"),
+            ],
+            OUT_DIR / "can_20_tx.svg",
+        )
+    finally:
+        sim.close()
+
+
 def main() -> None:
     gen_usb_ls_hid()
     gen_multilane_4proto()
     gen_mitm_fault()
     gen_eth_10baset_udp()
+    gen_eth_10baset_stream()
+    gen_can_20_tx()
 
 
 if __name__ == "__main__":

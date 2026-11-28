@@ -32,6 +32,12 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Concrete.concrete_uartTx_compiles
 #print axioms Plumb.Concrete.concrete_uartTx_rom_exact
 #print axioms Plumb.Concrete.concrete_rejects_missing_pins
+#print axioms Plumb.Concrete.concrete_spiMaster_compiles
+#print axioms Plumb.Concrete.concrete_spiMaster_rom_exact
+#print axioms Plumb.Concrete.concrete_i2cMaster_compiles
+#print axioms Plumb.Concrete.concrete_i2cMaster_rom_exact
+#print axioms Plumb.Concrete.concrete_ws2812_compiles
+#print axioms Plumb.Concrete.concrete_ws2812_rom_exact
 #print axioms Plumb.Proofs.route16Expr_eq_spec
 #print axioms Plumb.Proofs.route16_identity
 #print axioms Plumb.Proofs.setSel64_readback

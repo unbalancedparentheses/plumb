@@ -4,7 +4,7 @@
 
 Plumb is our entry for the [Jane Street Protocol Emulator ASIC Competition](https://blog.janestreet.com/protocol-emulator-asic-competition/) (deadline **January 18, 2027**, IHP 130nm CMOS5L via Tiny Tapeout, 8×4 tiles / ~1.0 mm²), built in Buenos Aires by the LambdaClass team and collaborators (kept in a private repo during development; open-sourced for final submission as allowed by Jane Street's rules).
 
-> *Generating designs got cheap; verifying them did not.* Plumb pairs programmable protocol silicon with a machine-checked **Lean 4** proof chain (**44 theorems, `0 sorryAx`**)—from a certified capability-checked **Concrete → Plumb** compiler (`Plumb.Concrete`) and total 65,536-word ISA bijection (`Plumb.Asm`) through the full-chip **LambdaHDL** RTL hierarchy (`PlumbCore` + 4×`PlumbLaneStep` + 4×`PlumbRxFifo` non-halting streaming FIFOs + 32-bit CRC-32 `PlumbCodecStep` + 3×`PlumbPinXbar` + `PlumbEventXbar` → SystemVerilog + FIRRTL 4.0) down to **fully routed, tapeout-ready IHP 130nm CMOS5L (`ihp-sg13cmos5l`) GDS silicon** (`8×4` tiles, `1.225 mm²`, `51.95%` utilization, **`0` Magic DRC, `0` Netgen LVS, `0` antenna, `+1.91 ns` worst-case slow-corner / `+6.77 ns` typical post-layout setup slack @ 50 MHz**, `17.80 mW`), **18/18 power-aware post-layout `GL_TEST` (`160,523` cycles, `0` divergences)**, **7 Yosys SAT** proofs, **SymbiYosys IC3/PDR** (`21/21` assertions in `2.23s`), and **100,668-cycle** differential fuzzing.
+> *Generating designs got cheap; verifying them did not.* Plumb pairs programmable protocol silicon with a machine-checked **Lean 4** proof chain (**50 theorems, `0 sorryAx`**)—from a certified capability-checked **Concrete → Plumb** compiler (`Plumb.Concrete`, certifying all 4 Concrete protocols) and total 65,536-word ISA bijection (`Plumb.Asm`) through the full-chip **LambdaHDL** RTL hierarchy (`PlumbCore` + 4×`PlumbLaneStep` + 4×`PlumbRxFifo` non-halting streaming FIFOs + 32-bit CRC-32 `PlumbCodecStep` + 3×`PlumbPinXbar` + `PlumbEventXbar` → SystemVerilog + FIRRTL 4.0) down to **fully routed, tapeout-ready IHP 130nm CMOS5L (`ihp-sg13cmos5l`) GDS silicon** (`8×4` tiles, `1.225 mm²`, `51.95%` utilization, **`0` Magic DRC, `0` Netgen LVS, `0` antenna, `10/10` Tiny Tapeout Precheck, `+1.91 ns` worst-case slow-corner / `+6.77 ns` typical post-layout setup slack @ 50 MHz**, `17.80 mW`), **18/18 power-aware post-layout `GL_TEST` (`160,523` cycles, `0` divergences)**, **7 Yosys SAT** proofs, **SymbiYosys IC3/PDR** (`21/21` assertions in `2.23s`), and **100,668-cycle** differential fuzzing.
 
 ![Plumb Routed IHP 130nm CMOS5L Silicon Die Shot (8x4 Tiny Tapeout Tiles, 1724x710 um, 0 DRC, 0 LVS)](./docs/layout/gds_render.png)
 *Real routed **IHP 130nm CMOS5L (`ihp-sg13cmos5l`)** GDS die shot (`1724.16 × 710.64 µm`, `8×4` Tiny Tapeout tiles, `51.954%` routing utilization, `48,847` active stdcells + `63,207` decap/fill, `2.428 m` wire, `319,473` vias, `0` DRC, `0` LVS, `0` antenna, `+1.913 ns` slow / `+6.771 ns` typ setup slack @ 50 MHz, `17.80 mW`). Full post-layout reports in [`docs/layout/`](./docs/layout/).*
@@ -33,6 +33,9 @@ make all
 # Synthesize to real IHP 130nm CMOS5L standard cells (`ihp-sg13cmos5l`, typ & slow 1.08V/125C STA):
 make synth-ihp
 
+# One-command Jane Street competition deliverable audit (50 proofs, lint, silicon sign-off, .pcap, SVGs, playground):
+make submission-check
+
 # Cross-verify Plumb Studio browser playground JS engine bit-for-bit vs Lean 4 golden (98,283 cycles):
 make verify-playground
 
@@ -59,7 +62,7 @@ make fpga-ulx3s
 - [CHANGELOG.md](./CHANGELOG.md) — Chronological engineering log of ideas, architecture pivots, bugs caught mechanically, and verification milestones.
 - [docs/WRITEUP.md](./docs/WRITEUP.md) — Competition technical write-up with embedded SVG logic-analyzer waveforms, proof chain, and AI disclosure.
 - [docs/layout/](./docs/layout/) — **Routed IHP 130nm CMOS5L GDS Sign-Off:** real die-shot PNG (`gds_render.png`), post-layout `metrics.json` (0 DRC, 0 LVS, 0 antenna, `+1.913 ns` slow / `+6.771 ns` typ setup slack @ 50 MHz), cell breakdown, and Verilator lint log.
-- [docs/VERIFICATION.md](./docs/VERIFICATION.md) — Complete verification report (44 Lean theorems, 18 cocotb tests incl. post-layout power-aware `GL_TEST`, 100k-cycle ISA coverage matrix, routed IHP 130nm CMOS5L GDS/STA/DRC/LVS, Yosys SAT, SymbiYosys IC3/PDR, ULX3S P&R).
+- [docs/VERIFICATION.md](./docs/VERIFICATION.md) — Complete verification report (50 Lean theorems, 18 cocotb tests incl. post-layout power-aware `GL_TEST`, 100k-cycle ISA coverage matrix, routed IHP 130nm CMOS5L GDS/STA/DRC/LVS/Precheck, Yosys SAT, SymbiYosys IC3/PDR, ULX3S P&R).
 - [docs/info.md](./docs/info.md) — Tiny Tapeout datasheet & pinout table.
 - [docs/ISA.md](./docs/ISA.md) — Frozen Plumb ISA v1 specification (16 opcodes, 15 codec commands incl. IEEE 802.3 CRC-32, host SPI protocol).
 - [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — Tiny Tapeout `tt_um_plumb` pinout, LambdaHDL hierarchical modules, and IHP 130nm CMOS5L silicon area/timing budget.
