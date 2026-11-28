@@ -4,6 +4,29 @@
 
 ---
 
+## [0.7.0] — 2026-11-28 — Real Routed IHP 130nm CMOS5L GDS (`0` DRC · `0` LVS), 10/10 Tiny Tapeout Precheck, Multi-Corner OpenSTA, 18/18 Power-Aware `GL_TEST` & Real Silicon Die Shot
+
+### Tapeout-Ready Physical Silicon Sign-Off (`LibreLane 3.1.0.dev4`, `ihp-sg13cmos5l`, `8×4` Tiles)
+1. **Full Place-and-Route GDS Hardening (`tt_tool.py --harden --pdk ihp-sg13cmos5l`):**
+   - **Die Area (`8×4` Tiny Tapeout tiles):** `1,724.16 × 710.64 µm` = **`1.225 mm²`** (`1,225,260 µm²`).
+   - **Layout & Utilization:** **`51.954%` routing utilization** (`57.76%` stdcell util), **`48,847` active stdcells** (`4,808` `sg13cmos5l_dfrbpq_1` FFs, `24,848` multi-input comb, `10,244` buffers, `4,745` hold delay cells, `249` antenna diodes) + `63,207` decap/fill = `112,054` placed instances, **`2.428 m`** routed wirelength (`2,427,926 µm`), **`319,473` vias**, **`48,400` routed nets**.
+   - **Post-Layout Multi-Corner OpenSTA @ 50 MHz (`20.0 ns` — ZERO setup & ZERO hold violations across ALL 3 corners!):**
+     - **Worst-Case Slow (`1.08 V, 125 °C`):** **`+1.913 ns`** setup slack (`55.3 MHz` post-layout Fmax) · **`+0.634 ns`** hold slack (`TNS = 0`).
+     - **Typical (`1.20 V, 25 °C`):** **`+6.771 ns`** setup slack (`+8.456 ns` reg-to-reg, `75.6 MHz` post-layout Fmax) · **`+0.305 ns`** hold slack (`TNS = 0`).
+     - **Best-Case Fast (`1.32 V, -40 °C`):** **`+8.533 ns`** setup slack (`+12.394 ns` reg-to-reg) · **`+0.118 ns`** hold slack (`TNS = 0`).
+   - **Power & IR Drop (`nom_typ_1p20V_25C` @ 50 MHz):** **`17.80 mW`** total (`14.82 mW` internal + `2.94 mW` switching + `36.5 µW` leakage), **`0.252 mV`** worst-case `VPWR` IR drop (`0.021%` of `1.20 V`), **`0` power-grid violations**.
+   - **Physical Sign-Off:** **`0` OpenROAD DRC**, **`0` Magic DRC**, **`0` illegal overlaps**, **`0` antenna violations**, **`0` Netgen LVS errors** (`0` device/net/pin/property mismatches), **`0` Verilator/Yosys warnings**.
+2. **Official Tiny Tapeout Precheck (`10/10 ✅`):**
+   - Passed all **10/10** checks (`KLayout pin label overlapping drawing`, `KLayout SG13CMOS5L DRC` BEOL/off-grid/angle/pin/forbidden/recommended, `KLayout zero area`, `KLayout Checks`, `Pin check`, `Boundary check`, `Layer check`, `Cell name check`, `Analog pin check`, `Verilog syntax check`) — archived at [`docs/layout/precheck_results.md`](./docs/layout/precheck_results.md).
+3. **Official Power-Aware Post-Layout Gate-Level Simulation (`GL_TEST` — `18/18 PASS`, `160,523` Cycles):**
+   - Ran all **18/18** cocotb protocol tests in strict Lean 4 lockstep on the actual 48,847-cell routed power-pin netlist (`tt_um_plumb.pnl.v` + `sg13cmos5l_stdcell.v` + `sg13cmos5l_udp.v` with `-DGL_TEST -DFUNCTIONAL -DUSE_POWER_PINS -DUNIT_DELAY=#1`) — **`160,523` cycles, `0` divergences vs Lean 4 `plumb-golden`!**
+   - Caught & fixed a real `GL_TEST` reset-settling edge case in `test/test_plumb.py` (`PlumbHarness.reset()` now settles 1 reset clock before sampling power-on `UNIT_DELAY=#1` outputs).
+4. **Real Silicon Die Shot Archived & Embedded Everywhere:**
+   - Rendered ultra-HD `17242×7107` die shot compressed to crisp `2400×989` PNG at [`docs/layout/gds_render.png`](./docs/layout/gds_render.png) alongside [`metrics.json`](./docs/layout/metrics.json), [`tt_stats.md`](./docs/layout/tt_stats.md), [`tt_cells.md`](./docs/layout/tt_cells.md), [`precheck_results.md`](./docs/layout/precheck_results.md), and [`verilator-lint.log`](./docs/layout/verilator-lint.log).
+   - Embedded the die shot and post-layout metrics into `README.md`, `docs/WRITEUP.md`, `docs/ARCHITECTURE.md`, `docs/VERIFICATION.md`, and a new interactive **🔬 Silicon Die Shot** modal inside **Plumb Studio** (`docs/playground/index.html`, re-verified `98,283` cycles with `0` divergences).
+
+---
+
 ## [0.6.1] — 2026-11-27 — `leanprof`-Guided Runtime (2.13×) & Proof-Elaboration (2.64×) Optimization Pass
 
 Profiled Plumb's compiled Lean 4 binaries and proof elaboration end-to-end using [`leanprof`](https://github.com/unbalancedparentheses/leanprof) (`leanprof explain --static`, `leanprof stat --auto`, `leanprof elab --heartbeats --why`, and `lean -Dprofiler=true`), confirming **0 unintended shared-value copies** across all 25 Lean modules (307 functions) and landing 5 surgical optimizations:

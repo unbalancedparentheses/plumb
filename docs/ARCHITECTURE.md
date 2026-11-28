@@ -55,7 +55,11 @@ The **entire** 4-lane chip hierarchy is written in **[LambdaHDL](https://github.
 | Pin Crossbar Config (`in_sel64`, `out_sel64`) | 128 FFs | 16×4-bit inSel + 16×4-bit outSel |
 | 4 × Non-Halting 4-Deep Host RX FIFOs (`PlumbRxFifo`) | 156 FFs | 39 FFs/lane (4×8B circular buffer + rd/wr/cnt); live SPI streaming (`stream_en`) |
 | Host SPI Loader & Control | 40 FFs | 31-bit shift reg + 5-bit cnt + `lane_en` + `rb_lane` + `stream_en` + `cfg_prev_clk` |
-| **IHP 130nm CMOS5L (`sg13cmos5l_stdcell_typ_1p20V_25C`)** | **4,808 FFs** | **`32,688` stdcells · `470,353 µm²` (`0.470 mm²`, `38.4%` of `8×4`) · `7.73 ns` delay (`+12.27 ns` slack @ 50 MHz, `129.4 MHz` pre-layout Fmax)** |
-| **IHP 130nm CMOS5L (`sg13cmos5l_stdcell_slow_1p08V_125C`)** | **4,808 FFs** | **`32,582` stdcells · `469,888 µm²` (`0.470 mm²`, `38.4%` of `8×4`) · `12.13 ns` delay (`+7.87 ns` slack @ 50 MHz, `82.4 MHz` pre-layout Fmax)** |
+| **Pre-Layout Synthesis (`sg13cmos5l_typ_1p20V_25C`)** | **4,808 FFs** | `32,688` stdcells · `470,353 µm²` (`38.4%`) · `7.73 ns` delay (`+12.27 ns` slack @ 50 MHz) |
+| **Post-Layout Routed GDS (`LibreLane 3.1.0.dev4`, `ihp-sg13cmos5l`)** | **4,808 FFs** | **`48,847` active cells** (`+63,207` decap/fill) · **`51.954%` routing util** · **`2.428 m` wire** · **`319,473` vias** · **`17.80 mW`** · **`0.252 mV` worst IR drop** |
+| **Post-Layout Multi-Corner OpenSTA @ 50 MHz (`20.0 ns`)** | **0 violations** | **Slow (`1.08 V, 125 °C`): `+1.913 ns` setup / `+0.634 ns` hold** (`55.3 MHz` Fmax) · **Typ (`1.20 V, 25 °C`): `+6.771 ns` setup (`+8.456 ns` r2r) / `+0.305 ns` hold** (`75.6 MHz` Fmax) · **Fast (`1.32 V, -40 °C`): `+8.533 ns` setup / `+0.118 ns` hold** |
+| **Physical Sign-Off (OpenROAD + Magic + Netgen)** | **100% Clean** | **`0` OpenROAD DRC · `0` Magic DRC · `0` illegal overlaps · `0` antenna violations · `0` Netgen LVS errors · `0` Verilator/Yosys warnings** |
 
-Reproduce exact IHP 130nm CMOS5L standard-cell synthesis and typ/slow pre-layout ABC STA locally with `make synth-ihp` (`scripts/synth_ihp_cmos5l.sh`).
+![Plumb Routed IHP 130nm CMOS5L Die Shot](./layout/gds_render.png)
+
+Reproduce pre-layout IHP 130nm CMOS5L synthesis locally with `make synth-ihp` (`scripts/synth_ihp_cmos5l.sh`), or full routed GDS via Tiny Tapeout LibreLane (`tt_tool.py --harden --pdk ihp-sg13cmos5l`). Full post-layout metrics, cell breakdown, and lint logs are archived in [`docs/layout/`](./layout/).

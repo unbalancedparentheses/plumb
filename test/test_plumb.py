@@ -116,6 +116,11 @@ class LockstepHarness:
         return uo_out, uio_out, uio_oe
 
     async def reset(self, cycles: int = 3) -> None:
+        self.dut.ena.value = 1
+        self.dut.rst_n.value = 0
+        self.dut.ui_in.value = 0
+        self.dut.uio_in.value = 0
+        await RisingEdge(self.dut.clk)
         for _ in range(cycles):
             await self.step(0, 0x00, 0x00)
 

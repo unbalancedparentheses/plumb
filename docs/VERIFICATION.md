@@ -1,6 +1,6 @@
 # Plumb — End-to-End Verification Report
 
-Plumb closes the full formal verification chain from **certified ISA assembly (`Plumb.Asm`) and Concrete / assembled protocol firmware waveforms** down through the **Lean 4 ISA & full-chip model**, **LambdaHDL-generated hierarchical SystemVerilog + FIRRTL 4.0**, **Tiny Tapeout sanitized `src/*.sv`**, **real IHP 130nm CMOS5L standard-cell synthesis & dual-corner STA**, **Yosys SAT equivalence**, **post-synthesis gate-level simulation**, **100,074-cycle 100%-ISA-coverage differential fuzzing**, **SymbiYosys IC3/PDR unbounded proofs**, and **56,067-cycle browser playground verification**.
+Plumb closes the full formal verification chain from **certified Concrete programs (`Plumb.Concrete`), certified 65,536-word ISA assembly (`Plumb.Asm`), and protocol firmware waveforms** down through the **Lean 4 ISA & full-chip model**, **LambdaHDL-generated hierarchical SystemVerilog + FIRRTL 4.0**, **Tiny Tapeout sanitized `src/*.sv`**, **fully routed IHP 130nm CMOS5L (`ihp-sg13cmos5l`) GDS silicon** (`0` Magic DRC, `0` Netgen LVS, `0` antenna, positive multi-corner post-layout OpenSTA slack @ 50 MHz), **18/18 power-aware post-layout `GL_TEST` cocotb simulations (`160,523` cycles)**, **Yosys SAT equivalence**, **100,668-cycle 100%-ISA-coverage differential fuzzing**, **SymbiYosys IC3/PDR unbounded proofs**, and **98,283-cycle browser playground verification**.
 
 All results below are reproducible locally:
 
@@ -93,7 +93,7 @@ Every single cycle compares `(uo_out, uio_out, uio_oe)` bit-for-bit against comp
 | `test_17_can20_open_drain_frame` | **ISO 11898 CAN 2.0A Open-Drain Bit-Stuffing Transceiver:** `ID=0x7C1`, `payload=0x00`, exact 20 cyc/bit, verified BOTH `11111→0` & `00000→1` bit-stuffing & CRC-15 (`0x5439`) | PASS |
 | `test_18_ethernet_rx_to_uart_bridge` | **10BASE-T Manchester RX + Hardware CRC-32 Validator → Event Xbar Bridge:** Decodes Manchester frame, validates all 4 bytes against `0xDEBB20E3`, triggers peer Lane 1 via Event Crossbar | PASS |
 
-All **18** tests pass identically across **Verilator RTL**, **Icarus Verilog `-g2012` (`tb.fst`)**, AND **Yosys post-synthesis gate-level simulation with `--x-initial unique` randomized ASIC FF power-up** (**160,505 cycles** per simulator, 0 divergent bits).
+All **18** tests pass identically across **Verilator RTL**, **Icarus Verilog `-g2012` (`tb.fst`)**, **Yosys post-synthesis gate-level simulation with `--x-initial unique` randomized ASIC FF power-up**, AND **official Tiny Tapeout power-aware post-layout IHP 130nm CMOS5L gate-level simulation (`GL_TEST`, `tt_um_plumb.pnl.v` + `sg13cmos5l_stdcell.v` + `sg13cmos5l_udp.v` with `-DGL_TEST -DFUNCTIONAL -DUSE_POWER_PINS -DUNIT_DELAY=#1` — `18/18 PASS`, `160,523` cycles, `0` divergences vs Lean 4!)**.
 
 ---
 
@@ -115,12 +115,20 @@ Executed via C++ Verilator (`test/fuzz_100k.cpp`) against compiled Lean 4 `plumb
 
 ---
 
-## 4. Real IHP 130nm CMOS5L Synthesis & STA, Yosys SAT, SymbiYosys IC3/PDR & ULX3S FPGA
+## 4. Real Routed IHP 130nm CMOS5L GDS Sign-Off, Multi-Corner Post-Layout OpenSTA, Yosys SAT, SymbiYosys IC3/PDR & ULX3S FPGA
 
-- **Lint:** `verilator --lint-only -Wall --top-module tt_um_plumb src/*.sv` → **0 warnings, 0 errors**.
-- **Real IHP 130nm CMOS5L Standard-Cell Synthesis & Pre-Layout ABC STA (`make synth-ihp`, exact competition PDK `ihp-sg13cmos5l`):**
-  - **Typical (`1.20 V, 25 °C`):** `32,688` stdcells (`4,808` `sg13cmos5l_dfrbpq_1` DFFs + `27,880` comb), **`470,353.3 µm²` (`0.470 mm²`, `38.4%` of `8×4` `1.225 mm²` area)**, worst-case delay **`7.73 ns`** (**`+12.27 ns` setup slack @ 50 MHz**, **`129.4 MHz`** pre-layout Fmax).
-  - **Worst-Case Slow (`1.08 V, 125 °C`):** `32,582` stdcells (`4,808` DFFs + `27,774` comb), **`469,888.1 µm²` (`0.470 mm²`, `38.4%` of `8×4`)**, worst-case delay **`12.13 ns`** (**`+7.87 ns` setup slack @ 50 MHz**, **`82.4 MHz`** pre-layout Fmax).
+- **Lint:** `verilator --lint-only -Wall --top-module tt_um_plumb src/*.sv` → **0 warnings, 0 errors**; LibreLane Yosys synthesis warnings (`docs/layout/tt_warnings.md`) → **0 warnings**.
+- **Full Routed IHP 130nm CMOS5L (`ihp-sg13cmos5l`) GDS Hardening (`LibreLane 3.1.0.dev4`, `tt_tool.py --harden --pdk ihp-sg13cmos5l`, archived in [`docs/layout/`](./layout/)):**
+  - **Die & Physical Layout (`8×4` Tiny Tapeout tiles):** `1,724.16 × 710.64 µm` (`1.225 mm²`), **`51.954%` routing utilization** (`57.76%` stdcell utilization), **`48,847` active cells** (`4,808` `sg13cmos5l_dfrbpq_1` FFs, `24,848` multi-input comb, `10,244` buffers, `4,745` hold delay cells, `249` antenna diodes) + `63,207` decap/fill = `112,054` total instances, **`2.428 m`** wirelength (`2,427,926 µm`), **`319,473` vias**, **`48,400` routed nets**.
+  - **Post-Layout Multi-Corner OpenSTA @ 50 MHz (`20.0 ns` clock period — `0` setup & `0` hold violations across ALL 3 corners!):**
+    - **Worst-Case Slow (`nom_slow_1p08V_125C`, 1.08 V, 125 °C):** Setup worst slack **`+1.913 ns`** (`TNS = 0`, **`55.3 MHz`** post-layout Fmax) · Hold worst slack **`+0.634 ns`** (`TNS = 0`).
+    - **Typical (`nom_typ_1p20V_25C`, 1.20 V, 25 °C):** Setup worst slack **`+6.771 ns`** (reg-to-reg **`+8.456 ns`**, `TNS = 0`, **`75.6 MHz`** post-layout Fmax) · Hold worst slack **`+0.305 ns`** (`TNS = 0`).
+    - **Best-Case Fast (`nom_fast_1p32V_m40C`, 1.32 V, -40 °C):** Setup worst slack **`+8.533 ns`** (reg-to-reg **`+12.394 ns`**, `TNS = 0`) · Hold worst slack **`+0.118 ns`** (`TNS = 0`).
+  - **Power & IR Drop (`nom_typ_1p20V_25C` @ 50 MHz):** **`17.80 mW`** total (`14.82 mW` internal + `2.94 mW` switching + `36.5 µW` leakage); **`0.252 mV`** worst-case `VPWR` IR drop (`0.021%` of 1.20 V); **`0` power-grid violations**.
+  - **Physical Sign-Off (100% Clean):** **`0` OpenROAD DRC errors**, **`0` antenna violations**, **`0` Magic DRC errors**, **`0` illegal overlaps**, **`0` Netgen LVS errors** (`0` device/net/pin/property mismatches).
+  - **Official Tiny Tapeout Precheck (`10/10 ✅`, [`docs/layout/precheck_results.md`](./layout/precheck_results.md)):** `KLayout pin label overlapping drawing` ✅, `KLayout SG13CMOS5L DRC` (BEOL/off-grid/angle/pin/forbidden/recommended, `0` violations) ✅, `KLayout zero area` ✅, `KLayout Checks` ✅, `Pin check` ✅, `Boundary check` ✅, `Layer check` ✅, `Cell name check` ✅, `Analog pin check` ✅, `Verilog syntax check` ✅.
+  - **Post-Layout Power-Aware Gate-Level Sim (`GL_TEST`, Icarus Verilog + `tt_um_plumb.pnl.v` + `sg13cmos5l_stdcell.v` + `sg13cmos5l_udp.v`):** **`18/18 PASS`** (**`160,523` cycles**, **0 divergences** vs Lean 4 `plumb-golden`!).
+- **Pre-Layout IHP 130nm CMOS5L Local Synthesis (`make synth-ihp`):** `32,688` stdcells (`38.4%`), `+12.27 ns` typ / `+7.87 ns` slow pre-layout ABC slack @ 50 MHz.
 - **7/7 Yosys SAT Proofs (`test/run_yosys_checks.sh`):** Combinational & temporal-induction SAT equivalence across `PlumbLaneStep`, `PlumbCodecStep`, `PlumbPinXbar`, `PlumbEventXbar`, `PlumbRxFifo`, sequential `PlumbLane`/`PlumbCodec`, and `rtl/gen/plumb_design.sv` ≡ `src/*.sv`.
 - **SymbiYosys (`abc pdr`, `mode prove`):** `Property proved. Time = 2.23 sec — DONE (PASS, rc=0)` proving all **21/21** safety assertions unboundedly (`∀ t ≥ 0`): config Hi-Z, reset identity, **4× FIFO non-overflow (`cnt <= 4`)**, run-mode IMEM/crossbar/`stream_en` immutability, and disabled-lane isolation across **all 4 lanes (`lane0_st..lane3_st`)**.
 - **Plumb Studio Browser Playground Verification (`make verify-playground`):** **98,283 cycles** across 6 flagship demos (incl. live-stream 10BASE-T Ethernet & CAN 2.0A) match compiled Lean 4 `plumb-golden` with **0 divergences**.

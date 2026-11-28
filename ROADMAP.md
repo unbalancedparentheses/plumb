@@ -167,8 +167,8 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
   - **Low-Speed USB 1.1 Bidirectional HID Keyboard:** `SETUP → DATA0 → ACK`, `IN → DATA1` full 8-byte HID report + hardware CRC-16 + NRZI + 6-ones bit-stuffing
   - **Plus:** MitM Fault Injector, WS2812B, Dallas 1-Wire, Manchester Loopback, UART, SPI, I2C, and 4 capability-checked Concrete `.con` protocols
 - [x] **Plumb Studio Browser Playground & GitHub Pages (`https://unbalancedparentheses.github.io/plumb/`):** Zero-install IDE with **custom editable live-stream UDP payload → Wireshark `.pcap`**, CAN 2.0A bit-destuffer, USB 1.1, MitM, and 4-Lane Kitchen Sink — cross-verified **bit-exact** against Lean 4 `plumb-golden` across **98,283 cycles** (`make verify-playground`)
-- [x] **Real IHP 130nm CMOS5L Standard-Cell Synthesis & Dual-Corner STA (`make synth-ihp`):** `470,353 µm²` (`38.4%` of `8×4` `1.225 mm²` area), `7.73 ns` typ (`+12.27 ns` slack @ 50 MHz, `129.4 MHz` pre-layout Fmax) and `12.13 ns` slow `1.08V/125C` (`+7.87 ns` slack @ 50 MHz, `82.4 MHz` pre-layout Fmax)
-- [x] **Full Verification Stack:** 18/18 Verilator + 18/18 Icarus `-g2012` + 18/18 randomized-FF gate-level sim (160,505 cycles each), 100,668-cycle C++ differential fuzzer (100% ISA coverage incl. 15/15 codec & 8/8 SPI cmds, 0 divergences), 7/7 Yosys SAT proofs, SymbiYosys `abc pdr` unbounded proof (21/21 assertions `PASS` in `2.23s`), and ULX3S 85F ECP5 P&R
+- [x] **Tapeout-Ready Routed IHP 130nm CMOS5L GDS + 10/10 Precheck + Post-Layout `GL_TEST` (`LibreLane 3.1.0.dev4`, `docs/layout/`):** `8×4` tiles (`1.225 mm²`), **`51.954%` routing util**, `48,847` active cells (`4,808` FFs), `2.428 m` wire, `319,473` vias, **`17.80 mW`**, `0.252 mV` worst IR drop, **`0` Magic DRC, `0` OpenROAD DRC, `0` Netgen LVS, `0` antenna, `10/10` Tiny Tapeout Precheck ✅**, multi-corner post-layout OpenSTA **`+1.913 ns` slow (`55.3 MHz`) / `+6.771 ns` typ (`75.6 MHz`) / `+8.533 ns` fast** (`0` setup/hold violations), **`18/18` power-aware post-layout `GL_TEST` (`160,523` cycles, `0` divergences)**, and real routed die shot (`docs/layout/gds_render.png`)
+- [x] **Full Verification Stack:** 18/18 Verilator + 18/18 Icarus `-g2012` + 18/18 randomized-FF gate-level + **18/18 power-aware post-layout IHP `GL_TEST`** (`160,523` cycles), 100,668-cycle C++ differential fuzzer (100% ISA coverage incl. 15/15 codec & 8/8 SPI cmds, 0 divergences), 7/7 Yosys SAT proofs, SymbiYosys `abc pdr` unbounded proof (21/21 assertions `PASS` in `2.23s`), `leanprof` runtime (2.13×) & proof-elab (2.64×) optimization pass, and ULX3S 85F ECP5 P&R
 - [x] **Private GitHub Repo:** `unbalancedparentheses/plumb` (private during development; flip to public at submission) + living `CHANGELOG.md`
 
 ### Remaining Human / Ops & Next Engineering Actions
@@ -176,9 +176,8 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 - [ ] **Federico:** Post recruiting tweet (Buenos Aires / electronics & CS students) and line up 2–3 collaborators
 - [ ] **Federico / Ops:** Order must-have hardware ($784: ULX3S 85F ×2, DSLogic Plus, Pico 2 ×3, USB-UART adapters, breakouts, targets) — 1–3 week shipping to Argentina
 - [ ] **Everyone:** Join Tiny Tapeout Discord (`competitions` channel) and Lean Zulip
-- [ ] **RTL Lead:** Run full LibreLane IHP CMOS5L GDS + precheck (`8x4` tiles) in GitHub Actions `gds.yaml` / local Docker-Nix and archive DRC/LVS/post-layout STA + die render
 - [ ] **RTL Lead:** Read Ken Pettit's IHP CMOS5L SRAM macro walkthrough (optional upgrade if we want >64 instructions/lane)
-- [ ] **Firmware Lead:** Test `usb_ls_rx.pasm` + `usb_ls_hid8_tx.pasm` and `eth_10baset_*.pasm` against a real Linux PC on ULX3S 85F (`lsusb` + live keystrokes + live Wireshark Ethernet capture)
+- [ ] **Firmware Lead:** Test `usb_ls_rx.pasm` + `usb_ls_hid8_tx.pasm` and `eth_10baset_stream_*.pasm` against a real Linux PC on ULX3S 85F (`lsusb` + live keystrokes + live Wireshark Ethernet capture) and record competition demo video
 
 ---
 

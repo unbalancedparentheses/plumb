@@ -133,6 +133,23 @@
   }
   .err { color: var(--red); background: rgba(248,113,113,0.1); padding: 8px 12px; font-family: monospace; display: none; }
   .pill { display: inline-block; padding: 1px 6px; border-radius: 4px; background: #1e293b; color: var(--amber); }
+  .modal-bg {
+    display: none; position: fixed; inset: 0; z-index: 999;
+    background: rgba(5, 8, 15, 0.85); backdrop-filter: blur(4px);
+    align-items: center; justify-content: center; padding: 20px;
+  }
+  .modal-bg.open { display: flex; }
+  .modal-card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    max-width: 1080px; width: 100%; max-height: 92vh; overflow-y: auto;
+    box-shadow: 0 24px 64px rgba(0,0,0,0.65);
+  }
+  .modal-body { padding: 14px 18px; }
+  .modal-body img { width: 100%; border-radius: 6px; border: 1px solid var(--border); display: block; }
+  .silicon-stats {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 8px; margin-top: 12px; font-family: monospace; font-size: 11.5px;
+  }
 </style>
 </head>
 <body>
@@ -141,14 +158,37 @@
   <div class="brand">
     <h1>⚡ Plumb Studio</h1>
     <span class="badge">Lean 4 + LambdaHDL</span>
-    <span class="badge green">Bit-Exact 4-Lane ASIC Sim</span>
+    <span class="badge green">IHP 130nm CMOS5L · 0 DRC · 0 LVS</span>
   </div>
   <div class="controls">
+    <button id="dieShotBtn" onclick="document.getElementById('dieShotModal').classList.add('open')">🔬 Silicon Die Shot</button>
     <label>Cycles: <input id="cyclesInput" type="number" value="28500" min="10" max="60000" step="100" style="width:82px"></label>
     <button class="primary" id="runBtn">▶ Assemble &amp; Run</button>
     <button class="green" id="pcapBtn" style="display:none">⬇ Download .pcap (Wireshark)</button>
   </div>
 </header>
+
+<div id="dieShotModal" class="modal-bg" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="modal-card">
+    <div class="card-hd">
+      <span>🔬 Plumb Routed Silicon Die Shot — IHP 130nm CMOS5L (ihp-sg13cmos5l, 8×4 Tiny Tapeout Tiles, 1724.16 × 710.64 µm)</span>
+      <button onclick="document.getElementById('dieShotModal').classList.remove('open')">✕ Close</button>
+    </div>
+    <div class="modal-body">
+      <img src="../layout/gds_render.png" alt="Plumb Routed IHP 130nm CMOS5L Die Shot">
+      <div class="silicon-stats">
+        <div class="kv"><div class="k">Physical Sign-Off</div><div class="v" style="color:var(--green)">0 DRC · 0 LVS · 0 Ant</div></div>
+        <div class="kv"><div class="k">Slow Corner (1.08V, 125°C)</div><div class="v" style="color:var(--green)">+1.913 ns setup (55.3 MHz)</div></div>
+        <div class="kv"><div class="k">Typical (1.20V, 25°C)</div><div class="v" style="color:var(--cyan)">+6.771 ns setup (75.6 MHz)</div></div>
+        <div class="kv"><div class="k">Fast Corner (1.32V, -40°C)</div><div class="v" style="color:var(--cyan)">+8.533 ns / +0.118 ns hold</div></div>
+        <div class="kv"><div class="k">Active Cells &amp; Util</div><div class="v">48,847 cells · 51.95%</div></div>
+        <div class="kv"><div class="k">Wirelength &amp; Vias</div><div class="v">2.428 m · 319,473 vias</div></div>
+        <div class="kv"><div class="k">Power &amp; IR Drop (50 MHz)</div><div class="v">17.80 mW · 0.252 mV</div></div>
+        <div class="kv"><div class="k">Post-Layout GL_TEST</div><div class="v" style="color:var(--green)">18/18 PASS (160,523 cyc)</div></div>
+      </div>
+    </div>
+  </div>
+</div>
 
 <div class="demo-bar">
   <span class="lbl">Flagship Demos:</span>
