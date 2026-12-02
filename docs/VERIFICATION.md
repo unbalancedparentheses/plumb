@@ -1,6 +1,9 @@
 # Plumb — End-to-End Verification Report
 
-Plumb closes the full formal verification chain from **certified Concrete programs (`Plumb.Concrete`), certified 65,536-word ISA assembly (`Plumb.Asm`), and protocol firmware waveforms** down through the **Lean 4 ISA & full-chip model**, **LambdaHDL-generated hierarchical SystemVerilog + FIRRTL 4.0**, **Tiny Tapeout sanitized `src/*.sv`**, **fully routed IHP 130nm CMOS5L (`ihp-sg13cmos5l`) GDS silicon** (`0` Magic DRC, `0` Netgen LVS, `0` antenna, positive multi-corner post-layout OpenSTA slack @ 50 MHz), **18/18 power-aware post-layout `GL_TEST` cocotb simulations (`160,523` cycles)**, **Yosys SAT equivalence**, **100,668-cycle 100%-ISA-coverage differential fuzzing**, **SymbiYosys IC3/PDR unbounded proofs**, and **98,283-cycle browser playground verification**.
+This report lists every proof, check and test behind Plumb, with the command that reproduces it.
+For what each layer covers and where the gaps are (notably: the shipped firmware is tested, not
+proved, and there is no single whole-chip refinement theorem), read Section 4 of
+[`WRITEUP.md`](./WRITEUP.md) first.
 
 All results below are reproducible locally:
 
@@ -13,16 +16,16 @@ nix develop --command make fpga-ulx3s   # ULX3S ECP5-85F synthesis + P&R
 
 ---
 
-## 1. Machine-Checked Lean 4 Proof Suite (50 Headline Theorems — `0 sorry`, `0 sorryAx`)
+## 1. Lean proofs (50 theorems, no `sorry`)
 
-Audited mechanically by the Lean 4 kernel via [`lean/Plumb/Proofs/AxiomAudit.lean`](../lean/Plumb/Proofs/AxiomAudit.lean):
+[`lean/Plumb/Proofs/AxiomAudit.lean`](../lean/Plumb/Proofs/AxiomAudit.lean) prints the axioms each theorem depends on; none depends on `sorryAx`. Theorems proved with `bv_decide` also depend on `Lean.ofReduceBool`. The firmware theorems are about small reference programs in `FirmwareProofs.lean`, not the programs in `firmware/programs/`.
 
 | Module | Theorem | Guarantee |
 | --- | --- | --- |
-| `LambdaHDL.Proofs` | `eval_opt` | **Unconditional HDL optimizer soundness:** `HExpr.opt` preserves exact evaluation for EVERY `HExpr` across all bitwidths, muxes, and environments |
+| `LambdaHDL.Proofs` | `eval_opt` | LambdaHDL optimizer soundness: `HExpr.opt` preserves exact evaluation for EVERY `HExpr` across all bitwidths, muxes, and environments |
 | `SystemProofs` | `plumbDesign_wf` | **Full-chip static well-formedness (`rfl`):** `LambdaHDL.Check.checkDesign plumbDesign = .ok ()` — zero combinational loops, zero undefined signals, exact port/type ABI across all 6 modules (`PlumbCore` + 5 submodules) |
 | `SystemProofs` | `plumbCore_init_safe` | **Direct LambdaHDL reset init:** `initDesignState plumbDesign` initializes all 4 lanes to `0#72`, 80-bit codec to `initCodecBits`, crossbars to identity, and `lane_en = 0#4` |
-| `SystemProofs` | `plumbCore_hassert_always_holds` | **Direct LambdaHDL `HAssert` soundness:** `checkModuleAsserts plumbCoreMod env = []` for EVERY environment — hardware `$fatal` is mathematically unreachable |
+| `SystemProofs` | `plumbCore_hassert_always_holds` | **Direct LambdaHDL `HAssert` soundness:** `checkModuleAsserts plumbCoreMod env = []` for EVERY environment — the design's runtime assertions can never fire |
 | `SystemProofs` | `plumbCore_cfgMode_hiz` | **Direct LambdaHDL output safety:** `plumbCoreMod`'s output assigner ALWAYS drives `uio_oe = 0#8` whenever `cfg_mode = true` |
 | `SystemProofs` | `plumbCore_runMode_cfg_immutable` | **Direct LambdaHDL 12-rule `HRule` immutability:** stepping all 12 guarded rules in run mode preserves `in_sel64`, `out_sel64`, `lane_en`, and `stream_en` unchanged (even during live streaming!) |
 | `SystemProofs` | `plumbCore_outputs_eq_spec` | **Direct LambdaHDL top-level output refinement:** `PlumbCore`'s `(uo_out, uio_out, uio_oe)` outputs match `Plumb.Spec.chipOutputs st cfgMode` bit-for-bit |
@@ -67,11 +70,11 @@ Audited mechanically by the Lean 4 kernel via [`lean/Plumb/Proofs/AxiomAudit.lea
 | `SystemProofs` | `stepChip_runMode_imem_xbar_immutable` | Global spec run-mode immutability: `uiIn[7]=0` preserves all 4 IMEMs, `inSel64`, `outSel64`, and `laneEn` |
 | `SystemProofs` | `stepChip_disabled_lanes_isolated` | Global spec disabled-lane isolation: any lane `i ∈ {0..3}` with `laneEn[i]=0` is strictly frozen |
 
-Additionally, `scripts/verify_asm_match.py` (`make verify-asm`) confirms `firmware/plumb_asm.py` emits bit-identical 16-bit machine words to all Lean proven ROMs and verifies all **17** shipped `.pasm` programs fit within 64 instructions.
+Additionally, `scripts/verify_asm_match.py` (`make verify-asm`) confirms `firmware/plumb_asm.py` emits bit-identical 16-bit machine words to all Lean proven ROMs and checks that all 21 shipped `.pasm` programs fit within 64 instructions.
 
 ---
 
-## 2. Cycle-by-Cycle Lockstep Simulation (15/15 cocotb Tests — Verilator, Icarus & Gate-Level)
+## 2. Lockstep simulation (18 cocotb tests: Verilator, Icarus, gate level, post-layout)
 
 Every single cycle compares `(uo_out, uio_out, uio_oe)` bit-for-bit against compiled Lean 4 `plumb-golden` AND validates wire waveforms with independent protocol decoders:
 
@@ -100,7 +103,7 @@ All **18** tests pass identically across **Verilator RTL**, **Icarus Verilog `-g
 
 ---
 
-## 3. 100,668-Cycle Differential Fuzzing & 100% ISA Coverage Matrix (`make fuzz-100k`)
+## 3. Differential fuzzing, 100,668 cycles (`make fuzz-100k`)
 
 Executed via C++ Verilator (`test/fuzz_100k.cpp`) against compiled Lean 4 `plumb-golden`:
 
@@ -118,7 +121,7 @@ Executed via C++ Verilator (`test/fuzz_100k.cpp`) against compiled Lean 4 `plumb
 
 ---
 
-## 4. Real Routed IHP 130nm CMOS5L GDS Sign-Off, Multi-Corner Post-Layout OpenSTA, Yosys SAT, SymbiYosys IC3/PDR & ULX3S FPGA
+## 4. Physical sign-off, SAT equivalence, PDR and FPGA
 
 - **Lint:** `verilator --lint-only -Wall --top-module tt_um_plumb src/*.sv` → **0 warnings, 0 errors**; LibreLane Yosys synthesis warnings (`docs/layout/tt_warnings.md`) → **0 warnings**.
 - **Full Routed IHP 130nm CMOS5L (`ihp-sg13cmos5l`) GDS Hardening (`LibreLane 3.1.0.dev4`, `tt_tool.py --harden --pdk ihp-sg13cmos5l`, archived in [`docs/layout/`](./layout/)):**
