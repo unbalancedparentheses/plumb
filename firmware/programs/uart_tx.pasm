@@ -2,8 +2,8 @@
 ; Sends byte from Host RX mailbox (or 0xA5 fallback if none loaded) on pin 0.
 ; Bit period: 8 cycles/bit (exact, cycle-locked).
 
+        SETPIN  1, 1                ; idle high (set before enabling: no low glitch)
         SETOE   1, 1                ; enable TX output pin 0
-        SETPIN  1, 1                ; idle high
         DELAY   3                   ; brief idle period
 wait_byte:
         HOST_RX r0                  ; load byte from host mailbox; carry = valid

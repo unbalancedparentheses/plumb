@@ -7,6 +7,7 @@ import Plumb.Proofs.FifoProofs
 import Plumb.Proofs.LaneProofs
 import Plumb.Proofs.FirmwareProofs
 import Plumb.Proofs.SystemProofs
+import Plumb.Proofs.ShippedFirmware
 
 /-!
 # Formal Axiom Audit (`Plumb.Proofs.AxiomAudit`)
@@ -67,3 +68,21 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.stepChip_reset_safe
 #print axioms Plumb.Proofs.stepChip_runMode_imem_xbar_immutable
 #print axioms Plumb.Proofs.stepChip_disabled_lanes_isolated
+
+-- Shipped firmware (`Plumb.Proofs.ShippedFirmware`): the programs in firmware/programs/
+#print axioms Plumb.Proofs.uartTx_frame
+#print axioms Plumb.Proofs.uartTx_idle
+#print axioms Plumb.Proofs.uartTx_boot
+#print axioms Plumb.Proofs.uartTx_frames
+#print axioms Plumb.Proofs.uartRx_idle
+#print axioms Plumb.Proofs.uartRx_frame
+#print axioms Plumb.Proofs.spiMaster_frame
+#print axioms Plumb.Proofs.spiMaster_idle
+#print axioms Plumb.Proofs.spiMaster_boot
+#print axioms Plumb.Proofs.i2cMaster_frame
+#print axioms Plumb.Proofs.i2cMaster_idle
+#print axioms Plumb.Proofs.i2cMaster_boot
+#print axioms Plumb.Proofs.ws2812Tx_frame
+#print axioms Plumb.Proofs.ws2812Tx_idle
+#print axioms Plumb.Proofs.ws2812Tx_boot
+#print axioms Plumb.Firmware.runF_add

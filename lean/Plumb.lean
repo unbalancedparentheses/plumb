@@ -15,4 +15,7 @@ import Plumb.Proofs.CodecProofs
 import Plumb.Proofs.FifoProofs
 import Plumb.Proofs.LaneProofs
 import Plumb.Proofs.FirmwareProofs
+import Plumb.Firmware.Programs
+import Plumb.Firmware.Run
+import Plumb.Proofs.ShippedFirmware
 import Plumb.Proofs.SystemProofs
