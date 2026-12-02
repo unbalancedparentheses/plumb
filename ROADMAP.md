@@ -171,6 +171,7 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 - **Firmware to the RTL's pins** (`RtlFirmware.lean`, `rtl_uartTx_frame`): for any RTL state related to a chip state with `uart_tx` loaded in lane 0 and byte `b` at FIFO 0's head, bit 0 of the design's `uo_out` port is the UART waveform for `b` on every cycle of the frame, whatever the other lanes do. Still assumed, not proved: that the SPI load sequence reaches such a state.
 - **USB timing fixed:** 33 cycles per bit (1.515 Mbit/s at 50 MHz, within USB's ±1.5%), a 2-bit-time turnaround, and tests that check every transition lands on the bit grid; 18/18 pass.
 - **Ethernet TX timing proved** on the shipped `eth_10baset_stream_tx` (`StretchProofs.lean`): each data bit, the byte handoff, the frame end and staying quiet afterwards, at 1 Mbit/s.
+- **Official Tiny Tapeout CI green** (Dec 2, run 46856149573): `gds`, `precheck` and `gl_test` pass on GitHub. It had never run: `src/config.json` was kept out by `.gitignore`, and the testbench connected power pins the IHP netlist does not have. The repo is public.
 - **Tooling:** Nix shell now includes `gowin_pack`, `trellis` (`ecppll`, `ecppack`) and `openFPGALoader`.
 
 ### Decisions
@@ -179,9 +180,8 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 - **Firmware language:** Lean 4 and `.pasm`. The Concrete front end is a prototype, off the critical path.
 
 ### Open problems
-1. **The official GDS workflow has not passed yet.** The repo is public now and CI runs: `test` and `docs` pass. `gds` failed until Dec 2 because `.gitignore` kept `src/config.json` out of the repo; the first run with it is in progress. Tiny Tapeout needs it green.
-2. **Real USB enumeration** is not implemented (addressing, descriptors, DATA0/DATA1). Plan: Plumb handles the wire, the Pico supplies descriptors through the FIFO.
-3. **Program loading is not proved:** the firmware theorems start from a loaded chip. 16 of 21 programs (USB, Ethernet, CAN, 1-Wire, Manchester, MitM) are tested but not proved.
+1. **Real USB enumeration** is not implemented (addressing, descriptors, DATA0/DATA1). Plan: Plumb handles the wire, the Pico supplies descriptors through the FIFO.
+2. **Program loading is not proved:** the firmware theorems start from a loaded chip. 16 of 21 programs (USB, Ethernet, CAN, 1-Wire, Manchester, MitM) are tested but not proved.
 
 ### In progress
 
@@ -191,7 +191,7 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 | --- | --- | --- | --- |
 | Federico | Submit the Jane Street sign-up form (the final submission link arrives by that email) | No | Today |
 | Federico | Buy the Barcelona hardware list; report the arrival date in Buenos Aires | — | This week |
-| Claude | Get the `gds` workflow green; then merge `proofs/close-gaps` into `main` (the public README there is still the old one) | No | 1–2 days |
+| Federico | Merge `proofs/close-gaps` into `main` (pull request open; the public README on `main` is still the old one) | No | Today |
 | Claude | Firmware to RTL pins for SPI, WS2812B and UART RX (UART TX done); prove the SPI load sequence reaches the starting state; I2C on lane 2 or 3 | No | Days |
 | Claude + team | **New protocol after tapeout: SWD.** A Plumb SWD host (line reset, dormant-to-SWD wake-up and `TARGETSEL` for the RP2040/RP2350's multidrop SWD, request/turnaround/ACK/parity), proved in Lean, reading the `DPIDR` of a real Pico; stretch: write its RAM or flash it. Long sequences (the 128-bit selection alert) are streamed from the host through the FIFO. Video: new program, proof checks, load, works on hardware; the write-up records how long it took. Fallback: PS/2 | Partly (a Pico as target) | ~1 week |
 | Claude | USB enumeration with the Pico supplying descriptors | Partly | 1–2 weeks, risky |

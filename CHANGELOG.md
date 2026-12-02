@@ -52,6 +52,12 @@
   for bring-up; the Tang Nano 20K meets 50 MHz.
 - Nix shell: added `gowin_pack` (Apicula), `trellis` and `openFPGALoader`.
 
+### CI
+- **Official Tiny Tapeout workflow passes** for the first time (`gds`, `precheck`, `gl_test`).
+  `.gitignore` excluded `*.json`, so `src/config.json` had never been committed; and `test/tb.v`
+  connected `VPWR`/`VGND` in gate-level mode, which the IHP netlist does not have (now only with
+  `USE_POWER_PINS`). The repository is public, so Actions run.
+
 ### Decisions
 - Ethernet: no RTL change; presented as Ethernet framing at 1 Mbit/s, 10BASE-T not met.
 - Roadmap adds a composed firmware-to-pins theorem and an SWD demo (a protocol the chip was not
