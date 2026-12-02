@@ -1,6 +1,7 @@
 ; Plumb Low-Speed USB 1.1 Differential Receiver & PID Decoder (`usb_ls_rx.pasm`)
 ; Runs on Lane 2 (reads physical uio[0]=D+, uio[1]=D-; never drives bus).
-; Bit period: 24 cycles/bit (exact 1.500 Mbps at 36 MHz; adjustable via BIT_NOP).
+; Bit period: 33 cycles/bit (1.515 Mbit/s at the 50 MHz chip clock, +1.0%, inside USB's
+; +/-1.5% low-speed tolerance; adjustable via BIT_NOP).
 ;
 ; Protocol Flow (USB 1.1 Control + Interrupt IN Enumeration):
 ;   1. Wait for Start-of-Packet (D- falling edge J -> K)
@@ -14,8 +15,8 @@
 ;        - PID == 0x2D (SETUP): no handshake (followed by DATA0 per USB 1.1 spec)
 ;   7. If TX triggered, wait for EVTOUT 4 from Lane 3 (TX complete & Hi-Z) before re-arming RX!
 
-.equ BIT_NOP 19             ; 1(INBIT)+1(NRZI_DEC)+1(SHRC)+(1+19)(NOP)+1(DJNZ) = 24 cyc/bit
-.equ SYNC_K_WAIT 179        ; 7.5 * 24 - 1 = 179 cyc from SOP falling edge to center of SYNC bit 7 (K)
+.equ BIT_NOP 28             ; 1(INBIT)+1(NRZI_DEC)+1(SHRC)+(1+28)(NOP)+1(DJNZ) = 33 cyc/bit
+.equ SYNC_K_WAIT 247        ; ~7.5 * 33 - 1 cyc from SOP falling edge to center of SYNC bit 7 (K)
 
         ; One-time shared codec initialization: USB 1.1 CRC16 (0xA001) + NRZI + Bit-Stuffing
         LDI     r0, 0x01
@@ -29,7 +30,7 @@ rx_idle:
         WAITPIN_FALL 1, SYNC_K_WAIT ; detect J->K (D- falling edge), wait to center of SYNC bit 7 (K)
         INBIT   r3, 1, 0, 1, 0      ; peek D- (should be 0=K) into carry
         CODEC_NRZI_DEC              ; synchronize codec rxNrzi = 0 (K)
-        NOP     20                  ; wait 21 cyc (+1 LDI = 24 cyc from SYNC bit 7 to PID bit 0!)
+        NOP     29                  ; wait 30 cyc (+1 LDI +1 INBIT... = 33 cyc from SYNC bit 7 to PID bit 0)
         LDI     r1, 8               ; 8 PID bits (LSB-first)
 
 pid_loop:
@@ -37,7 +38,7 @@ pid_loop:
         CODEC_NRZI_DEC              ; (2) carry <- NRZI decoded data bit
         SHRC    r0                  ; (3) shift decoded bit into MSB of r0 (LSB-first)
         NOP     BIT_NOP             ; (4..23 = 20 cyc)
-        DJNZ    r1, pid_loop        ; (24) -> exact 24 cycles/bit!
+        DJNZ    r1, pid_loop        ; (33) -> exact 33 cycles/bit
 
         HOST_TX r0                  ; publish decoded USB PID to host readback
 
@@ -49,7 +50,7 @@ wait_se0:
         JNZ     r2, wait_se0
 
         ; Wait for EOP end (bus returns to J idle: D- == 1)
-        WAITPIN_HI 1, 4             ; wait J + small turnaround guard before responding
+        WAITPIN_HI 1, 70            ; wait J, then >= 2 bit times (66 cyc) of inter-packet delay before responding
 
         ; Check if PID == 0xC3 (DATA0) -> trigger ACK on Event channel 0 (mask 1)
         LDI     r3, 0xC3

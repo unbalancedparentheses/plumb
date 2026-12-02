@@ -517,7 +517,33 @@ def usb_crc16_residue(data_plus_crc: bytes) -> int:
     return crc
 
 
-def usb_encode_ls_packet(pid: int, payload: bytes, bit_period: int = 24) -> List[int]:
+# Low-speed USB is 1.5 Mbit/s +/-1.5%. The chip clock is 50 MHz (info.yaml), so a bit is
+# 33 cycles (1.515 Mbit/s, +1.0%).
+USB_LS_BIT_PERIOD = 33
+
+
+def usb_check_bit_grid(samples: List[int], sop: int, bit_period: int) -> None:
+    """Every line transition from start-of-packet on must land exactly on the bit grid."""
+    for i in range(sop + 1, len(samples)):
+        if samples[i] != samples[i - 1]:
+            assert (i - sop) % bit_period == 0, (
+                f"USB transition off the {bit_period}-cycle bit grid at sample {i} "
+                f"({(i - sop) % bit_period} cycles into a bit); runs={usb_runs(samples)}"
+            )
+
+
+def usb_runs(samples: List[int]) -> List[tuple]:
+    """Run-length encoding of a captured symbol stream, for failure messages."""
+    runs: List[tuple] = []
+    for s in samples:
+        if runs and runs[-1][0] == s:
+            runs[-1] = (s, runs[-1][1] + 1)
+        else:
+            runs.append((s, 1))
+    return runs
+
+
+def usb_encode_ls_packet(pid: int, payload: bytes, bit_period: int = USB_LS_BIT_PERIOD) -> List[int]:
     """
     Encode a spec-strict Low-Speed USB 1.1 differential packet onto uio_in[1:0] = {D-, D+}.
       J (idle / NRZI=1): 0b10 (D-=1, D+=0)
@@ -552,7 +578,7 @@ def usb_encode_ls_packet(pid: int, payload: bytes, bit_period: int = 24) -> List
     return samples
 
 
-def usb_decode_ls_packet(samples: List[int], bit_period: int = 24) -> dict:
+def usb_decode_ls_packet(samples: List[int], bit_period: int = USB_LS_BIT_PERIOD) -> dict:
     """
     Independent spec-strict Low-Speed USB 1.1 packet decoder & validator.
     Checks: zero SE1, exact 8-bit SYNC, NRZI decode, bit-unstuffing (asserts never 7 ones),
@@ -562,6 +588,8 @@ def usb_decode_ls_packet(samples: List[int], bit_period: int = 24) -> dict:
     # Locate Start-Of-Packet: first K (0x1)
     sop = next((i for i, s in enumerate(samples) if s == 0x1), None)
     assert sop is not None, "No USB Start-Of-Packet (K) observed from device!"
+
+    usb_check_bit_grid(samples, sop, bit_period)
 
     # Sample at bit centers until SE0 (0x0)
     bus_bits: List[int] = []
@@ -659,7 +687,7 @@ async def test_08_usb_ls_bidirectional_hid_enumeration(dut):
         setup_pkt = usb_encode_ls_packet(0x2D, bytes([tok_word & 0xFF, (tok_word >> 8) & 0xFF]))
         for sym in setup_pkt:
             await h.step(1, 0x00, sym)
-        for _ in range(48):
+        for _ in range(66):
             await h.step(1, 0x00, 0x02)  # inter-packet J idle
 
         # 2) Virtual USB Host sends DATA0 (GET_DESCRIPTOR Device request + CRC16)
@@ -672,7 +700,7 @@ async def test_08_usb_ls_bidirectional_hid_enumeration(dut):
         # Capture Plumb's USB ACK handshake response on uio_out[1:0] while host releases to J pull-up!
         ack_capture: List[int] = []
         ack_released = False
-        for _ in range(550):
+        for _ in range(760):
             _, uio_out, uio_oe = await h.step(1, 0x00, 0x02)
             if (uio_oe & 0x3) == 0x3:
                 ack_capture.append(uio_out & 0x3)
@@ -681,11 +709,11 @@ async def test_08_usb_ls_bidirectional_hid_enumeration(dut):
                 break
 
         assert ack_released, "USB TX never released D+/D- to Hi-Z after ACK!"
-        ack_dec = usb_decode_ls_packet(ack_capture, bit_period=24)
+        ack_dec = usb_decode_ls_packet(ack_capture, bit_period=USB_LS_BIT_PERIOD)
         assert ack_dec["pid"] == 0xD2, f"Expected USB ACK (0xD2), got 0x{ack_dec['pid']:02x}"
         assert ack_dec["body"] == b"", f"ACK packet should have empty body, got {ack_dec['body']!r}"
 
-        for _ in range(40):
+        for _ in range(55):
             await h.step(1, 0x00, 0x02)
 
         # 3) Virtual USB Host sends IN token (addr=0, ep=1) -> Plumb responds with DATA1 HID packet!
@@ -698,7 +726,7 @@ async def test_08_usb_ls_bidirectional_hid_enumeration(dut):
         # Capture Plumb's USB DATA1 HID response (SYNC + PID=0x4B + 0xFF + CRC16 + bit-stuffing + EOP)!
         data1_capture: List[int] = []
         data1_released = False
-        for _ in range(1100):
+        for _ in range(1800):
             _, uio_out, uio_oe = await h.step(1, 0x00, 0x02)
             if (uio_oe & 0x3) == 0x3:
                 data1_capture.append(uio_out & 0x3)
@@ -707,7 +735,7 @@ async def test_08_usb_ls_bidirectional_hid_enumeration(dut):
                 break
 
         assert data1_released, "USB TX never released D+/D- to Hi-Z after DATA1!"
-        d1_dec = usb_decode_ls_packet(data1_capture, bit_period=24)
+        d1_dec = usb_decode_ls_packet(data1_capture, bit_period=USB_LS_BIT_PERIOD)
         assert d1_dec["pid"] == 0x4B, f"Expected USB DATA1 (0x4B), got 0x{d1_dec['pid']:02x}"
         assert len(d1_dec["body"]) == 3, f"Expected 1 payload + 2 CRC16 bytes, got {len(d1_dec['body'])}"
         assert d1_dec["body"][0] == hid_payload, (
@@ -734,7 +762,7 @@ async def test_08_usb_ls_bidirectional_hid_enumeration(dut):
 
         data1_a_capture: List[int] = []
         data1_a_released = False
-        for _ in range(1100):
+        for _ in range(1800):
             _, uio_out, uio_oe = await h.step(1, 0x00, 0x02)
             if (uio_oe & 0x3) == 0x3:
                 data1_a_capture.append(uio_out & 0x3)
@@ -743,7 +771,7 @@ async def test_08_usb_ls_bidirectional_hid_enumeration(dut):
                 break
 
         assert data1_a_released, "USB TX never released D+/D- after second DATA1 HID packet!"
-        d1_a = usb_decode_ls_packet(data1_a_capture, bit_period=24)
+        d1_a = usb_decode_ls_packet(data1_a_capture, bit_period=USB_LS_BIT_PERIOD)
         assert d1_a["pid"] == 0x4B, f"Expected DATA1 (0x4B), got 0x{d1_a['pid']:02x}"
         assert d1_a["body"][0] == hid_key_a, f"Expected HID key 'a' (0x04), got 0x{d1_a['body'][0]:02x}"
         residue_a = usb_crc16_residue(d1_a["body"])
@@ -1078,16 +1106,16 @@ async def test_13_usb_ls_8byte_hid_keyboard_report(dut):
             await h.step(1, 0x00, sym)
 
         ack_cap: List[int] = []
-        for _ in range(550):
+        for _ in range(760):
             _, uio_out, uio_oe = await h.step(1, 0x00, 0x02)
             if (uio_oe & 0x3) == 0x3:
                 ack_cap.append(uio_out & 0x3)
             elif ack_cap:
                 break
-        ack_dec = usb_decode_ls_packet(ack_cap, bit_period=24)
+        ack_dec = usb_decode_ls_packet(ack_cap, bit_period=USB_LS_BIT_PERIOD)
         assert ack_dec["pid"] == 0xD2, f"Expected ACK (0xD2), got 0x{ack_dec['pid']:02x}"
 
-        for _ in range(40):
+        for _ in range(55):
             await h.step(1, 0x00, 0x02)
 
         # 2) IN token -> FULL 8-byte USB HID Boot Keyboard Report + CRC16!
@@ -1098,7 +1126,7 @@ async def test_13_usb_ls_8byte_hid_keyboard_report(dut):
 
         hid_cap: List[int] = []
         hid_released = False
-        for _ in range(2800):
+        for _ in range(3870):
             _, uio_out, uio_oe = await h.step(1, 0x00, 0x02)
             if (uio_oe & 0x3) == 0x3:
                 hid_cap.append(uio_out & 0x3)
@@ -1107,7 +1135,7 @@ async def test_13_usb_ls_8byte_hid_keyboard_report(dut):
                 break
 
         assert hid_released, "USB TX never released D+/D- after 8-byte HID report!"
-        d1 = usb_decode_ls_packet(hid_cap, bit_period=24)
+        d1 = usb_decode_ls_packet(hid_cap, bit_period=USB_LS_BIT_PERIOD)
         expected_report = bytes([0x00, 0x00, keycode_H, 0x00, 0x00, 0x00, 0x00, 0x00])
         assert d1["pid"] == 0x4B, f"Expected DATA1 (0x4B), got 0x{d1['pid']:02x}"
         assert len(d1["body"]) == 10, f"Expected 8-byte HID report + 2-byte CRC16 = 10 bytes, got {len(d1['body'])}"
