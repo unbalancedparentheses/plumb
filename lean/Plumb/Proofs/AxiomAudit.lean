@@ -7,6 +7,11 @@ import Plumb.Proofs.FifoProofs
 import Plumb.Proofs.LaneProofs
 import Plumb.Proofs.FirmwareProofs
 import Plumb.Proofs.SystemProofs
+import Plumb.Proofs.ShippedFirmware
+import Plumb.Proofs.ChipFirmware
+import Plumb.Proofs.ChipRefinement
+import Plumb.Proofs.RtlFirmware
+import Plumb.Proofs.StretchProofs
 
 /-!
 # Formal Axiom Audit (`Plumb.Proofs.AxiomAudit`)
@@ -49,6 +54,7 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.usb_crc16_universal_residue
 #print axioms Plumb.Proofs.eth_crc32_universal_residue
 #print axioms Plumb.Proofs.usb_bitstuff_after_six_ones
+#print axioms Plumb.Proofs.bitstuff_disabled_never
 #print axioms Plumb.Proofs.manchester_codec_two_step
 #print axioms Plumb.Proofs.manchester_crc32_single_step
 #print axioms Plumb.Proofs.rxFifoStepExpr_eq_spec
@@ -67,3 +73,44 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.stepChip_reset_safe
 #print axioms Plumb.Proofs.stepChip_runMode_imem_xbar_immutable
 #print axioms Plumb.Proofs.stepChip_disabled_lanes_isolated
+
+-- Shipped firmware (`Plumb.Proofs.ShippedFirmware`): the programs in firmware/programs/
+#print axioms Plumb.Proofs.uartTx_frame
+#print axioms Plumb.Proofs.uartTx_idle
+#print axioms Plumb.Proofs.uartTx_boot
+#print axioms Plumb.Proofs.uartTx_frames
+#print axioms Plumb.Proofs.uartRx_idle
+#print axioms Plumb.Proofs.uartRx_frame
+#print axioms Plumb.Proofs.spiMaster_frame
+#print axioms Plumb.Proofs.spiMaster_idle
+#print axioms Plumb.Proofs.spiMaster_boot
+#print axioms Plumb.Proofs.i2cMaster_frame
+#print axioms Plumb.Proofs.i2cMaster_idle
+#print axioms Plumb.Proofs.i2cMaster_boot
+#print axioms Plumb.Proofs.ws2812Tx_frame
+#print axioms Plumb.Proofs.ws2812Tx_idle
+#print axioms Plumb.Proofs.ws2812Tx_boot
+#print axioms Plumb.Firmware.runF_add
+-- Shipped firmware on the whole chip (stepChip / chipOutputs)
+#print axioms Plumb.Proofs.chip_lane0_eq_runF
+#print axioms Plumb.Proofs.chip_uo_eq_runF
+#print axioms Plumb.Proofs.chip_uartTx_frame
+#print axioms Plumb.Proofs.chip_uartTx_frames
+#print axioms Plumb.Proofs.chip_uartTx_pop
+#print axioms Plumb.Proofs.chip_uartRx_frame
+#print axioms Plumb.Proofs.chip_spiMaster_frame
+#print axioms Plumb.Proofs.chip_ws2812Tx_frame
+#print axioms Plumb.Proofs.Chip.init_rel
+#print axioms Plumb.Proofs.Chip.chip_step_rel
+#print axioms Plumb.Proofs.Chip.chip_step_outputs
+#print axioms Plumb.Proofs.Chip.run_rel
+#print axioms Plumb.Proofs.Chip.chip_refines
+#print axioms Plumb.Proofs.Chip.chip_outputs_refine
+-- Firmware to the RTL's pins (whole-chip refinement composed with the chip-level firmware proofs)
+#print axioms Plumb.Proofs.RtlFirmware.rtl_uo_eq
+#print axioms Plumb.Proofs.RtlFirmware.rtl_uartTx_frame
+-- Ethernet TX (shipped eth_10baset_stream_tx), 1 Mbit/s Manchester at 50 MHz
+#print axioms Plumb.Proofs.Stretch.eth_tx_data_bit
+#print axioms Plumb.Proofs.Stretch.eth_tx_last_bit_next_byte
+#print axioms Plumb.Proofs.Stretch.eth_tx_frame_end
+#print axioms Plumb.Proofs.Stretch.eth_tx_done_forever

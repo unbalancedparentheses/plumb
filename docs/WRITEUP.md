@@ -1,33 +1,41 @@
-# Plumb: A Formally Verified, Cycle-Exact 4-Lane Protocol Emulator ASIC
+# Plumb: a programmable protocol emulator with a machine-checked RTL
 
-> *Jane Street Protocol Emulator ASIC Competition — Technical Write-Up (v1.0 — Tapeout-Ready)*  
-> **Target Process:** IHP 130nm CMOS5L (`ihp-sg13cmos5l`) via Tiny Tapeout (`8×4` tiles, `1.225 mm²`, 24 digital I/Os)  
-> **Team:** LambdaClass & collaborators, Buenos Aires, Argentina  
-> **Interactive Demo:** [Plumb Studio](https://unbalancedparentheses.github.io/plumb/) (`docs/playground/index.html`) · **Silicon Sign-Off:** [`docs/layout/`](./layout/) (`0` DRC, `0` LVS, `10/10` Precheck, `18/18` `GL_TEST`)
+*Write-up for the Jane Street Protocol Emulator ASIC Competition.*
+*Target: IHP 130nm CMOS5L (`ihp-sg13cmos5l`) through Tiny Tapeout, 8×4 tiles.*
+*Team: LambdaClass and collaborators, Buenos Aires.*
 
----
+## 1. Summary
 
-## 1. Thesis: Generating Designs Got Cheap; Verifying Them Did Not
+Plumb is a small chip that speaks wire protocols it was not designed for. It has four
+independent lanes. Each lane is a tiny processor whose instructions all take exactly one clock
+cycle, so a program's timing on the wire can be read off its instruction stream. The lanes share a
+CRC/line-coding unit, reach any pin through crossbars, and can signal each other on the next
+cycle. A host loads programs over SPI after reset. UART, SPI, I2C, low-speed USB, Ethernet
+framing, CAN, 1-Wire and WS2812B all run as software on the same silicon.
 
-A general-purpose protocol emulator faces two opposing pressures:
+The RTL is not written in Verilog. It is written in [LambdaHDL](https://github.com/unbalancedparentheses/lambda-hdl),
+a hardware description language embedded in Lean 4, next to an executable Lean model of the ISA.
+That lets us prove in Lean that each hardware block computes the same function as the ISA
+model, and then check the emitted Verilog and the gate netlist against each other with
+conventional tools.
 
-1. **Flexibility:** Fixed UART, SPI, and I2C peripherals cannot adapt after tapeout when a user invents a new wire protocol, changes framing, or needs cycle-accurate fault injection.
-2. **Trust:** Programmable silicon is notoriously easy to get subtly wrong—off-by-one shift edges, bit-stuffing drift across CRC boundaries, crossbar glitches during host loading, or flip-flops powering up non-zero on real ASIC silicon.
+Status, stated plainly:
 
-**Plumb** resolves both with a single design decision: **design the ISA and microarchitecture specifically for machine-checked proof in Lean 4**, and generate the entire synthesizable 4-lane chip hierarchy directly from the same Lean 4 codebase via **LambdaHDL** (emitting both SystemVerilog and FIRRTL 4.0).
+- **Proved in Lean** (50 theorems, kernel-checked, no `sorry`): each RTL block refines the ISA
+  model; properties of the CRC and line codecs; safety properties of the top level; and
+  cycle-exact waveforms for small UART, SPI, I2C and WS2812B programs. Section 4.1 gives the
+  exact scope, including what is *not* proved.
+- **Checked by tools:** Verilog ≡ gate netlist (Yosys SAT), 21 unbounded safety properties
+  (SymbiYosys PDR), DRC/LVS/precheck on the routed layout.
+- **Tested:** every protocol, in lockstep with the Lean model, on RTL, on the synthesized
+  netlist and on the routed post-layout netlist.
+- **Not yet done:** nothing has run on real hardware. FPGA bring-up is planned (Section 7).
 
-Instead of writing Verilog first and bolting on tests later, Plumb's **Lean 4 executable ISA specification** is the single source of truth from which we prove:
-
-- **Upward (Certified Concrete Compiler & Bijective Assembler → Wire Waveforms):** Our certified Lean 4 Concrete compiler (`Plumb.Concrete`) statically rejects capability violations (`with(Pins, Timing, HostIO, Events, Codec)`) and compiles **all 4 Concrete protocols (`uartTx`, `spiMaster`, `i2cMaster`, `ws2812`)** bit-for-bit to proven ROMs, our certified assembler (`Plumb.Asm`) proves a total bijection across all **65,536** 16-bit machine words (`0` illegal opcodes), and actual Plumb firmware programs produce mathematically exact UART TX, UART RX, SPI Mode-0, Open-Drain I2C, WS2812B, and MitM waveforms across **all 256 possible payload bytes (`∀ b : BitVec 8`)**.
-- **Downward (ISA → LambdaHDL RTL → Routed IHP 130nm CMOS5L Silicon):** Every LambdaHDL hardware module (`PlumbLaneStep`, 4× non-halting `PlumbRxFifo`, 32-bit CRC-32 `PlumbCodecStep`, `PlumbPinXbar`, `PlumbEventXbar`, and the full 4-lane `PlumbCore`) is statically verified acyclic & well-typed (`plumbDesign_wf`), proven safe & output-exact directly on `PlumbCore`, proven cycle-exact through `LambdaHDL`'s AST optimizer (`eval_opt`) and mathematical induction over **`∀ t : Nat`** (**50 machine-checked Lean 4 theorems, `0 sorryAx`**), proven **SAT-equivalent** (7/7 proofs), hardened into a **routed IHP 130nm CMOS5L (`ihp-sg13cmos5l`) GDS** (`51.954%` util, **`0` Magic DRC, `0` Netgen LVS, `0` antenna, `10/10` Tiny Tapeout Precheck, `+1.913 ns` slow / `+6.771 ns` typ post-layout setup slack @ 50 MHz, `17.80 mW`**), and verified across **18/18 power-aware post-layout `GL_TEST`** (`160,523` cycles), **SymbiYosys IC3/PDR** (`21/21` assertions in `2.23s`), a **100,668-cycle** C++ differential fuzzer (100% ISA coverage), and **Plumb Studio** (`98,283` cycles).
-
----
-
-## 2. Architecture: Why 4 Cycle-Exact Lanes + 3 Crossbars Beat Fixed Peripherals
+## 2. Architecture
 
 ```text
-                    RP2350 / Tiny Tapeout Demo Board Host
-             (32-bit SPI Program Loader on ui_in[7:5], uo_out readback)
+                    RP2350 host on the Tiny Tapeout demo board
+             (32-bit SPI program loader on ui_in[7:5], uo_out readback)
                                       │
                                       ▼
    ┌────────────────────────────────────────────────────────────────────┐
@@ -43,143 +51,261 @@ Instead of writing Verilog first and bolting on tests later, Plumb's **Lean 4 ex
    │        ┌──────────────────────────┼──────────────────────────┐     │
    │        ▼                          ▼                          ▼     │
    │ ┌─────────────────┐    ┌────────────────────┐    ┌───────────────┐ │
-   │ │ Shared Hardware │    │  4-Channel Event   │    │  16×16 Pin    │ │
-   │ │ CRC/LFSR/Codec  │    │  Crossbar (1-cyc)  │    │  Crossbar ×3  │ │
-   │ │ CRC5/16, NRZI,  │    │ Bridge / MitM /    │    │ (In, Out, OE) │ │
-   │ │ Bit-Stuff, Manch│    │ Fault Injection    │    │ Any lane↔pin  │ │
+   │ │ Shared codec    │    │ 4-channel event    │    │ 16×16 pin     │ │
+   │ │ CRC/LFSR, NRZI, │    │ crossbar (1 cycle) │    │ crossbars ×3  │ │
+   │ │ bit-stuff, Manch│    │                    │    │ (in, out, OE) │ │
    │ └─────────────────┘    └────────────────────┘    └───────┬───────┘ │
    └──────────────────────────────────────────────────────────┼─────────┘
                                                               ▼
-                        24 Digital Pins (8 in, 8 out, 8 bidir + OE)
+                        24 digital pins (8 in, 8 out, 8 bidirectional)
 ```
 
-### Key Architectural Choices
+The design choices, and why:
 
-1. **Deterministic Single-Cycle ISA (`Plumb ISA v1`, 16 Opcodes):**
-   Every instruction executes in **1 clock cycle**, with an explicit 8-bit `delay` counter (and inline 6-bit delays on `OUTBIT` and `INBIT`) rather than caches, pipelines, or branch predictors. Cycle-exact bit timing is a pure arithmetic property of the instruction stream—making both protocol timing and Lean 4 waveform proofs trivial to reason about.
-2. **4 Independent Lanes (`4 × 64 × 16-bit` IMEM):**
-   Up to four completely independent protocols run simultaneously (e.g., UART RX + MitM fault injector + SPI Master + I2C Master), OR two lanes team up on a bidirectional high-complexity protocol (e.g., Lane 2 USB RX + Lane 3 USB TX).
-3. **Full 16×16 Pin Crossbar (`In`, `Out`, `OE`):**
-   Any lane's 4 logical I/Os can be routed to any physical pin at runtime without recompiling firmware. Two lanes can even share a bidirectional differential pair (`uio[0..1]` for Low-Speed USB `D+/D-`) with strict half-duplex Hi-Z turnaround (`SETOE 0x0, 0x3`).
-4. **Shared 32-Bit CRC / LFSR / Line-Codec Engine:**
-   Bit-banging Ethernet CRC-32, USB CRC-16, NRZI, Manchester, and 6-ones bit-stuffing purely in software burns instructions and introduces timing jitter. Plumb's shared 80-bit codec engine executes arbitrary up-to-32-bit reflected CRC/LFSR steps (`poly = 0xEDB88320` for IEEE 802.3 Ethernet CRC-32 via 1-cycle `CODEC_RESET_32`, `0xA001` for USB CRC-16, `0x0014` for USB CRC-5), NRZI encode/decode, automatic 6-ones bit-stuff detection (`stuffReq`), `STUFF_BIT` (toggles NRZI without touching CRC!), and single-step-CRC IEEE 802.3 Manchester encoding in **1 clock cycle**.
-5. **Inter-Lane Event Crossbar:**
-   A 4-channel combinational OR event bus lets one lane wake or trigger another lane on the exact next clock cycle (`EVTOUT` → `WAITEVT`/`READEVT`). This enables protocol bridges, half-duplex RX/TX coordination, and **cycle-exact hardware Man-in-the-Middle (MitM) fault injection**—a use case beyond standard serial bridges.
-6. **Non-Halting 4-Deep Streaming Host FIFOs & ASIC-Safe Power-Up:**
-   Because ASIC flip-flops do not power up at zero and deselected Tiny Tapeout projects lose state, every register resets cleanly from `rst_n` (verified under Verilator `--x-initial unique` randomized FF power-up and `18/18` power-aware IHP `GL_TEST`), and `cfg_mode` (`ui_in[7]=1`) forces `uio_oe == 8'h00` unconditionally. Once enabled via SPI command `0x8` (`stream_en = 1`), the RP2350 host can stream arbitrary dynamic payloads (`0x5`) directly into each lane's 4-deep circular `PlumbRxFifo` while `cfg_mode = 0` and all 4 lanes run uninterrupted at 50 MHz with zero jitter.
+1. **One cycle per instruction, explicit delays.** No pipeline, cache or branch prediction. An
+   8-bit delay counter, plus short inline delays on `OUTBIT`/`INBIT`, sets bit timing. Timing
+   becomes arithmetic on the program, which is what makes the waveform proofs tractable. The
+   ISA has 16 opcodes (`docs/ISA.md`); every one of the 65,536 16-bit words decodes to exactly
+   one instruction.
+2. **Four lanes with private 64-instruction memories.** Four unrelated protocols can run at once,
+   or two lanes can cooperate on one protocol (USB uses one lane to receive and one to transmit).
+3. **Pin crossbars.** Any lane's four logical pins can be routed to any physical pin at runtime,
+   for input, output and output-enable separately. Two lanes can share a bidirectional pair, which
+   USB's half-duplex D+/D− needs.
+4. **One shared codec instead of per-lane copies.** Software CRC-32 would not fit the cycle budget
+   of a bit loop. The shared unit does a reflected CRC/LFSR step of up to 32 bits, NRZI,
+   six-ones bit-stuff detection and Manchester encoding in one cycle. Sharing saves area and
+   means there is one block to prove, not four.
+5. **Event crossbar.** A lane can wake or signal another lane on the next cycle (`EVTOUT` →
+   `WAITEVT`). This is what enables protocol bridges, RX/TX handoff, and cycle-exact
+   man-in-the-middle fault injection: one lane decodes traffic and triggers another lane to
+   corrupt a specific bit.
+6. **Streaming host FIFOs.** With `stream_en` set, the host can push bytes into a 4-deep FIFO
+   per lane while all lanes keep running. This is how the Ethernet transmitter sends payloads
+   that are not stored in instruction memory.
+7. **Reset everything.** ASIC flip-flops power up in unknown states and a deselected Tiny
+   Tapeout design loses its state, so every register resets from `rst_n`, and in configuration
+   mode the chip drives no bidirectional pins.
 
-### How Plumb Compares to Existing Approaches
+### Compared with other approaches
 
-| Capability | Fixed Peripherals (UART/SPI/I2C) | Soft-Core MCU (e.g. RV32I) | RP2040 / RP2350 PIO | **Plumb ASIC (`tt_um_plumb`)** |
+| | Fixed peripherals | Soft-core CPU | RP2040/RP2350 PIO | Plumb |
 | :--- | :---: | :---: | :---: | :---: |
-| **Post-tapeout new protocols** | No | Software bit-bang (jittery) | Yes (32 inst shared) | **Yes (`4 × 64` private IMEMs)** |
-| **1-cycle deterministic timing** | Fixed | No (branches/bus stalls) | Yes | **Yes (mathematically proven)** |
-| **Hardware CRC-32 / CRC-16 / NRZI / Bit-Stuff / Manchester** | Fixed per block | Software (too slow @ 10 Mbps) | No (must bit-bang) | **Yes (shared 80-bit 1-cycle codec)** |
-| **Dynamic Pin Crossbar (any lane ↔ any pin)** | Fixed pinmux | Fixed GPIO | Contiguous pin windows | **Full 16×16 In/Out/OE crossbar** |
-| **1-cycle Inter-Lane MitM & Event Crossbar** | No | No (ISR latency) | 8 IRQ flags | **4-ch combinational Event Xbar** |
-| **Non-halting live host streaming** | Per-block DMA | Bus contention | 4-deep TX/RX FIFOs | **4× 4-deep `PlumbRxFifo` (`stream_en`)** |
-| **Machine-checked Lean 4 → Silicon proof chain** | No | No | No | **50 Lean theorems (`0 sorryAx`) + SAT + PDR** |
+| New protocols after tapeout | No | Bit-banged, with jitter | Yes (32 shared instructions) | Yes (4 × 64 private instructions) |
+| Cycle-exact timing | Fixed | No | Yes | Yes |
+| Hardware CRC / NRZI / bit-stuff / Manchester | Per block | No | No | One shared unit |
+| Pin routing | Fixed pinmux | Fixed GPIO | Contiguous pin windows | Full crossbar |
+| Lane-to-lane signalling | No | Interrupt latency | 8 IRQ flags | 4-channel, next cycle |
 
----
+## 3. Protocols
 
-## 3. Protocols & Headline Demos
+Every protocol below is a program loaded over SPI. There is no UART, SPI, I2C or USB hardware
+block on the chip. "Proved" means a Lean theorem about the waveform (Section 4.1); "tested"
+means lockstep simulation against the Lean model plus an independent decoder (Section 4.3).
 
-All protocols below run as **reprogrammable software** loaded over SPI after reset—no fixed UART, SPI, I2C, or USB hardware blocks exist on the chip:
-
-| Protocol / Demo | Lanes Used | IMEM Size | Key Hardware Features Exercised |
+| Protocol | Lanes | Instructions | Evidence |
 | --- | --- | --: | --- |
-| **Dynamic Live-Streaming 10BASE-T Ethernet NIC (`"JANE STREET!"`)** *(Jane Street Stretch Goal #2)* | Lane 2 (TX) + Lane 3 (FCS) | 52 + 49 inst | **Non-halting 4-deep streaming Host FIFO (`stream_en=1`):** streams arbitrary dynamic Ethernet II + IPv4 + UDP payloads live over SPI with **0 bytes hardcoded in IMEM**, 0 pauses, exact `10.000 Mbps`, live hardware **IEEE 802.3 CRC-32** (`0xDEBB20E3`), leaving Lanes 0 & 1 completely free! (Plus standalone 4-lane `"PLUMB!"` demo & [`plumb_10baset_udp.pcap`](./captures/plumb_10baset_udp.pcap).) |
-| **10BASE-T Manchester RX + HW CRC-32 → Event Xbar Bridge** | Lane 0 (RX) + Lane 1 (Bridge) | 44 + 10 inst | Decodes live 10BASE-T Manchester frames, validates all 4 bytes of hardware IEEE 802.3 CRC-32 against `0xDEBB20E3`, publishes decoded payload, and triggers peer Lane 1 via Event Crossbar! |
-| **ISO 11898 CAN 2.0A / 2.0B Open-Drain Bit-Stuffing Transceiver** | 1 lane | 62 inst | True open-drain dominant/recessive (`uio[0]`), exact 20 cyc/bit, automatic 5-bit bit-stuffing on BOTH `11111→0` and `00000→1`, live FIFO streaming, verified against ISO 11898 CRC-15 (`0x4599`). |
-| **Low-Speed USB 1.1 Full 8-Byte HID Boot Keyboard Report** *(Jane Street Stretch Goal #1)* | Lane 2 (RX) + Lane 3 (TX) | 37 + 64 inst | Differential `D+/D-` on `uio[1:0]`, Pin Crossbar bus sharing, Event Crossbar half-duplex handoff, hardware NRZI decode/encode, reflected USB CRC-16 (`residue == 0xB001`), automatic 6-ones bit-stuffing, clean Hi-Z turnaround. Handles `SETUP → DATA0 → ACK(0xD2)` and `IN → DATA1(0x4B)` transmitting a **full 8-byte USB HID Boot Keyboard Report** (`[0x00, 0x00, Keycode, 0, 0, 0, 0, 0]` + CRC-16) as well as bit-stuffing stress payloads (`0xFF`, `stuffed=2`). |
-| **Protocol-Aware MitM & Cycle-Exact Fault Injection** *(Novel Use Case)* | Lane 0 (UART RX) + Lane 1 (Injector) + Lane 3 (SPI) | 8 + 10 + 16 inst | Lane 0 decodes incoming UART frames and fires `EVTOUT 1` on match; Lane 1 transparently passes a victim signal until the exact trigger cycle, then injects a deterministic low glitch while counting faults—while Lane 3 concurrently runs full-duplex SPI! |
-| **WS2812B ("NeoPixel") Single-Wire Asymmetric Pulse-Width LED** | 1 lane | 19 inst | Strict duty-cycle timing (`T0H = 5 cyc` / `T1H = 11 cyc`, 16 cyc/bit exact)—impossible on fixed UART/SPI/I2C blocks; universally proven in Lean 4 (`ws2812b_pulse_width_exact`). |
-| **Dallas 1-Wire (DS18B20) Single-Pin Bidirectional Master** | 1 lane | 38 inst | Reset pulse, slave Presence pulse detect (`EVTOUT 1`), 8-bit `SKIP ROM (0xCC)` write, and 8-bit slave scratchpad readback (`0x5B`) all on **one** open-drain bidirectional pad (`uio[0]`). |
-| **Hardware Manchester Codec Loopback (IEEE 802.3)** | Lane 0 (TX) + Lane 1 (RX) | 34 + 8 inst | Exercises Plumb's shared hardware codec in **Manchester mode (`mode = 0x08`)**, emitting `(~~~b, b)` mid-bit transitions (`manchester_codec_two_step` proven in Lean 4). |
-| **UART TX & RX (8N1)** | 1 lane each | 14 / 8 inst | `OUTBIT`/`INBIT` inline delays (exact 8 cyc/bit), `WAITPIN_FALL` edge sync, dynamic Pin Crossbar mirroring. |
-| **Full-Duplex SPI Master (Mode 0)** | 1 lane | 16 inst | Simultaneous MSB-first `MOSI` shift-out and `MISO` capture (`HOST_TX` readback). |
-| **Open-Drain I2C Master** | 1 lane | 30 inst | True open-drain signaling (`outPin=0`, driving `SDA`/`SCL` exclusively via `outOe`), `START`, 8-bit address/data, slave `ACK` sampling, `STOP`. |
-| **4-Lane Simultaneous Concurrency & All-Concrete Execution** | All 4 lanes | 14–31 inst/lane | All 4 lanes running **UART + WS2812B + Open-Drain I2C + Full-Duplex SPI** simultaneously on the exact same clock cycles (both `.pasm` and capability-checked Concrete `.con`!). |
+| UART TX / RX (8N1) | 1 each | 14 / 8 | Tested; a smaller variant is proved |
+| SPI master, mode 0, full duplex | 1 | 16 | Tested; a smaller variant is proved |
+| I2C master, open drain | 1 | 30 | Tested; a smaller variant is proved |
+| WS2812B LED | 1 | 19 | Tested; a smaller variant is proved |
+| Low-speed USB 1.1 HID keyboard (stretch goal) | 2 (RX + TX) | 37 + 64 | Tested; codec steps proved |
+| Ethernet frames, Manchester at 1 Mbit/s (not yet 10BASE-T speed), payload streamed from host | 2 (TX + FCS) | 52 + 49 | Tested; CRC-32 residue proved |
+| Manchester Ethernet RX at 1 Mbit/s with CRC check, bridged to another lane | 2 | 44 + 10 | Tested |
+| CAN 2.0A, open drain, with bit-stuffing | 1 | 62 | Tested |
+| Dallas 1-Wire master | 1 | 38 | Tested |
+| Man-in-the-middle fault injection | 3 | 8 + 10 + 16 | Tested; event timing proved on a minimal program |
+| Manchester loopback | 2 | 34 + 8 | Tested |
+| UART + WS2812B + I2C + SPI at once | 4 | 14–31 each | Tested |
 
-### Captured Logic-Analyzer Waveforms (Rendered Directly from Simulation)
+Notes on the two stretch goals:
 
-![Plumb Non-Halting Live-Streaming 10BASE-T Ethernet NIC ("JANE STREET!" UDP)](./waveforms/eth_10baset_stream.svg)
-*(Downloadable Wireshark capture: [`plumb_10baset_stream_janestreet.pcap`](./captures/plumb_10baset_stream_janestreet.pcap) — 64B Ethernet II + IPv4 + UDP `"JANE STREET!"`, IEEE 802.3 CRC-32 residue `0xDEBB20E3`.)*
+- **USB.** The firmware handles `SETUP → DATA0 → ACK` and `IN → DATA1`, sending a full 8-byte
+  HID boot keyboard report with hardware CRC-16, NRZI and bit-stuffing, against a simulated USB
+  host. It has not yet enumerated on a real PC. Its bit period was 24 cycles, which is
+  1.5 Mbit/s only at a 36 MHz clock; at the chip's 50 MHz it must be 33 cycles (being corrected).
+  Real enumeration also needs descriptors and addressing, which will come from the host.
+- **Ethernet: not yet at 10BASE-T speed.** The transmitter builds correct Ethernet II + IPv4 + UDP
+  frames, Manchester-coded with a hardware CRC-32 FCS, with the payload streamed by the host
+  while the lanes run; the decoded frames open in Wireshark with a valid FCS
+  ([`plumb_10baset_stream_janestreet.pcap`](./captures/plumb_10baset_stream_janestreet.pcap)).
+  But it spends 25 cycles per half-bit, which at 50 MHz is 1 Mbit/s. 10BASE-T needs 50 ns
+  half-bits, 2.5 cycles at 50 MHz, which a one-instruction-per-cycle bit loop cannot reach. A
+  real network card therefore cannot receive it. Reaching 10 Mbit/s needs a hardware serializer
+  in the codec. Earlier versions of this repository described the transmitter as 10 Mbit/s;
+  that was wrong by a factor of ten.
 
-![Plumb ISO 11898 CAN 2.0A Open-Drain Frame with 5-Bit Bit-Stuffing & CRC-15](./waveforms/can_20_tx.svg)
+Waveforms below are rendered from simulation.
 
-![Plumb 4-Lane 10BASE-T Ethernet II + IPv4 + UDP with Live Hardware IEEE 802.3 CRC-32](./waveforms/eth_10baset_udp.svg)
+![Ethernet frame, Manchester at 1 Mbit/s, payload streamed from the host](./waveforms/eth_10baset_stream.svg)
 
-![Plumb Low-Speed USB 1.1 Differential TX with Bit-Stuffing and CRC16](./waveforms/usb_ls_hid.svg)
+![CAN 2.0A frame with bit-stuffing and CRC-15](./waveforms/can_20_tx.svg)
 
-![Plumb 4-Lane Simultaneous Multi-Protocol Execution](./waveforms/multilane_4proto.svg)
+![Low-speed USB transmit with bit-stuffing and CRC-16](./waveforms/usb_ls_hid.svg)
 
-![Plumb Inter-Lane Event Crossbar MitM Fault Injection](./waveforms/mitm_fault_inject.svg)
+![Four protocols on four lanes at once](./waveforms/multilane_4proto.svg)
 
----
+![Man-in-the-middle fault injection via the event crossbar](./waveforms/mitm_fault_inject.svg)
 
-## 4. The End-to-End Formal Verification Chain
+## 4. Verification
 
-Plumb verifies every layer of the stack with **zero `sorry` / zero `sorryAx`** (audited mechanically by Lean 4's kernel via `Plumb.Proofs.AxiomAudit`):
+The chain we are trying to close is: *protocol program → ISA model → RTL → Verilog → gates →
+layout*. Each arrow is covered by a different method, and they differ in strength. This section
+says which method covers which arrow, and where the gaps are.
 
-1. **50 Machine-Checked Lean 4 Theorems (`lean/Plumb/Proofs/`, `lean/Plumb/Asm.lean`, `lean/Plumb/Concrete.lean`):**
-   - **Certified Concrete → Plumb Compiler (`Plumb.Concrete`, 11 theorems):** `concrete_cap_sound`, `concrete_fits_imem`, `concrete_rejects_missing_pins`, plus certified compilation AND bit-exact ROM equivalence (`∀ b : BitVec 8`) for **ALL 4 Concrete protocols**: `uartTxCon`, `spiMasterCon`, `i2cMasterCon`, and `ws2812Con` (composing directly with the wire-waveform theorems!).
-   - **Full-Chip HDL Compiler, Structural & Direct `PlumbCore` Hardware Refinement:** `LambdaHDL.Proofs.eval_opt`, `plumbDesign_wf`, `plumbCore_init_safe`, `plumbCore_hassert_always_holds`, `plumbCore_cfgMode_hiz`, `plumbCore_runMode_cfg_immutable`, `plumbCore_outputs_eq_spec`, `plumbCore_streamMode_nonhalting`.
-   - **Certified 65,536-Word ISA Bijection (`Plumb.Asm`):** `asm_decode_encode` & `asm_encode_decode` (zero illegal encodings, zero opcode aliasing).
-   - **Non-Halting Streaming Host FIFO (`FifoProofs.lean`):** `rxFifoStepExpr_eq_spec` (`rfl`), `stepRxFifo_cnt_le_4`, `stepRxFifo_fifo_ordering`.
-   - **Firmware → Wire Waveforms (`∀ b : BitVec 8`):** `uartTx_waveform_exact`, `uartRx_waveform_exact`, `spiMaster_waveform_exact`, `i2cMaster_waveform_exact`, `ws2812b_pulse_width_exact`, `mitm_event_trigger_exact`.
-   - **Full-Chip Spec Safety (`SystemProofs.lean`):** `chipOutputs_cfgMode_hiz`, `stepChip_reset_safe`, `stepChip_runMode_imem_xbar_immutable`, `stepChip_disabled_lanes_isolated`.
-   - **Hardware Codec Math ($2^{16}$ & $2^{32}$):** `eth_crc32_universal_residue` (`0xDEBB20E3`), `manchester_crc32_single_step`, `usb_crc16_universal_residue` (`0xB001`), `usb_crc5_zero_token`, `nrzi_decode_encode`, `usb_bitstuff_after_six_ones`, `manchester_codec_two_step`.
-   - **LambdaHDL RTL ≡ Lean ISA Spec (`∀ t : Nat`):** `laneStepExpr_eq_spec`, `plumbLaneMod_eq_spec`, `delay_preserves_state`, `codecStepExpr_eq_spec`, `plumbCodecMod_eq_spec`, `route16Expr_eq_spec`, `route16_identity`, `setSel64_readback`, `eventXbarExpr_eq_spec`.
-2. **Verified Assembler Cross-Check (`scripts/verify_asm_match.py`):**
-   Mechanically confirms `firmware/plumb_asm.py` emits bit-identical 16-bit words to all Lean proven ROMs and verifies all **21** shipped `.pasm` programs fit within 64 instructions.
-3. **Yosys SAT Equivalence (`test/run_yosys_checks.sh`, 7 SAT proofs):**
-   Proves combinational and sequential temporal-induction equivalence from raw LambdaHDL `rtl/gen/plumb_design.sv` → lint-clean Tiny Tapeout `src/*.sv` → Yosys synthesized gate netlists (including `PlumbRxFifo`).
-4. **SymbiYosys Unbounded IC3/PDR (`test/plumb_formal.sby`, `abc pdr`):**
-   Proves all **21/21** chip-level safety assertions unboundedly (`∀ t ≥ 0`, **`2.23s`**, `DONE (PASS, rc=0)`): `cfg_mode ⇒ uio_oe == 0`, deterministic reset to identity crossbars & `stream_en = 0`, **4× FIFO non-overflow (`cnt <= 4`)**, **IMEM/crossbar/`stream_en` immutability during run mode**, and **disabled-lane state isolation across all 4 lanes**.
-5. **261,000+ Cycles of Bit-Exact Lean 4 Lockstep Verification (0 Divergent Bits):**
-   - **18/18 cocotb protocol & concurrency tests (160,505 cycles each)** running across Verilator RTL, Icarus Verilog (`-g2012` + `tb.fst`), AND Yosys post-synthesis gate-level simulation with `--x-initial unique` randomized ASIC flip-flop power-up — including **Dynamic Live-Streaming 10BASE-T NIC**, **10BASE-T RX Bridge**, **ISO 11898 CAN 2.0A**, and **Low-Speed USB 1.1**.
-   - **100,668-cycle C++ Verilator vs Lean 4 Differential Fuzzer (`test/fuzz_100k.cpp`):** achieves **100% functional ISA coverage** across all 16 opcodes, 16 ALU sub-ops, **15/15 Codec commands**, 4 `WAITPIN`, 4 `JMP`, 3 `WAITEVT`, 4 `HOST_IO`, and **8/8 SPI Loader commands (incl. `stream_en`)** with **zero divergent bits**.
+### 4.1 What is proved in Lean
 
----
+All theorems are listed in [`VERIFICATION.md`](./VERIFICATION.md) and printed by
+[`AxiomAudit.lean`](../lean/Plumb/Proofs/AxiomAudit.lean), which checks that none depends on
+`sorryAx`.
 
-## 5. Software & Developer Experience
+**RTL refines the ISA model, block by block.** For the lane, the codec, both crossbars and the
+FIFO, the LambdaHDL expression the Verilog is emitted from computes the same function as the
+Lean ISA model, for all states and inputs (`laneStepExpr_eq_spec`, `codecStepExpr_eq_spec`,
+`route16Expr_eq_spec`, `eventXbarExpr_eq_spec`, `rxFifoStepExpr_eq_spec`). For the lane and
+codec this is lifted to every cycle by induction over time (`plumbLaneMod_eq_spec`,
+`plumbCodecMod_eq_spec`). LambdaHDL's optimizer is proved to preserve meaning (`eval_opt`), and
+the full design is checked well-formed: no combinational loops, no undefined signals
+(`plumbDesign_wf`).
 
-- **Plumb Studio Zero-Install Browser Playground ([`https://unbalancedparentheses.github.io/plumb/`](https://unbalancedparentheses.github.io/plumb/) · [`docs/playground/index.html`](./playground/index.html)):** Single-file HTML/JS IDE with live 4-lane `.pasm` editing, **custom editable UDP payload box streamed live over SPI (`stream_en=1`) → downloadable Wireshark `.pcap`**, CAN 2.0A live bit-destuffer, USB 1.1 HID, MitM Fault Injection, 4-Lane Kitchen Sink, pan/zoom oscilloscope canvas, and 80-bit CRC-32 codec inspector — cross-verified **bit-exact** against Lean 4 `plumb-golden` across **98,283 cycles** (`make verify-playground`).
-- **Assembler (`firmware/plumb_asm.py`):** Supports labels, `.equ` constants, clean mnemonics for all 16 opcodes & 15 codec commands, and emits hex, JSON, or 32-bit SPI loader frames.
-- **RP2350 Demo Board Loader (`firmware/rp2350_loader.py`):** MicroPython/Python driver targeting the Tiny Tapeout RP2350 host to reset Plumb, load lane IMEMs, configure pin crossbars, stream live `HOST_RX` packets (`stream_en=1`), and read back `HOST_TX` telemetry.
-- **Interactive CLI Simulator & Disassembler (`firmware/plumb_sim.py`):** Compiles/assembles any `.pasm` or Concrete `.con` program, disassembles IMEM words (including all 15 `CODEC_*` sub-ops), executes it on the Lean 4 golden model, and prints an instant ASCII logic-analyzer waveform in the terminal.
-- **Concrete → Plumb Compiler (`lean/Plumb/Concrete.lean` & `firmware/concrete/`):** Formally certified Lean 4 compiler (`Plumb.Concrete`) + Python CLI supporting 4 capability-checked Concrete protocols (`uart_tx.con`, `spi_master.con`, `i2c_master.con`, `ws2812_tx.con`), rejecting undeclared hardware access at compile time.
+**Top level.** For the `PlumbCore` module that wires the blocks together, we prove properties
+rather than full equivalence: the output pins equal the ISA model's outputs given the internal
+state (`plumbCore_outputs_eq_spec`); configuration mode never drives bidirectional pins; run mode
+cannot change instruction memory, crossbars or lane enables; streaming never stalls a lane;
+reset reaches a known state; and the design's runtime assertions can never fire.
 
----
+**Codec.** For all 2³² CRC states, appending the complemented CRC yields the Ethernet residue
+`0xDEBB20E3` (and the USB CRC-16 residue `0xB001` for all 2¹⁶ states). Manchester mode advances
+the CRC once per bit, and NRZI decoding inverts encoding. For every codec state with stuffing
+enabled, six consecutive 1s raise the stuff request on the sixth bit and not before, and the
+stuff bit leaves the CRC unchanged; with stuffing disabled it is never raised.
 
-## 6. Tapeout-Ready IHP 130nm CMOS5L Routed GDS, Multi-Corner STA, Post-Layout `GL_TEST` & FPGA Bring-Up
+**Firmware.** For every byte value, small reference programs produce exact waveforms on the ISA
+model: UART TX and RX, SPI, I2C and WS2812B. A minimal two-lane program shows that an event
+reaches the other lane on the expected cycle.
 
-![Plumb Routed IHP 130nm CMOS5L Silicon Die Shot](./layout/gds_render.png)
+**Instruction encoding.** `decode` and `encode` are inverse on all 65,536 instruction words.
 
-- **Full Routed IHP 130nm CMOS5L (`ihp-sg13cmos5l`) GDS Hardening (`LibreLane 3.1.0.dev4`, `tt_tool.py --harden --pdk ihp-sg13cmos5l`):**
-  - **Die & Physical Layout (`8×4` Tiny Tapeout tiles):** `1,724.16 × 710.64 µm` (`1.225 mm²`), **`51.954%` routing utilization**, **`48,847` active cells** (`4,808` FFs + `24,848` multi-input comb + `10,244` buffers + `4,745` hold delay cells + `249` antenna diodes) + `63,207` decap/fill, **`2.428 m`** routed wirelength, **`319,473` vias**, **`17.80 mW`** total power, **`0.252 mV`** worst-case IR drop (`0` power-grid violations).
-  - **Post-Layout Multi-Corner OpenSTA @ 50 MHz (`20.0 ns` — `0` setup & `0` hold violations across all 3 corners!):**
-    - **Slow (`1.08 V, 125 °C`):** **`+1.913 ns`** setup slack (`55.3 MHz` post-layout Fmax) · **`+0.634 ns`** hold slack.
-    - **Typical (`1.20 V, 25 °C`):** **`+6.771 ns`** setup slack (`+8.456 ns` reg-to-reg, `75.6 MHz` post-layout Fmax) · **`+0.305 ns`** hold slack.
-    - **Fast (`1.32 V, -40 °C`):** **`+8.533 ns`** setup slack (`+12.394 ns` reg-to-reg) · **`+0.118 ns`** hold slack.
-  - **Physical Sign-Off & Official Tiny Tapeout Precheck:** **`0` OpenROAD DRC**, **`0` Magic DRC**, **`0` illegal overlaps**, **`0` antenna violations**, **`0` Netgen LVS errors** (100% netlist/layout match), **`0` Verilator/Yosys warnings**, and **`10/10 ✅` official Tiny Tapeout Precheck** (`KLayout pin label`, `KLayout SG13CMOS5L DRC`, `KLayout zero area`, `KLayout Checks`, `Pin`, `Boundary`, `Layer`, `Cell name`, `Analog pin`, `Verilog syntax`). Full reports archived in [`docs/layout/`](./layout/).
-  - **Post-Layout Power-Aware Gate-Level Sim (`GL_TEST`, Icarus Verilog + `tt_um_plumb.pnl.v` + `sg13cmos5l_stdcell.v` + `sg13cmos5l_udp.v`):** **`18/18 PASS`** (**`160,523` cycles**, **0 divergences** vs Lean 4 `plumb-golden`!).
-- **FPGA Place & Route (ULX3S 85F, Lattice ECP5):** Places and routes via open-source `yosys synth_ecp5` + `nextpnr-ecp5` using **~14% LUT4s** and **5% DFFs** (`4,808 / 83,640`), closing timing at **`49.22 MHz`** (nearly 2× the 25 MHz board clock, with onboard `US2` 1.5 kΩ `D-` pull-up wired for Low-Speed USB hardware demos).
-- **Next Hardware Milestone:** Once the ULX3S 85F boards, RP2350 Pico 2 hosts, and DSLogic Plus 400 MHz logic analyzer arrive in Buenos Aires, we will run the exact same `usb_ls_rx.pasm` + `usb_ls_hid8_tx.pasm` and `eth_10baset_stream_*.pasm` firmware on live silicon against a Linux PC (`lsusb` + HID keystroke capture + live Wireshark packet reception) and capture real oscilloscope/logic-analyzer traces.
+**How firmware is written.** Lane programs are written in Lean 4, as functions from program
+counter to instruction word, or as `.pasm` assembly. Writing them in Lean is what lets the
+waveform theorems talk about the exact words loaded into the chip. An experimental front end in
+the style of LambdaClass's [Concrete](https://github.com/lambdaclass/concrete)
+(`Plumb.Concrete`) compiles four small programs to the same words, but it is a prototype, not
+the way firmware is written today.
 
-- **Real Bugs Caught Mechanically Before Silicon (Why End-to-End Verification Paid Off):**
-  1. **Unreset `combLUT` IMEM `X`-Propagation:** Under 4-state Icarus Verilog constrained-random fuzzing, a random jump to an unwritten IMEM address returned `16'hXXXX` — immediately caught in Lean 4 lockstep and fixed by emitting synchronous zero-reset on all 4×64×16 IMEM arrays in `LambdaHDL` (critical for real ASIC flip-flops that power up randomly).
-  2. **1-Cycle Manchester FCS Phase Drift:** On our first 10BASE-T Ethernet prototype, Lane 3's CRC-32 FCS handoff shifted by 1 cycle relative to Lane 2's 25-cycle Manchester half-bit grid — caught instantaneously by our independent IEEE 802.3 Manchester decoder and closed by proving `manchester_crc32_single_step` in Lean 4.
-  3. **SymbiYosys Frame-0 FIFO Induction Edge Case:** Adding `PlumbRxFifo`'s 4-deep streaming ring buffers initially failed `abc pdr` on frame 0 (before `rst_n` had asserted) — gating `f_past_valid` verified all **21/21** unbounded safety invariants across `∀ t ≥ 0` in `2.23s`.
-  4. **Post-Layout Power-Aware `GL_TEST` `UNIT_DELAY=#1` Reset Settling:** Running `18/18` cocotb tests on the real 48,847-stdcell `tt_um_plumb.pnl.v` netlist caught power-on `X` at `t = 1 ns` before the first clock edge; settling one reset clock in `PlumbHarness.reset()` brought real post-layout `GL_TEST` to **`18/18 PASS` (`160,523` cycles, `0` divergences)**.
-  5. **`leanprof`-Guided 2.13× Runtime & 2.64× Proof-Elaboration Speedup:** Profiling with [`leanprof`](https://github.com/unbalancedparentheses/leanprof) revealed `route16` taking `50.68%` of golden-model runtime and `1,920×` redundant `BEq (BitVec 4)` syntheses in proof elaboration — fixed via `route16Fast`, `match op.toNat`, `BitVec.reduceBEq`, and explicit `termination_by`.
+**What is not proved**, and covered by testing instead:
 
----
+- **Top-level equivalence over time.** Each block is proved, and the top level's outputs and
+  safety properties are proved, but there is no single theorem that `PlumbCore` and the
+  whole-chip model agree on every cycle. The lockstep tests and the fuzzer (4.3) cover this.
+- **The shipped firmware.** The proved reference programs are smaller than the ones in
+  `firmware/programs/`. For example, the proved UART sends at 4 cycles/bit with the byte as an
+  immediate; the shipped one runs at 8 cycles/bit and reads the host mailbox. USB, Ethernet, CAN
+  and 1-Wire firmware have no waveform proofs.
+- **Proofs run on the ISA model, not the chip.** Firmware proofs are on a single lane of the
+  model. They transfer to the RTL through the block refinement theorems, not through a
+  whole-chip theorem.
+- **Verilog emission.** LambdaHDL's Verilog backend is not proved correct. Its output is checked
+  against the gate netlist by SAT, and against the Lean model by simulation.
+- **Trusted base.** Many proofs use `bv_decide`, so besides Lean's standard axioms
+  they trust the compiled SAT-proof checker (`Lean.ofReduceBool`). The audit file prints the full
+  axiom footprint of each theorem.
 
-## 7. AI-Assisted Design & Verification Disclosure
+### 4.2 What is checked by tools
 
-In the spirit of Jane Street's request for transparency on AI-assisted hardware design:
+- **Verilog ≡ gates.** Seven Yosys SAT equivalence checks, combinational and by temporal
+  induction, between the LambdaHDL output, the Tiny Tapeout sources in `src/` and the
+  synthesized netlists (`test/run_yosys_checks.sh`).
+- **Unbounded safety.** SymbiYosys with PDR proves 21 assertions for all time on the Verilog in
+  `src/`: configuration mode drives no pins, reset reaches the identity crossbar, no FIFO
+  overflows, run mode cannot rewrite configuration, and disabled lanes stay frozen
+  (`test/plumb_formal.sby`).
+- **Physical sign-off.** The routed layout has 0 DRC, 0 LVS and 0 antenna violations and passes
+  all 10 Tiny Tapeout precheck checks (Section 5).
 
-- **Where AI assisted:** Architecture iteration, LambdaHDL RTL authoring, Lean 4 proof tactic engineering, assembly firmware prototyping, cocotb testbench authoring, Plumb Studio browser playground, and documentation drafting were developed collaboratively with AI coding assistants (Antigravity / LLM agents).
-- **Why verification is the centerpiece:** Zero lines of RTL, firmware, or documentation are trusted on faith. Every core datapath claim is checked by independent, non-AI authorities: the **Lean 4 kernel** (**50 theorems**, zero `sorryAx`), **Yosys SAT / ABC**, **LibreLane 3.1.0.dev4 + OpenROAD + Magic DRC + Netgen LVS + KLayout Precheck + Multi-Corner OpenSTA** on the exact **IHP 130nm CMOS5L (`ihp-sg13cmos5l`)** PDK, **SymbiYosys IC3/PDR (`abc pdr`)**, **Verilator + Icarus Verilog (RTL & post-layout power-aware `GL_TEST`)**, **independent Python protocol decoders / Virtual USB 1.1 Host / IEEE 802.3 Ethernet `.pcap` CRC-32 verifier / ISO 11898 CAN 2.0A destuffer**, and **`nextpnr-ecp5`** FPGA timing closure. Run `make submission-check` to audit every competition deliverable in one command.
+### 4.3 What is tested
+
+- **Lockstep simulation.** 18 cocotb tests compare `(uo_out, uio_out, uio_oe)` to the compiled
+  Lean model on every cycle, and also check the wire with independent Python decoders (UART,
+  SPI, I2C, a USB host, an Ethernet frame/FCS checker, a CAN destuffer and CRC-15). The same 18
+  tests pass on Verilator, on Icarus, on the synthesized netlist with randomized flip-flop
+  power-up, and on the routed IHP netlist with power pins (`GL_TEST`, 160,523 cycles, no
+  divergence).
+- **Differential fuzzing.** 100,668 cycles of constrained-random programs, Verilator against the
+  Lean model, covering every opcode, ALU operation, codec command, branch, wait mode and host
+  loader command (`test/fuzz_100k.cpp`).
+- **Browser simulator.** The JavaScript engine in Plumb Studio is checked cycle-for-cycle against
+  the Lean model over 98,283 cycles (`make verify-playground`).
+
+### 4.4 Bugs the flow caught
+
+1. **Uninitialized instruction memory.** Fuzzing on Icarus (4-state) jumped to an unwritten
+   address and read `X`. Lockstep against Lean flagged it on that cycle. Fix: reset all
+   instruction memories, which matters on real silicon where flip-flops power up random.
+2. **Ethernet FCS one cycle late.** The CRC lane's handoff drifted one cycle relative to the
+   Manchester grid. The independent Ethernet decoder caught it; `manchester_crc32_single_step`
+   now proves the codec advances once per bit.
+3. **FIFO property failing before reset.** Adding the streaming FIFOs made PDR fail at cycle 0,
+   before reset. The assertions were gated on a past-valid flag.
+4. **Post-layout reset settling.** On the routed netlist with unit delays, outputs were `X` for
+   1 ns before the first clock edge. The test harness now waits one reset cycle before sampling.
+
+## 5. Physical implementation
+
+Hardened with LibreLane 3.1.0.dev4 (`tt_tool.py --harden --pdk ihp-sg13cmos5l`). Full reports
+are in [`docs/layout/`](./layout/).
+
+![Routed IHP 130nm die](./layout/gds_render.png)
+
+| | |
+| --- | --- |
+| Die | 1724 × 711 µm (8×4 tiles, 1.225 mm²) |
+| Cells | 48,847 (4,808 flip-flops), plus 63,207 fill/decap |
+| Utilization | 52% |
+| Setup slack at 50 MHz | +1.91 ns slow corner (1.08 V, 125 °C); +6.77 ns typical |
+| Hold | No violations at any corner |
+| Power | 17.8 mW typical at 50 MHz |
+| DRC / LVS / antenna | 0 / 0 / 0 |
+| Tiny Tapeout precheck | 10/10 |
+
+These results come from a local LibreLane run. The repository's GitHub Actions GDS flow must
+also pass before submission.
+
+## 6. Software
+
+- **Assembler** (`firmware/plumb_asm.py`): labels, constants, all opcodes and codec commands;
+  outputs hex, JSON or SPI loader frames. A script checks that it produces the same words as the
+  Lean reference programs (`make verify-asm`).
+- **Host loader** (`firmware/rp2350_loader.py`): resets the chip, loads programs and crossbars,
+  streams host data, and reads results back from the RP2350.
+- **Simulator** (`firmware/plumb_sim.py`): runs any `.pasm` or `.con` program on the Lean model
+  and prints an ASCII waveform.
+- **Plumb Studio** ([browser](https://unbalancedparentheses.github.io/plumb/)): edit lane
+  programs, type a UDP payload and download the resulting Ethernet frames as `.pcap`, and step
+  through the CAN, USB and fault-injection demos.
+
+To reproduce: `nix develop`, then `make all` (proofs, simulation, fuzzing, SAT, PDR) and
+`make submission-check` (checks every deliverable).
+
+## 7. Limitations and next steps
+
+- **No hardware run yet.** The design places and routes on a ULX3S ECP5 FPGA at 49 MHz (about
+  14% of LUTs). The next step is to run the USB keyboard against a real PC (`lsusb`, live
+  keystrokes) and the Ethernet transmitter against a real NIC, and capture the wires with a
+  logic analyzer.
+- **Close the top-level proof.** Compose the block refinements into one theorem that `PlumbCore`
+  and the whole-chip model agree on every cycle.
+- **Prove the shipped firmware**, starting with the USB and Ethernet programs.
+- **64 instructions per lane** is the main limit on protocol complexity. An IHP SRAM macro would
+  raise it.
+
+## 8. How AI was used
+
+We used AI coding assistants (Antigravity and other LLM agents) throughout: architecture
+iteration, LambdaHDL RTL, Lean proof engineering, firmware, cocotb testbenches, the browser
+simulator, and drafting this document.
+
+Because of that, we tried to make every important claim checkable by something other than the
+model that wrote it: the Lean kernel, Yosys and SymbiYosys, the LibreLane/OpenROAD/Magic/Netgen/
+KLayout sign-off flow, and protocol decoders written independently of the firmware. Section 4
+lists which claims rest on which of these, and which rest only on tests.

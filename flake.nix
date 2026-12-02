@@ -51,6 +51,7 @@
           pythonEnv = pkgs.python3.withPackages (ps: [
             ps.cocotb
             ps.pytest
+            ps.apycula   # gowin_pack: Tang Nano 20K bitstreams
           ]);
         in {
           default = pkgs.mkShell {
@@ -66,6 +67,8 @@
               sby
               z3
               nextpnr
+              trellis      # ecppll / ecppack: ULX3S PLL and bitstreams
+              openfpgaloader
               pythonEnv
             ];
             shellHook = ''

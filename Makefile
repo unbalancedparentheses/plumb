@@ -1,9 +1,9 @@
-.PHONY: all lean emit sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat formal synth-ihp verify-playground submission-check fpga-ulx3s clean
+.PHONY: all lean emit sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat formal synth-ihp verify-playground submission-check fpga-ulx3s fpga-tn20k clean
 
 all: lean emit sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k yosys-sat gate-sim formal
 
 lean:
-	lake build Plumb plumb-emit plumb-golden plumb-smoke
+	lake build Plumb plumb-emit plumb-golden plumb-smoke plumb-firmware
 
 emit: lean
 	lake exe plumb-emit
@@ -16,6 +16,7 @@ smoke:
 	lake exe plumb-smoke
 
 verify-asm:
+	lake build plumb-firmware
 	python3 scripts/verify_asm_match.py
 
 check-sorry:
@@ -60,6 +61,9 @@ submission-check:
 
 fpga-ulx3s:
 	./fpga/ulx3s/build_ulx3s.sh
+
+fpga-tn20k:
+	./fpga/tangnano20k/build_tn20k.sh
 
 clean:
 	rm -rf test/sim_build test/sim_build_gate test/results.xml test/plumb_formal build/

@@ -20,31 +20,31 @@ tx_idle:
         LDI     r0, 0xD2            ; ACK PID
         JZ      r3, tx_bit_now      ; if ACK, launch immediately (r2=0 after 16 bits -> EOP!)
         LDI     r1, 8               ; DATA1 sends SYNC (8 bits) -> stage 10 (DATA1 PID)
-        LDI     r0, 10
-        JMP     tx_bit_now
+        LDI     r0, 10              ; falls through tx_bit (13 cyc) into the first SYNC bit
 
-; Zero-jitter 24-cyc/bit NRZI + CRC16 + Bit-Stuffing core
-; DJNZ is at cyc 11 -> dispatcher budget = 13 cycles (12..24) -> SETPIN at 29 (24.000 cyc EXACT!)
+; 33-cyc/bit NRZI + CRC16 + Bit-Stuffing core (1.515 Mbit/s at 50 MHz)
+; DJNZ is at cyc 20 -> dispatcher budget = 13 cycles (21..33) -> SETPIN at 38 (33 cyc)
 tx_bit:
-        NOP     12                  ; cyc 12..24 (13 cyc)
+        NOP     12                  ; cyc 21..33 (13 cyc)
 tx_bit_now:
         SHR     r0                  ; cyc 1
         SHRC    r2                  ; cyc 2
         CODEC_FEED                  ; cyc 3
 tx_drive_bit:
         JC      tx_j                ; cyc 4
-        SETPIN  0x1, 0x3            ; cyc 5 drive K  <-- EXACT 24-CYC GRID
+        SETPIN  0x1, 0x3            ; cyc 5 drive K  <-- EXACT 33-CYC GRID
         JMP     tx_after            ; cyc 6
 tx_j:
-        SETPIN  0x2, 0x3            ; cyc 5 drive J  <-- EXACT 24-CYC GRID
+        SETPIN  0x2, 0x3            ; cyc 5 drive J  <-- EXACT 33-CYC GRID
         NOP     0                   ; cyc 6
 tx_after:
         SHR     r3                  ; cyc 7 carry <- stuffReq (clears r3=0)
         JC      tx_do_stuff         ; cyc 8
-        NOP     1                   ; cyc 9..10 (2 cyc)
-        DJNZ    r1, tx_bit          ; cyc 11 -> loops via NOP 12 (13 cyc) -> SETPIN at 29!
+        NOP     10                  ; cyc 9..19 (11 cyc)
+        DJNZ    r1, tx_bit          ; cyc 20 -> loops via NOP 12 (13 cyc) -> SETPIN at 38
 
-        ; Exact 13-cycle inter-byte dispatcher (cycles 12..24 -> SETPIN at 29!)
+        ; Exact 13-cycle inter-byte dispatcher (cycles 21..33 -> SETPIN at 38).
+        ; Cycle numbers in the comments below are from the old 24-cycle layout: add 9.
         JZ      r2, tx_eop          ; cyc 12: stage 0 -> EOP!
         DEC     r2                  ; cyc 13: r2 = next stage (0=CRC, 8=Byte0, 9=PID, 6=Key)
         JZ      r2, st_crc          ; cyc 14
@@ -65,7 +65,8 @@ st_key:                             ; arrives at cyc 23!
 
 st_pid:                             ; arrives at cyc 21!
         LDI     r2, 0x4B            ; cyc 21: DATA1 PID (r0 = 9 already!)
-        JMP     tx_bit_now          ; cyc 22 -> SETPIN at 27 (within USB 1.1 tolerance)
+        NOP     1                   ; cyc 22..23
+        JMP     tx_bit_now          ; cyc 24 -> SETPIN at 29 (on the grid)
 
 st_byte0:                           ; arrives at cyc 19! (r2 is ALREADY 0x00 = HID modifier byte!)
         NOP     2                   ; cyc 19..21 (3 cyc)
@@ -83,16 +84,16 @@ st_crc:                             ; arrives at cyc 15!
         JMP     tx_bit_now          ; cyc 24 -> SETPIN at 29 (24.000 cyc EXACT!)
 
 tx_do_stuff:                        ; arrives at cyc 9!
-        NOP     16                  ; cyc 9..25 (17 cyc)
-        CODEC_STUFF_BIT             ; cyc 26
-        JMP     tx_drive_bit        ; cyc 27 -> JC(28) -> SETPIN(29) (24.000 cyc EXACT!)
+        NOP     25                  ; cyc 9..34 (26 cyc)
+        CODEC_STUFF_BIT             ; cyc 35
+        JMP     tx_drive_bit        ; cyc 36 -> JC(37) -> SETPIN(38) (33 cyc)
 
 tx_eop:                             ; arrives at cyc 13!
         NOP     15                  ; cyc 13..28 (16 cyc) -> SE0 at cyc 29 (24.000 cyc EXACT!)
         SETPIN  0x0, 0x3            ; cyc 29: SE0
-        NOP     46                  ; 2 bit-times SE0 (48 cyc)
+        NOP     64                  ; 2 bit-times SE0 (66 cyc)
         SETPIN  0x2, 0x3            ; J idle (1 bit-time)
-        NOP     22
+        NOP     31
         SETOE   0x0, 0x3            ; Hi-Z!
         EVTOUT  4                   ; re-arm Lane 2 USB RX!
         JMP     tx_idle

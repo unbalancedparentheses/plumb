@@ -21,7 +21,10 @@ module ulx3s_plumb_top (
     output wire       usb_fpga_pu_dn  // 1 = 1.5k pull-up on D- (Low-Speed USB!)
 );
 
-    wire rst_n = btn[0];
+    // Plumb's firmware timing assumes a 50 MHz clock (info.yaml clock_hz); the board has 25 MHz.
+    wire clk_50mhz, pll_locked;
+    ulx3s_pll50 u_pll (.clkin(clk_25mhz), .clkout0(clk_50mhz), .locked(pll_locked));
+    wire rst_n = btn[0] & pll_locked;
     wire [7:0] uo_out;
     wire [7:0] uio_in;
     wire [7:0] uio_out;
@@ -55,7 +58,7 @@ module ulx3s_plumb_top (
         .uio_out(uio_out),
         .uio_oe (uio_oe),
         .ena    (1'b1),
-        .clk    (clk_25mhz),
+        .clk    (clk_50mhz),
         .rst_n  (rst_n)
     );
 
