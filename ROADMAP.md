@@ -166,6 +166,7 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 - **Bit-stuffing proof generalized** to every codec state.
 - **Shipped firmware proved:** `uart_tx`, `uart_rx`, `spi_master`, `i2c_master` and `ws2812_tx` are defined in Lean and proved as shipped (frame, idle, boot and multi-frame theorems). `make verify-asm` checks the `.pasm` files against Lean word for word. The boot proofs found and fixed a one-cycle glitch at start-up in `uart_tx` (TX line driven low) and `spi_master` (CS_n asserted). 18/18 cocotb tests pass after the fix.
 - **FPGA:** Tang Nano 20K port (`make fpga-tn20k`): open Gowin flow, PLL at 49.5 MHz, 76% of LUTs, timing met (57.5 MHz max). Header pin numbers must be checked against the board before wiring. ULX3S flow now uses a 25→50 MHz PLL (was running Plumb at 25 MHz); its rebuild is being checked.
+- **Firmware proofs reach the chip model's pins:** `chip_uartTx_frame` / `chip_uartTx_frames`, `chip_spiMaster_frame`, `chip_ws2812Tx_frame`, `chip_uartRx_frame` state the waveforms on `uo_out` / `ui_in` of the whole-chip model `stepChip`, whatever the other lanes do (`ChipFirmware.lean`). Not yet lifted: I2C (lane 0's output enables reach no pin; needs lane 2 or 3), boot through configuration mode, and the step to the RTL (waits for the whole-chip theorem).
 - **Tooling:** Nix shell now includes `gowin_pack`, `trellis` (`ecppll`, `ecppack`) and `openFPGALoader`.
 
 ### Decisions
@@ -182,7 +183,6 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 ### In progress
 - USB 33-cycle timing fix, with USB/Ethernet transmitter properties.
 - Whole-chip refinement theorem: `PlumbCore` matches the whole-chip model on every cycle.
-- Composed theorem, part (a): lifting the shipped-firmware proofs from one lane to the whole-chip model's pins.
 
 ### Next steps
 

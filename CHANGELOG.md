@@ -16,6 +16,12 @@
   programs and the script compares them with the assembled `.pasm` files, instead of with copies kept
   inside the script. It lists the 16 programs that have no proof.
 
+- **Firmware proofs lifted to the chip model's pins** (`lean/Plumb/Proofs/ChipFirmware.lean`): a
+  general lemma that lane 0 inside `stepChip` behaves as the single-lane runner, then UART TX
+  (single and multi-frame), SPI, WS2812B and UART RX stated on `uo_out` / `ui_in`. Assumes the
+  program is already loaded and the byte is at the FIFO head; I2C is not lifted (lane 0's output
+  enables reach no pin).
+
 ### Firmware fixes found by the proofs
 - `uart_tx` and `spi_master` enabled their outputs one cycle before setting the idle level, driving
   the UART TX line low and asserting SPI CS_n for one cycle at start-up. Swapping `SETOE` and
