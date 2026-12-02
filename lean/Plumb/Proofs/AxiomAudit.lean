@@ -8,6 +8,7 @@ import Plumb.Proofs.LaneProofs
 import Plumb.Proofs.FirmwareProofs
 import Plumb.Proofs.SystemProofs
 import Plumb.Proofs.ShippedFirmware
+import Plumb.Proofs.SwdHost
 import Plumb.Proofs.ChipFirmware
 import Plumb.Proofs.ChipRefinement
 import Plumb.Proofs.RtlFirmware
@@ -91,6 +92,18 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.ws2812Tx_idle
 #print axioms Plumb.Proofs.ws2812Tx_boot
 #print axioms Plumb.Firmware.runF_add
+-- SWD host (`Plumb.Proofs.SwdHost`, firmware/programs/swd_host.pasm)
+#print axioms Plumb.Proofs.swd_boot
+#print axioms Plumb.Proofs.swd_idle
+#print axioms Plumb.Proofs.swd_write_byte
+#print axioms Plumb.Proofs.swd_raw_frame
+#print axioms Plumb.Proofs.swd_turnaround_ack
+#print axioms Plumb.Proofs.swd_data_byte
+#print axioms Plumb.Proofs.swd_data_idle
+#print axioms Plumb.Proofs.swd_parity
+#print axioms Plumb.Proofs.swd_tail
+#print axioms Plumb.Proofs.swd_read_frame
+#print axioms Plumb.Proofs.swd_read_fail
 -- Shipped firmware on the whole chip (stepChip / chipOutputs)
 #print axioms Plumb.Proofs.chip_lane0_eq_runF
 #print axioms Plumb.Proofs.chip_uo_eq_runF
