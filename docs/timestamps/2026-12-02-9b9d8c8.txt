@@ -1,0 +1,5 @@
+Plumb repository state
+commit 9b9d8c89142ed980acf239a23308ad0aab63d9dd
+tree 4b79e0699444e373e3c51d4019a80c9510dfad3e
+date 2026-12-02T14:42:53Z
+repo https://github.com/unbalancedparentheses/plumb
