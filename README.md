@@ -42,7 +42,7 @@ nix develop
 #   1. Lean model, proofs (87 audited theorems, no sorry), SystemVerilog + FIRRTL emission
 #   2. Sync Tiny Tapeout src/ and lint with `verilator --lint-only -Wall`
 #   3. Assembler output matches the Lean reference programs; all 21 programs fit
-#   4. 18 cocotb tests in lockstep with Lean, on Verilator and Icarus
+#   4. 19 cocotb tests in lockstep with Lean, on Verilator and Icarus
 #   5. 100,668-cycle differential fuzzer, Verilator vs Lean
 #   6. 7 Yosys SAT equivalence checks (LambdaHDL output, src/, gate netlist)
 #   7. Gate-level simulation with randomized flip-flop power-up
@@ -86,7 +86,7 @@ against the Lean model and independent decoders; see the write-up for which are 
 - [CHANGELOG.md](./CHANGELOG.md) — Chronological engineering log of ideas, architecture pivots, bugs caught mechanically, and verification milestones.
 - [docs/WRITEUP.md](./docs/WRITEUP.md) — Competition technical write-up with embedded SVG logic-analyzer waveforms, proof chain, and AI disclosure.
 - [docs/layout/](./docs/layout/) — **Routed IHP 130nm CMOS5L GDS Sign-Off:** real die-shot PNG (`gds_render.png`), post-layout `metrics.json` (0 DRC, 0 LVS, 0 antenna, `+1.913 ns` slow / `+6.771 ns` typ setup slack @ 50 MHz), cell breakdown, and Verilator lint log.
-- [docs/VERIFICATION.md](./docs/VERIFICATION.md) — Complete verification report (50 Lean theorems, 18 cocotb tests incl. post-layout power-aware `GL_TEST`, 100k-cycle ISA coverage matrix, routed IHP 130nm CMOS5L GDS/STA/DRC/LVS/Precheck, Yosys SAT, SymbiYosys IC3/PDR, ULX3S P&R).
+- [docs/VERIFICATION.md](./docs/VERIFICATION.md) — Complete verification report (50 Lean theorems, 19 cocotb tests incl. post-layout power-aware `GL_TEST`, 100k-cycle ISA coverage matrix, routed IHP 130nm CMOS5L GDS/STA/DRC/LVS/Precheck, Yosys SAT, SymbiYosys IC3/PDR, ULX3S P&R).
 - [docs/info.md](./docs/info.md) — Tiny Tapeout datasheet & pinout table.
 - [docs/ISA.md](./docs/ISA.md) — Frozen Plumb ISA v1 specification (16 opcodes, 15 codec commands incl. IEEE 802.3 CRC-32, host SPI protocol).
 - [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — Tiny Tapeout `tt_um_plumb` pinout, LambdaHDL hierarchical modules, and IHP 130nm CMOS5L silicon area/timing budget.

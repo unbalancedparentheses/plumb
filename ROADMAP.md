@@ -174,7 +174,7 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 - **Official Tiny Tapeout CI green** (Dec 2, run 46856149573): `gds`, `precheck` and `gl_test` pass on GitHub. It had never run: `src/config.json` was kept out by `.gitignore`, and the testbench connected power pins the IHP netlist does not have. The repo is public.
 - **SPI, WS2812B and UART RX to the RTL's pins** (`rtl_spiMaster_frame`, `rtl_ws2812Tx_frame`, `rtl_uartRx_frame`), like UART TX.
 - **UART TX proved from power-on reset** (`rtl_uartTx_from_reset`): the exact SPI load stream, then the UART waveform on the RTL's `uo_out[0]` from cycle 1094. Found: `uo_out[0]` is low for one cycle when the lanes start.
-- **SWD host** (firmware, simulated target, proofs) in progress.
+- **SWD host done in simulation** (`swd_host.pasm`, lane 2, 5.56 MHz): reads a simulated RP2040's `DPIDR` (19/19 tests); read transaction, failed ACK and boot proved on the ISA model (`SwdHost.lean`). Hardware needs a pull-down on SWCLK (the `uio` pads go Hi-Z in config mode) and a readback function in the Pico loader.
 - **Signed up** for the competition (Dec 2); the final submission link arrives by email.
 - **Tooling:** Nix shell now includes `gowin_pack`, `trellis` (`ecppll`, `ecppack`) and `openFPGALoader`.
 

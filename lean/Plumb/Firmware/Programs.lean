@@ -126,10 +126,79 @@ def ws2812Tx : List (BitVec 16) :=
   , djnz 1#2 6#6                 -- 17          DJNZ r1, ws_bit
   , jmp 0#2 0#2 2#6 ]            -- 18          JMP ws_wait
 
+/-- `firmware/programs/swd_host.pasm`: ARM Serial Wire Debug host. Pin 0 SWDIO (output, output
+    enable and input), pin 1 SWCLK; 9-cycle bit cells. Commands from the host FIFO: `n > 0` then
+    `n` bytes clocked out LSB first, or `0` then a request byte for a read transaction (request,
+    turnaround, ACK, and if the ACK is OK four token-paced data bytes and parity, turnaround).
+    Loop head `cmd` is word 2. -/
+def swdHost : List (BitVec 16) :=
+  [ setpin 1#4 3#4               --  0           SETPIN 0x1, 0x3   ; SWDIO=1, SWCLK=0
+  , setoe 3#4 3#4                --  1           SETOE 0x3, 0x3
+  , hostio 1#2 2#2               --  2 cmd:      HOST_RX r2
+  , jmp 3#2 0#2 5#6              --  3           JC have
+  , jmp 0#2 0#2 2#6              --  4           JMP cmd
+  , alu AluSub.MOV 3#2 2#2       --  5 have:     MOV r3, r2
+  , jmp 1#2 2#2 8#6              --  6           JNZ r2, bytes
+  , ldi 2#2 1#8                  --  7           LDI r2, 1
+  , hostio 1#2 0#2               --  8 bytes:    HOST_RX r0
+  , jmp 3#2 0#2 11#6             --  9           JC gotb
+  , jmp 0#2 0#2 8#6              -- 10           JMP bytes
+  , ldi 1#2 8#8                  -- 11 gotb:     LDI r1, 8
+  , outbit 0#2 0#2 1#6 0#1 0#1   -- 12 wbit:     OUTBIT r0, 0, 1, 0, 0
+  , setpin 2#4 2#4               -- 13           SETPIN 0x2, 0x2   ; SWCLK rising
+  , nop 3#8                      -- 14           DELAY 3
+  , setpin 0#4 2#4               -- 15           SETPIN 0x0, 0x2   ; SWCLK falling
+  , djnz 1#2 12#6                -- 16           DJNZ r1, wbit
+  , djnz 2#2 8#6                 -- 17           DJNZ r2, bytes
+  , jmp 1#2 3#2 2#6              -- 18           JNZ r3, cmd
+  , setoe 0#4 1#4                -- 19           SETOE 0x0, 0x1    ; release SWDIO
+  , nop 1#8                      -- 20           DELAY 1
+  , setpin 2#4 2#4               -- 21           SETPIN 0x2, 0x2   ; turnaround clock
+  , nop 3#8                      -- 22           DELAY 3
+  , setpin 0#4 2#4               -- 23           SETPIN 0x0, 0x2
+  , ldi 1#2 3#8                  -- 24           LDI r1, 3
+  , inbit 0#2 0#2 1#6 0#1 0#1    -- 25 ack:      INBIT r0, 0, 1, 0, 0
+  , setpin 2#4 2#4               -- 26           SETPIN 0x2, 0x2
+  , nop 3#8                      -- 27           DELAY 3
+  , setpin 0#4 2#4               -- 28           SETPIN 0x0, 0x2
+  , djnz 1#2 25#6                -- 29           DJNZ r1, ack
+  , hostio 0#2 0#2               -- 30           HOST_TX r0        ; ACK << 5
+  , ldi 1#2 0x20#8               -- 31           LDI r1, 0x20
+  , alu AluSub.CMPEQ 0#2 1#2     -- 32           CMPEQ r0, r1
+  , jmp 3#2 0#2 41#6             -- 33           JC ok
+  , nop 1#8                      -- 34 tail:     DELAY 1
+  , setpin 2#4 2#4               -- 35           SETPIN 0x2, 0x2   ; turnaround clock
+  , nop 3#8                      -- 36           DELAY 3
+  , setpin 1#4 3#4               -- 37           SETPIN 0x1, 0x3   ; SWCLK low, SWDIO=1
+  , setoe 1#4 1#4                -- 38           SETOE 0x1, 0x1    ; drive SWDIO again
+  , hostio 0#2 0#2               -- 39           HOST_TX r0
+  , jmp 0#2 0#2 2#6              -- 40           JMP cmd
+  , ldi 2#2 4#8                  -- 41 ok:       LDI r2, 4
+  , hostio 1#2 3#2               -- 42 dbyte:    HOST_RX r3        ; token
+  , jmp 3#2 0#2 45#6             -- 43           JC dgo
+  , jmp 0#2 0#2 42#6             -- 44           JMP dbyte
+  , ldi 1#2 8#8                  -- 45 dgo:      LDI r1, 8
+  , inbit 0#2 0#2 1#6 0#1 0#1    -- 46 dbit:     INBIT r0, 0, 1, 0, 0
+  , setpin 2#4 2#4               -- 47           SETPIN 0x2, 0x2
+  , nop 3#8                      -- 48           DELAY 3
+  , setpin 0#4 2#4               -- 49           SETPIN 0x0, 0x2
+  , djnz 1#2 46#6                -- 50           DJNZ r1, dbit
+  , hostio 0#2 0#2               -- 51           HOST_TX r0        ; data byte
+  , djnz 2#2 42#6                -- 52           DJNZ r2, dbyte
+  , hostio 1#2 3#2               -- 53 ptok:     HOST_RX r3        ; token
+  , jmp 3#2 0#2 56#6             -- 54           JC par
+  , jmp 0#2 0#2 53#6             -- 55           JMP ptok
+  , ldi 0#2 0#8                  -- 56 par:      LDI r0, 0
+  , inbit 0#2 0#2 1#6 0#1 0#1    -- 57           INBIT r0, 0, 1, 0, 0 ; parity
+  , setpin 2#4 2#4               -- 58           SETPIN 0x2, 0x2
+  , nop 3#8                      -- 59           DELAY 3
+  , setpin 0#4 2#4               -- 60           SETPIN 0x0, 0x2
+  , jmp 0#2 0#2 34#6 ]           -- 61           JMP tail
+
 /-- Every shipped program, by file name, for `plumb-firmware`. -/
 def shipped : List (String × List (BitVec 16)) :=
   [ ("uart_tx", uartTx), ("uart_rx", uartRx), ("spi_master", spiMaster)
-  , ("i2c_master", i2cMaster), ("ws2812_tx", ws2812Tx) ]
+  , ("i2c_master", i2cMaster), ("ws2812_tx", ws2812Tx), ("swd_host", swdHost) ]
 
 theorem uartTx_words : uartTx =
     [0x4011#16, 0x5011#16, 0x0003#16, 0xF100#16, 0x9C06#16, 0x9003#16, 0x1408#16, 0x4001#16,
@@ -154,5 +223,15 @@ theorem ws2812Tx_words : ws2812Tx =
     [0x5011#16, 0x4001#16, 0xF100#16, 0x9C05#16, 0x9002#16, 0x1408#16, 0x4011#16, 0x2008#16,
      0x9C0E#16, 0x0001#16, 0x4001#16, 0x0008#16, 0xA406#16, 0x9002#16, 0x0007#16, 0x4001#16,
      0x0002#16, 0xA406#16, 0x9002#16] := by decide
+
+theorem swdHost_words : swdHost =
+    [0x4013#16, 0x5033#16, 0xF900#16, 0x9C05#16, 0x9002#16, 0x2E00#16, 0x9608#16, 0x1801#16,
+     0xF100#16, 0x9C0B#16, 0x9008#16, 0x1408#16, 0x6004#16, 0x4022#16, 0x0003#16, 0x4002#16,
+     0xA40C#16, 0xA808#16, 0x9702#16, 0x5001#16, 0x0001#16, 0x4022#16, 0x0003#16, 0x4002#16,
+     0x1403#16, 0x7004#16, 0x4022#16, 0x0003#16, 0x4002#16, 0xA419#16, 0xF000#16, 0x1420#16,
+     0x210D#16, 0x9C29#16, 0x0001#16, 0x4022#16, 0x0003#16, 0x4013#16, 0x5011#16, 0xF000#16,
+     0x9002#16, 0x1804#16, 0xFD00#16, 0x9C2D#16, 0x902A#16, 0x1408#16, 0x7004#16, 0x4022#16,
+     0x0003#16, 0x4002#16, 0xA42E#16, 0xF000#16, 0xA82A#16, 0xFD00#16, 0x9C38#16, 0x9035#16,
+     0x1000#16, 0x7004#16, 0x4022#16, 0x0003#16, 0x4002#16, 0x9022#16] := by decide
 
 end Plumb.Firmware

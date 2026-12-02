@@ -203,6 +203,18 @@ loaded in lane 0 and a byte at the head of its FIFO, bit 0 of the `PlumbCore` de
 port is the UART waveform for that byte on every cycle of the frame. The theorem is about the
 LambdaHDL design itself; Verilog emission is covered by the checks in 4.2.
 
+**SWD (a protocol the chip was not designed for).** `swd_host.pasm` (62 of 64 words, lane 2,
+SWCLK on `uio[1]`, SWDIO on `uio[0]` with output enable) is an ARM Serial Wire Debug host at
+5.56 MHz (9 cycles per bit). The host streams long sequences (line reset, the dormant-to-SWD
+selection alert, TARGETSEL) through the FIFO; the lane runs the read transaction. On the ISA
+model, `swd_read_frame` proves the full read for every request byte: the request bits on the
+wire, SWDIO released before the turnaround clock, the ACK, 32 data bits and parity sampled at
+stated cycles, and SWDIO driven high again afterwards; `swd_read_fail` covers any ACK other than
+OK, and `swd_boot` shows SWCLK never rises and SWDIO is never driven low at start-up. A cocotb test
+connects to a simulated RP2040 (three multidrop debug ports, written from the ADIv5.2 spec) and
+reads its `DPIDR`, `0x0BC12477`. Not yet proved at chip level (lane 2's pin routing is tested
+only), and not yet run against a real Pico.
+
 **From power-on reset.** `rtl_uartTx_from_reset` (`BootToPins.lean`) removes the starting
 assumptions. Start the `PlumbCore` design from reset and feed it exactly the SPI frames the host
 loader sends (the `uart_tx` program, a push of byte `b`, a soft reset, lane enable: 1088 cycles),
@@ -329,8 +341,7 @@ To reproduce: `nix develop`, then `make all` (proofs, simulation, fuzzing, SAT, 
   logic analyzer.
 - **Extend the proofs:** compose SPI, UART RX and WS2812B to the RTL's pins like UART TX; prove
   the SPI load sequence; prove the USB and full Ethernet programs.
-- **A protocol the chip was not designed for:** an SWD host that reads a real Pico's debug ID,
-  written and proved after tapeout.
+- **SWD on a real Pico:** read its debug ID on the FPGA (simulation and lane-level proofs done).
 - **64 instructions per lane** is the main limit on protocol complexity. An IHP SRAM macro would
   raise it.
 
