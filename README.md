@@ -57,7 +57,7 @@ make submission-check
 make verify-playground
 
 # Run a program on the Lean model and print an ASCII waveform
-python3 firmware/plumb_sim.py firmware/concrete/ws2812_tx.con --rx 0xA6 --cycles 150 --disasm
+python3 firmware/plumb_sim.py firmware/programs/ws2812_tx.pasm --rx 0xA6 --cycles 150 --disasm
 
 # Place and route for the ULX3S 85F FPGA (Lattice ECP5)
 make fpga-ulx3s

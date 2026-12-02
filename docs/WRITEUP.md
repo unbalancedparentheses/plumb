@@ -170,8 +170,9 @@ reset reaches a known state; and the design's runtime assertions can never fire.
 
 **Codec.** For all 2³² CRC states, appending the complemented CRC yields the Ethernet residue
 `0xDEBB20E3` (and the USB CRC-16 residue `0xB001` for all 2¹⁶ states). Manchester mode advances
-the CRC once per bit, and NRZI decoding inverts encoding. The six-ones bit-stuff rule is shown
-on one concrete input sequence, not in general.
+the CRC once per bit, and NRZI decoding inverts encoding. For every codec state with stuffing
+enabled, six consecutive 1s raise the stuff request on the sixth bit and not before, and the
+stuff bit leaves the CRC unchanged; with stuffing disabled it is never raised.
 
 **Firmware.** For every byte value, small reference programs produce exact waveforms on the ISA
 model: UART TX and RX, SPI, I2C and WS2812B. A minimal two-lane program shows that an event
@@ -179,12 +180,12 @@ reaches the other lane on the expected cycle.
 
 **Instruction encoding.** `decode` and `encode` are inverse on all 65,536 instruction words.
 
-**Concrete front end.** `Plumb.Concrete` is a small protocol language in the style of
-LambdaClass's [Concrete](https://github.com/lambdaclass/concrete), embedded in Lean, with
-declared hardware capabilities (`with(Pins, Timing, …)`). We prove that programs using an
-undeclared capability are rejected, that accepted programs fit in 64 instructions, and that the
-UART, SPI, I2C and WS2812B programs compile to exactly the reference programs above, so the
-firmware proofs carry over to them.
+**How firmware is written.** Lane programs are written in Lean 4, as functions from program
+counter to instruction word, or as `.pasm` assembly. Writing them in Lean is what lets the
+waveform theorems talk about the exact words loaded into the chip. An experimental front end in
+the style of LambdaClass's [Concrete](https://github.com/lambdaclass/concrete)
+(`Plumb.Concrete`) compiles four small programs to the same words, but it is a prototype, not
+the way firmware is written today.
 
 **What is not proved**, and covered by testing instead:
 
