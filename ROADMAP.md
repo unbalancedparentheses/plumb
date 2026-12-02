@@ -167,6 +167,8 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 - **Shipped firmware proved:** `uart_tx`, `uart_rx`, `spi_master`, `i2c_master` and `ws2812_tx` are defined in Lean and proved as shipped (frame, idle, boot and multi-frame theorems). `make verify-asm` checks the `.pasm` files against Lean word for word. The boot proofs found and fixed a one-cycle glitch at start-up in `uart_tx` (TX line driven low) and `spi_master` (CS_n asserted). 18/18 cocotb tests pass after the fix.
 - **FPGA:** Tang Nano 20K port (`make fpga-tn20k`): open Gowin flow, PLL at 49.5 MHz, 76% of LUTs, timing met (57.5 MHz max). Header pin numbers must be checked against the board before wiring. ULX3S flow now uses a 25→50 MHz PLL (was running Plumb at 25 MHz); its rebuild is being checked.
 - **Firmware proofs reach the chip model's pins:** `chip_uartTx_frame` / `chip_uartTx_frames`, `chip_spiMaster_frame`, `chip_ws2812Tx_frame`, `chip_uartRx_frame` state the waveforms on `uo_out` / `ui_in` of the whole-chip model `stepChip`, whatever the other lanes do (`ChipFirmware.lean`). Not yet lifted: I2C (lane 0's output enables reach no pin; needs lane 2 or 3), boot through configuration mode, and the step to the RTL (waits for the whole-chip theorem).
+- **Whole-chip refinement proved** (`ChipRefinement.lean`): from reset, for any input stream with `rst_n = 1`, the `PlumbCore` RTL's state matches `stepChip` and its `uo_out`, `uio_out` and `uio_oe` equal the model's on every cycle. No mismatch found.
+- **Firmware to the RTL's pins** (`RtlFirmware.lean`, `rtl_uartTx_frame`): for any RTL state related to a chip state with `uart_tx` loaded in lane 0 and byte `b` at FIFO 0's head, bit 0 of the design's `uo_out` port is the UART waveform for `b` on every cycle of the frame, whatever the other lanes do. Still assumed, not proved: that the SPI load sequence reaches such a state.
 - **Tooling:** Nix shell now includes `gowin_pack`, `trellis` (`ecppll`, `ecppack`) and `openFPGALoader`.
 
 ### Decisions
@@ -178,11 +180,10 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 1. **CI has never run.** Every GitHub Actions run fails in 2 seconds (Actions budget exhausted). GDS/precheck results exist only from local runs; Tiny Tapeout needs the `gds` workflow green.
 2. **USB bit rate:** 24 cycles/bit is 2.08 Mbit/s at 50 MHz. Fix to 33 cycles/bit in progress.
 3. **Real USB enumeration** is not implemented (addressing, descriptors, DATA0/DATA1). Plan: Plumb handles the wire, the Pico supplies descriptors through the FIFO.
-4. **No whole-chip refinement theorem yet** (in progress). 16 of 21 programs (USB, Ethernet, CAN, 1-Wire, Manchester, MitM) are tested but not proved.
+4. **Program loading is not proved:** the firmware theorems start from a loaded chip. 16 of 21 programs (USB, Ethernet, CAN, 1-Wire, Manchester, MitM) are tested but not proved.
 
 ### In progress
 - USB 33-cycle timing fix, with USB/Ethernet transmitter properties.
-- Whole-chip refinement theorem: `PlumbCore` matches the whole-chip model on every cycle.
 
 ### Next steps
 
@@ -193,7 +194,7 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 | Federico | Buy the Barcelona hardware list; report the arrival date in Buenos Aires | — | This week |
 | Claude | Get all GitHub Actions workflows green (after the CI decision) | No | 1–2 days |
 | Claude | Merge the USB timing fix and the proof work as each piece builds and passes the axiom audit | No | Days |
-| Claude | **Composed theorem, firmware to pins:** with the whole-chip theorem, `uart_tx` on the actual `PlumbCore` design drives `uo_out[0]` with the exact UART waveform on every cycle; then the other four proved programs | No | ~1 week |
+| Claude | Firmware to RTL pins for SPI, WS2812B and UART RX (UART TX done); prove the SPI load sequence reaches the starting state; I2C on lane 2 or 3 | No | Days |
 | Claude + team | **New protocol after tapeout: SWD.** A Plumb SWD host (line reset, dormant-to-SWD wake-up and `TARGETSEL` for the RP2040/RP2350's multidrop SWD, request/turnaround/ACK/parity), proved in Lean, reading the `DPIDR` of a real Pico; stretch: write its RAM or flash it. Long sequences (the 128-bit selection alert) are streamed from the host through the FIFO. Video: new program, proof checks, load, works on hardware; the write-up records how long it took. Fallback: PS/2 | Partly (a Pico as target) | ~1 week |
 | Claude | USB enumeration with the Pico supplying descriptors | Partly | 1–2 weeks, risky |
 | Claude | Update `docs/HARDWARE_BOM.md` to the Tang Nano 20K plan | No | Hours |

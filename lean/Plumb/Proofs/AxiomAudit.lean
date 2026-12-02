@@ -10,6 +10,7 @@ import Plumb.Proofs.SystemProofs
 import Plumb.Proofs.ShippedFirmware
 import Plumb.Proofs.ChipFirmware
 import Plumb.Proofs.ChipRefinement
+import Plumb.Proofs.RtlFirmware
 
 /-!
 # Formal Axiom Audit (`Plumb.Proofs.AxiomAudit`)
@@ -104,3 +105,6 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.Chip.run_rel
 #print axioms Plumb.Proofs.Chip.chip_refines
 #print axioms Plumb.Proofs.Chip.chip_outputs_refine
+-- Firmware to the RTL's pins (whole-chip refinement composed with the chip-level firmware proofs)
+#print axioms Plumb.Proofs.RtlFirmware.rtl_uo_eq
+#print axioms Plumb.Proofs.RtlFirmware.rtl_uartTx_frame

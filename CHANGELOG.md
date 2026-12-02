@@ -22,6 +22,14 @@
   program is already loaded and the byte is at the FIFO head; I2C is not lifted (lane 0's output
   enables reach no pin).
 
+- **Whole-chip refinement** (`lean/Plumb/Proofs/ChipRefinement.lean`): `chip_refines` and
+  `chip_outputs_refine` prove that from reset, for any input stream with `rst_n = 1`, the
+  `PlumbCore` RTL matches `stepChip` and drives the same pins on every cycle.
+- **Firmware to the RTL's pins** (`lean/Plumb/Proofs/RtlFirmware.lean`): `rtl_uartTx_frame`
+  composes the two, so the shipped `uart_tx` on the `PlumbCore` design produces the UART waveform
+  on `uo_out[0]` on every cycle of a frame. A first version took over an hour to check; leanprof
+  showed `exact` evaluating the RTL step, and unfolding the wrapper first cut it to milliseconds.
+
 ### Firmware fixes found by the proofs
 - `uart_tx` and `spi_master` enabled their outputs one cycle before setting the idle level, driving
   the UART TX line low and asserting SPI CS_n for one cycle at start-up. Swapping `SETOE` and
