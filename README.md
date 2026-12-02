@@ -12,11 +12,13 @@ and can signal each other on the next cycle. UART, SPI, I2C, low-speed USB, Ethe
 yet 10BASE-T speed), CAN, 1-Wire and WS2812B all run as software on the same silicon.
 
 The RTL is written in [LambdaHDL](https://github.com/unbalancedparentheses/lambda-hdl), a hardware
-language embedded in Lean 4. Each block is proved in Lean to match an executable model of the ISA
-(50 theorems, no `sorry`). The emitted Verilog is checked against the gate netlist with Yosys SAT,
+language embedded in Lean 4. Lean proves that the whole chip matches an executable model on
+every cycle, and that the shipped UART, SPI, I2C and WS2812B programs produce exact waveforms;
+for UART TX the proof reaches the RTL's output pin (87 audited headline theorems, no `sorry`).
+The emitted Verilog is checked against the gate netlist with Yosys SAT,
 21 safety properties are proved with SymbiYosys, and every protocol is tested in lockstep with
 the Lean model down to the routed post-layout netlist. The layout passes DRC, LVS and the Tiny
-Tapeout precheck. Nothing has run on real hardware yet.
+Tapeout precheck, and Tiny Tapeout's own CI is green. Nothing has run on real hardware yet.
 
 [`docs/WRITEUP.md`](./docs/WRITEUP.md) is the competition write-up. It explains the architecture
 and says exactly what is proved, what is checked by tools, and what is only tested.
@@ -37,7 +39,7 @@ simulator is checked cycle-for-cycle against the Lean model (`make verify-playgr
 nix develop
 
 # Run every verification layer:
-#   1. Lean model, proofs (50 theorems, no sorry), SystemVerilog + FIRRTL emission
+#   1. Lean model, proofs (87 audited theorems, no sorry), SystemVerilog + FIRRTL emission
 #   2. Sync Tiny Tapeout src/ and lint with `verilator --lint-only -Wall`
 #   3. Assembler output matches the Lean reference programs; all 21 programs fit
 #   4. 18 cocotb tests in lockstep with Lean, on Verilator and Icarus
@@ -59,8 +61,8 @@ make verify-playground
 # Run a program on the Lean model and print an ASCII waveform
 python3 firmware/plumb_sim.py firmware/programs/ws2812_tx.pasm --rx 0xA6 --cycles 150 --disasm
 
-# Place and route for the ULX3S 85F FPGA (Lattice ECP5)
-make fpga-ulx3s
+# Place and route for the Tang Nano 20K FPGA (Gowin GW2AR-18)
+make fpga-tn20k
 ```
 
 ## Protocols
