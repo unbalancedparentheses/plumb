@@ -29,11 +29,11 @@ open LambdaHDL HExpr
 open Plumb.Spec
 
 /-- Helper: select register `rd` from a lane's 72-bit packed state. -/
-private def laneRegExpr (st : HExpr (.bv 72)) (rd : HExpr (.bv 2)) : HExpr (.bv 8) :=
+def laneRegExpr (st : HExpr (.bv 72)) (rd : HExpr (.bv 2)) : HExpr (.bv 8) :=
   mux4 rd (.bvSlice st 6 8) (.bvSlice st 14 8) (.bvSlice st 22 8) (.bvSlice st 30 8)
 
 /-- Helper: update 4-bit nibble `idx` inside a 64-bit crossbar selector vector. -/
-private def setSel64Expr (sel64 : HExpr (.bv 64)) (idx val : HExpr (.bv 4)) : HExpr (.bv 64) :=
+def setSel64Expr (sel64 : HExpr (.bv 64)) (idx val : HExpr (.bv 4)) : HExpr (.bv 64) :=
   let sh   := bvCat idx (litBV 0#2)
   let mask := HExpr.bvShl (litBV 0xF#64) sh
   let ins  := HExpr.bvShl (HExpr.bvZext val 64) sh

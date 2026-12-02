@@ -9,6 +9,7 @@ import Plumb.Proofs.FirmwareProofs
 import Plumb.Proofs.SystemProofs
 import Plumb.Proofs.ShippedFirmware
 import Plumb.Proofs.ChipFirmware
+import Plumb.Proofs.ChipRefinement
 
 /-!
 # Formal Axiom Audit (`Plumb.Proofs.AxiomAudit`)
@@ -97,3 +98,9 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.chip_uartRx_frame
 #print axioms Plumb.Proofs.chip_spiMaster_frame
 #print axioms Plumb.Proofs.chip_ws2812Tx_frame
+#print axioms Plumb.Proofs.Chip.init_rel
+#print axioms Plumb.Proofs.Chip.chip_step_rel
+#print axioms Plumb.Proofs.Chip.chip_step_outputs
+#print axioms Plumb.Proofs.Chip.run_rel
+#print axioms Plumb.Proofs.Chip.chip_refines
+#print axioms Plumb.Proofs.Chip.chip_outputs_refine

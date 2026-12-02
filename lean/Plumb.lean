@@ -20,3 +20,4 @@ import Plumb.Firmware.Run
 import Plumb.Proofs.ShippedFirmware
 import Plumb.Proofs.ChipFirmware
 import Plumb.Proofs.SystemProofs
+import Plumb.Proofs.ChipRefinement
