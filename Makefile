@@ -1,4 +1,4 @@
-.PHONY: all lean emit sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat formal synth-ihp verify-playground submission-check fpga-ulx3s clean
+.PHONY: all lean emit sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat formal synth-ihp verify-playground submission-check fpga-ulx3s fpga-tn20k clean
 
 all: lean emit sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k yosys-sat gate-sim formal
 
@@ -61,6 +61,9 @@ submission-check:
 
 fpga-ulx3s:
 	./fpga/ulx3s/build_ulx3s.sh
+
+fpga-tn20k:
+	./fpga/tangnano20k/build_tn20k.sh
 
 clean:
 	rm -rf test/sim_build test/sim_build_gate test/results.xml test/plumb_formal build/
