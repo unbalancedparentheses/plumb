@@ -49,6 +49,7 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.usb_crc16_universal_residue
 #print axioms Plumb.Proofs.eth_crc32_universal_residue
 #print axioms Plumb.Proofs.usb_bitstuff_after_six_ones
+#print axioms Plumb.Proofs.bitstuff_disabled_never
 #print axioms Plumb.Proofs.manchester_codec_two_step
 #print axioms Plumb.Proofs.manchester_crc32_single_step
 #print axioms Plumb.Proofs.rxFifoStepExpr_eq_spec

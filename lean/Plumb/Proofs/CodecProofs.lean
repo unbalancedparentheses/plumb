@@ -132,20 +132,74 @@ theorem eth_crc32_universal_residue (rem : BitVec 32) :
   unfold crcFeed32Inv crcStep32
   bv_decide
 
-/-- USB Bit-Stuffing Safety Theorem: 6 consecutive `1`s assert `stuffReq = 1`; `STUFF_BIT` preserves `crc`. -/
-theorem usb_bitstuff_after_six_ones :
-    let c0 : CodecState := { crc := 0x0000FFFF#32, poly := 0x0000A001#32, mode := 0x7#4, nrziState := 1#1, onesCnt := 0#3, crc32En := 0#1 }
-    let (c1, _)  := stepCodec true c0 CodecCmd.FEED 0#8 1#1
-    let (c2, _)  := stepCodec true c1 CodecCmd.FEED 0#8 1#1
-    let (c3, _)  := stepCodec true c2 CodecCmd.FEED 0#8 1#1
-    let (c4, _)  := stepCodec true c3 CodecCmd.FEED 0#8 1#1
-    let (c5, r5) := stepCodec true c4 CodecCmd.FEED 0#8 1#1
-    let (c6, r6) := stepCodec true c5 CodecCmd.FEED 0#8 1#1
-    let (c7, r7) := stepCodec true c6 CodecCmd.STUFF_BIT 0#8 0#1
-    r5.stuffReq = 0#1 ∧ r6.stuffReq = 1#1 ∧
-    c7.onesCnt = 0#3 ∧ r7.stuffReq = 0#1 ∧
-    c7.nrziState = ~~~c6.nrziState ∧ c7.crc = c6.crc :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+/-- `FEED` effect on the fields the stuffing logic reads and writes, for every codec state. -/
+theorem feed_stuff_fields (c : CodecState) (d : BitVec 8) (b : BitVec 1) :
+    let r := stepCodec true c CodecCmd.FEED d b
+    let nextOnes := if b == 1#1 then (if c.onesCnt == 6#3 then 6#3 else c.onesCnt + 1#3) else 0#3
+    r.1.mode = c.mode ∧ r.1.onesCnt = nextOnes ∧
+    r.2.stuffReq = (if (BitVec.extractLsb' 2 1 c.mode == 1#1) && (nextOnes == 6#3) then 1#1 else 0#1) := by
+  simp only [stepCodec, CodecCmd.FEED, CodecCmd.RESET, CodecCmd.RESET_32, CodecCmd.POLY_LO,
+    CodecCmd.POLY_HI, CodecCmd.POLY_B2, CodecCmd.POLY_B3, CodecCmd.MODE]
+  simp
+
+theorem stuff_bit_general (c : CodecState) (d : BitVec 8) (b : BitVec 1) :
+    let r := stepCodec true c CodecCmd.STUFF_BIT d b
+    r.1.crc = c.crc ∧ r.1.nrziState = ~~~c.nrziState ∧ r.1.onesCnt = 0#3 ∧
+    r.1.mode = c.mode ∧ r.2.stuffReq = 0#1 := by
+  simp only [stepCodec, CodecCmd.FEED, CodecCmd.RESET, CodecCmd.RESET_32, CodecCmd.POLY_LO,
+    CodecCmd.POLY_HI, CodecCmd.POLY_B2, CodecCmd.POLY_B3, CodecCmd.MODE, CodecCmd.NRZI_DEC,
+    CodecCmd.STUFF_BIT]
+  simp
+
+/-- Bit-stuffing for every codec state: with stuffing enabled and the ones counter at zero
+    (as after any 0 bit, a reset, or a stuff bit), six consecutive 1s raise `stuffReq` on the
+    sixth bit and not before; `STUFF_BIT` then leaves the CRC unchanged, toggles the NRZI line
+    and clears the counter. -/
+theorem usb_bitstuff_after_six_ones (c0 : CodecState) (d : BitVec 8)
+    (hen : BitVec.extractLsb' 2 1 c0.mode = 1#1) (h0 : c0.onesCnt = 0#3) :
+    let s1 := stepCodec true c0   CodecCmd.FEED d 1#1
+    let s2 := stepCodec true s1.1 CodecCmd.FEED d 1#1
+    let s3 := stepCodec true s2.1 CodecCmd.FEED d 1#1
+    let s4 := stepCodec true s3.1 CodecCmd.FEED d 1#1
+    let s5 := stepCodec true s4.1 CodecCmd.FEED d 1#1
+    let s6 := stepCodec true s5.1 CodecCmd.FEED d 1#1
+    let s7 := stepCodec true s6.1 CodecCmd.STUFF_BIT d 0#1
+    s1.2.stuffReq = 0#1 ∧ s2.2.stuffReq = 0#1 ∧ s3.2.stuffReq = 0#1 ∧ s4.2.stuffReq = 0#1 ∧
+    s5.2.stuffReq = 0#1 ∧ s6.2.stuffReq = 1#1 ∧
+    s7.1.crc = s6.1.crc ∧ s7.1.nrziState = ~~~s6.1.nrziState ∧ s7.1.onesCnt = 0#3 ∧
+    s7.2.stuffReq = 0#1 := by
+  dsimp only
+  obtain ⟨m1, o1, s1⟩ := feed_stuff_fields c0 d 1#1
+  generalize stepCodec true c0 CodecCmd.FEED d 1#1 = p1 at *
+  obtain ⟨c1, r1⟩ := p1
+  obtain ⟨m2, o2, s2⟩ := feed_stuff_fields c1 d 1#1
+  generalize stepCodec true c1 CodecCmd.FEED d 1#1 = p2 at *
+  obtain ⟨c2, r2⟩ := p2
+  obtain ⟨m3, o3, s3⟩ := feed_stuff_fields c2 d 1#1
+  generalize stepCodec true c2 CodecCmd.FEED d 1#1 = p3 at *
+  obtain ⟨c3, r3⟩ := p3
+  obtain ⟨m4, o4, s4⟩ := feed_stuff_fields c3 d 1#1
+  generalize stepCodec true c3 CodecCmd.FEED d 1#1 = p4 at *
+  obtain ⟨c4, r4⟩ := p4
+  obtain ⟨m5, o5, s5⟩ := feed_stuff_fields c4 d 1#1
+  generalize stepCodec true c4 CodecCmd.FEED d 1#1 = p5 at *
+  obtain ⟨c5, r5⟩ := p5
+  obtain ⟨m6, o6, s6⟩ := feed_stuff_fields c5 d 1#1
+  generalize stepCodec true c5 CodecCmd.FEED d 1#1 = p6 at *
+  obtain ⟨c6, r6⟩ := p6
+  obtain ⟨k7, n7, o7, -, s7⟩ := stuff_bit_general c6 d 0#1
+  generalize stepCodec true c6 CodecCmd.STUFF_BIT d 0#1 = p7 at *
+  obtain ⟨c7, r7⟩ := p7
+  simp only at *
+  simp only [h0, hen, m1, m2, m3, m4, m5] at *
+  simp_all (config := { decide := true })
+
+/-- With stuffing disabled, the codec never requests a stuff bit. -/
+theorem bitstuff_disabled_never (c : CodecState) (d : BitVec 8) (b : BitVec 1)
+    (hdis : BitVec.extractLsb' 2 1 c.mode = 0#1) :
+    (stepCodec true c CodecCmd.FEED d b).2.stuffReq = 0#1 := by
+  obtain ⟨-, -, s⟩ := feed_stuff_fields c d b
+  rw [s, hdis]; simp
 
 /-- Hardware Manchester Encoding Theorem: two `CODEC_FEED` steps emit `(~~~b, b)` and restore phase. -/
 theorem manchester_codec_two_step (b : BitVec 1) :
