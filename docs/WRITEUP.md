@@ -262,7 +262,7 @@ the way firmware is written today.
 
 ### 4.3 What is tested
 
-- **Lockstep simulation.** 18 cocotb tests compare `(uo_out, uio_out, uio_oe)` to the compiled
+- **Lockstep simulation.** 19 cocotb tests compare `(uo_out, uio_out, uio_oe)` to the compiled
   Lean model on every cycle, and also check the wire with independent Python decoders (UART,
   SPI, I2C, a USB host, an Ethernet frame/FCS checker, a CAN destuffer and CRC-15). The same 18
   tests pass on Verilator, on Icarus, on the synthesized netlist with randomized flip-flop
