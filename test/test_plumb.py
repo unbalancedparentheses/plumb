@@ -1610,3 +1610,283 @@ async def test_18_ethernet_rx_to_uart_bridge(dut):
         )
     finally:
         h.close()
+
+
+# ============================================================================
+# SWD host (`swd_host.pasm`) against a behavioural multidrop SW-DP model
+# ============================================================================
+
+import swd_host  # noqa: E402
+
+
+class SwdDpModel:
+    """Behavioural ARM SW-DP v2 (multidrop) target, written from ADIv5.2 independently of the
+    firmware. Driven one SWCLK rising edge at a time: `on_rising(bit)` gets the SWDIO level the
+    target samples on that edge, and `drive` is what the target puts on SWDIO after the edge
+    (`None` = not driving).
+
+    - Dormant until it sees the 128-bit selection alert, 4 low cycles and activation code 0x1A;
+      after that it is in SWD state but locked out until a line reset.
+    - Line reset: >= 50 consecutive high samples. After it, >= 2 idle (low) cycles are required
+      before a start bit, and the first packet must be a TARGETSEL write: the target never drives
+      ACK for it, and it is selected only if the 32-bit value (with good parity) matches. A
+      deselected or locked-out target ignores the line until the next line reset.
+    - Line reset followed by 0xE3BC (LSB first) puts it back to dormant.
+    - Selected: request parity / stop / park checked (protocol error -> lockout); DPIDR read
+      answers ACK OK, 32 data bits and parity; AP accesses answer WAIT; other DP accesses OK.
+      One turnaround cycle before the ACK and after the data (read) or ACK (write / WAIT)."""
+
+    def __init__(self, name: str, targetsel: int, dpidr: int):
+        self.name = name
+        self.targetsel = targetsel
+        self.dpidr = dpidr
+        self.mode = "dormant"
+        self.drive = None
+        self.ones = 0
+        self.alert_sr = 0
+        self.act = None
+        self.after_reset = None
+        self.proto = None
+        self.events: List[tuple] = []
+        self.errors: List[str] = []
+
+    def on_rising(self, bit: int) -> None:
+        if self.mode == "dormant":
+            self.drive = None
+            if self.act is not None:
+                self.act.append(bit)
+                if len(self.act) == 12:
+                    code = sum(b << k for k, b in enumerate(self.act[4:]))
+                    if self.act[:4] == [0, 0, 0, 0] and code == swd_host.SWD_ACTIVATION_CODE:
+                        self.mode = "swd"
+                        self.proto = None
+                        self.ones = 0
+                        self.events.append(("activated",))
+                    self.act = None
+                    self.alert_sr = 0
+                return
+            self.alert_sr = (self.alert_sr >> 1) | (bit << 127)
+            if self.alert_sr == swd_host.SELECTION_ALERT_VALUE:
+                self.act = []
+            return
+        self.ones = self.ones + 1 if bit else 0
+        if self.ones >= 50:
+            if self.ones == 50:
+                self.events.append(("line_reset",))
+            self.drive = None
+            self.proto = self._protocol()
+            next(self.proto)
+            self.after_reset = []
+            return
+        if self.after_reset is not None:
+            self.after_reset.append(bit)
+            if len(self.after_reset) == 16:
+                if sum(b << k for k, b in enumerate(self.after_reset)) == 0xE3BC:
+                    self.mode = "dormant"
+                    self.drive = None
+                    self.proto = None
+                    self.alert_sr = 0
+                    self.after_reset = None
+                    self.events.append(("dormant",))
+                    return
+                self.after_reset = None
+        if self.proto is None:
+            self.drive = None
+            return
+        self.drive = self.proto.send(bit)
+
+    def _lockout(self):
+        while True:
+            yield None
+
+    def _protocol(self):
+        selected = None  # None until the first packet after line reset
+        idle = 0
+        bit = yield None
+        while True:
+            if bit == 0:
+                idle += 1
+                bit = yield None
+                continue
+            if selected is None and idle < 2:
+                self.errors.append("start bit without 2 idle cycles after line reset")
+                yield from self._lockout()
+            hdr = [1]
+            for _ in range(7):
+                hdr.append((yield None))
+            apndp, rnw, a2, a3, par, stop, park = hdr[1:]
+            if par != (apndp ^ rnw ^ a2 ^ a3) or stop != 0 or park != 1:
+                self.events.append(("protocol_error", hdr))
+                yield from self._lockout()
+            addr = (a2 << 2) | (a3 << 3)
+            if selected is None:
+                if not (apndp == 0 and rnw == 0 and addr == 0xC):
+                    self.errors.append(f"first packet after line reset is not TARGETSEL: {hdr}")
+                    yield from self._lockout()
+                for _ in range(5):  # turnaround, ACK (not driven), turnaround
+                    yield None
+                data = []
+                for _ in range(33):
+                    data.append((yield None))
+                value = sum(b << k for k, b in enumerate(data[:32]))
+                selected = data[32] == swd_host.parity32(value) and value == self.targetsel
+                self.events.append(("targetsel", value, selected))
+                idle = 0
+                bit = yield None
+                continue
+            if not selected:
+                yield from self._lockout()
+            if apndp == 1:
+                ack, value = swd_host.ACK_WAIT, 0
+            elif rnw == 1 and addr == 0x0:
+                ack, value = swd_host.ACK_OK, self.dpidr
+            else:
+                ack, value = swd_host.ACK_OK, 0
+            yield None                      # after the park bit: turnaround
+            yield ack & 1                   # after the turnaround edge: ACK[0]
+            yield (ack >> 1) & 1
+            yield (ack >> 2) & 1
+            if ack != swd_host.ACK_OK:
+                self.events.append(("ack", ack, hdr))
+                yield None                  # released; the next edge is the turnaround
+                idle = 0
+                bit = yield None
+                continue
+            if rnw == 1:
+                for k in range(32):
+                    yield (value >> k) & 1
+                yield swd_host.parity32(value)
+                self.events.append(("read", addr, value))
+                yield None                  # released; the next edge is the turnaround
+            else:
+                yield None                  # released after ACK
+                yield None                  # turnaround edge
+                data = []
+                for _ in range(33):
+                    data.append((yield None))
+                self.events.append(("write", addr, sum(b << k for k, b in enumerate(data[:32]))))
+            idle = 0
+            bit = yield None
+
+
+class SwdBus:
+    """SWD wiring of lane 2: uio[0] = SWDIO (pull-up; host, a target, or nobody drives it),
+    uio[1] = SWCLK with an external pull-down (holds it low whenever the pad is Hi-Z, which is
+    every cfg-mode cycle). Checks on every cycle that at most one side drives SWDIO."""
+
+    def __init__(self, h, targets):
+        self.h = h
+        self.targets = targets
+        self.prev_clk = 0
+        self.uio_in = 0x01
+        self.rises: List[int] = []
+
+    def _line(self, host_drv: int, host_val: int) -> int:
+        drv = [t for t in self.targets if t.drive is not None]
+        assert len(drv) <= 1, f"SWD contention between targets at cycle {self.h.cycle}"
+        assert not (host_drv and drv), f"SWD contention host vs {drv[0].name} at cycle {self.h.cycle}"
+        if host_drv:
+            return host_val
+        return drv[0].drive if drv else 1
+
+    async def cycle(self, ui_in: int = 0) -> int:
+        uo, uio_out, uio_oe = await self.h.step(1, ui_in, self.uio_in)
+        assert (uio_oe & 0xFC) == 0, f"SWD lane drives a pad other than uio[1:0]: oe=0x{uio_oe:02x}"
+        clk = (uio_out >> 1) & 1 if (uio_oe & 2) else 0
+        line = self._line(uio_oe & 1, uio_out & 1)
+        if clk and not self.prev_clk:
+            self.rises.append(self.h.cycle)
+            for t in self.targets:
+                t.on_rising(line)
+            line = self._line(uio_oe & 1, uio_out & 1)
+        self.prev_clk = clk
+        self.uio_in = line | (clk << 1)
+        return uo
+
+    async def run(self, n: int) -> None:
+        for _ in range(n):
+            await self.cycle(0x00)
+
+    async def cfg(self, word: int) -> None:
+        for ui in encode_spi_word_cycles(word):
+            await self.cycle(ui)
+
+    async def push(self, byte: int, run: int) -> None:
+        await self.cfg(make_host_rx_cmd(2, byte))
+        await self.run(run)
+
+    async def read(self) -> int:
+        await self.cfg(make_readback_lane_cmd(2))
+        return await self.cycle(0x80)
+
+    async def read_transaction(self, req: int):
+        """Returns (ack, value, parity_ok); value is None unless ACK is OK."""
+        await self.push(0x00, 8)
+        await self.push(req, 140)
+        ack = swd_host.decode_ack(await self.read())
+        if ack != swd_host.ACK_OK:
+            return ack, None, None
+        data = []
+        for _ in range(4):
+            await self.push(0xA5, 90)  # token (any value)
+            data.append(await self.read())
+        await self.push(0x5A, 40)
+        value, parity_ok = swd_host.decode_read(data, await self.read())
+        return ack, value, parity_ok
+
+
+@cocotb.test()
+async def test_19_swd_host_reads_rp2040_dpidr(dut):
+    """SWD host on lane 2 (`swd_host.pasm`, SWDIO = uio[0], SWCLK = uio[1]) against three
+    behavioural multidrop SW-DPs sharing the wire (RP2040 core 0, core 1, rescue DP): line reset,
+    SWD-to-dormant, dormant-to-SWD selection alert + activation, line reset, TARGETSEL core 0,
+    then a DPIDR read; also an AP read answered WAIT. Checks bus contention every cycle."""
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    h = LockstepHarness(dut)
+    try:
+        await h.reset()
+        await h.load_pasm(2, "swd_host.pasm")
+        dps = [
+            SwdDpModel("core0", swd_host.RP2040_TARGETSEL_CORE0, swd_host.RP2040_DPIDR),
+            SwdDpModel("core1", swd_host.RP2040_TARGETSEL_CORE1, swd_host.RP2040_DPIDR),
+            SwdDpModel("rescue", swd_host.RP2040_TARGETSEL_RESCUE, swd_host.RP2040_DPIDR),
+        ]
+        bus = SwdBus(h, dps)
+        await bus.cfg(make_lane_en_cmd(0b0100))
+        await bus.run(4)
+        _, uio_out, uio_oe = await h.step(1, 0x00, bus.uio_in)
+        assert uio_oe & 0x3 == 0x3 and uio_out & 0x3 == 0x1, "SWD idle: SWDIO driven high, SWCLK low"
+
+        for b in swd_host.raw_write(swd_host.connect_sequence(swd_host.RP2040_TARGETSEL_CORE0)):
+            await bus.push(b, 80)
+
+        gaps = {b - a for a, b in zip(bus.rises, bus.rises[1:])}
+        assert min(gaps) == 9, f"SWCLK period during a raw write must be 9 cycles: {sorted(gaps)[:4]}"
+        for t in dps:
+            assert not t.errors, f"{t.name}: {t.errors}"
+            assert ("activated",) in t.events and t.events.count(("line_reset",)) >= 1, (t.name, t.events)
+        assert ("targetsel", swd_host.RP2040_TARGETSEL_CORE0, True) in dps[0].events
+        assert ("targetsel", swd_host.RP2040_TARGETSEL_CORE0, False) in dps[1].events
+        assert ("targetsel", swd_host.RP2040_TARGETSEL_CORE0, False) in dps[2].events
+
+        ack, value, parity_ok = await bus.read_transaction(swd_host.DPIDR_READ)
+        assert ack == swd_host.ACK_OK, f"DPIDR read ACK = {ack:03b}"
+        assert value == swd_host.RP2040_DPIDR, f"DPIDR = 0x{value:08x}"
+        assert parity_ok, "DPIDR parity mismatch"
+
+        # AP read: the model answers WAIT; the lane must publish it, release, and come back.
+        ack_ap, _, _ = await bus.read_transaction(swd_host.request(ap=True, read=True, addr=0xC))
+        assert ack_ap == swd_host.ACK_WAIT, f"AP read ACK = {ack_ap:03b}"
+        ack2, value2, parity_ok2 = await bus.read_transaction(swd_host.DPIDR_READ)
+        assert (ack2, value2, parity_ok2) == (swd_host.ACK_OK, swd_host.RP2040_DPIDR, True)
+
+        for t in dps:
+            assert not t.errors, f"{t.name}: {t.errors}"
+        assert [e for e in dps[0].events if e[0] == "read"] == [("read", 0, swd_host.RP2040_DPIDR)] * 2
+        assert not any(e[0] in ("read", "ack", "protocol_error") for t in dps[1:] for e in t.events)
+        dut._log.info(
+            f"PASS test_19_swd_host_reads_rp2040_dpidr: DPIDR=0x{value:08x} (ACK OK, parity OK), "
+            f"AP read ACK=WAIT handled, 3 multidrop DPs, no contention ({h.cycle} cycles bit-exact vs Lean 4!)"
+        )
+    finally:
+        h.close()
