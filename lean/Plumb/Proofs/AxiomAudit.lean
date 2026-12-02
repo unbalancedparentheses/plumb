@@ -11,6 +11,7 @@ import Plumb.Proofs.ShippedFirmware
 import Plumb.Proofs.ChipFirmware
 import Plumb.Proofs.ChipRefinement
 import Plumb.Proofs.RtlFirmware
+import Plumb.Proofs.StretchProofs
 
 /-!
 # Formal Axiom Audit (`Plumb.Proofs.AxiomAudit`)
@@ -108,3 +109,8 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 -- Firmware to the RTL's pins (whole-chip refinement composed with the chip-level firmware proofs)
 #print axioms Plumb.Proofs.RtlFirmware.rtl_uo_eq
 #print axioms Plumb.Proofs.RtlFirmware.rtl_uartTx_frame
+-- Ethernet TX (shipped eth_10baset_stream_tx), 1 Mbit/s Manchester at 50 MHz
+#print axioms Plumb.Proofs.Stretch.eth_tx_data_bit
+#print axioms Plumb.Proofs.Stretch.eth_tx_last_bit_next_byte
+#print axioms Plumb.Proofs.Stretch.eth_tx_frame_end
+#print axioms Plumb.Proofs.Stretch.eth_tx_done_forever

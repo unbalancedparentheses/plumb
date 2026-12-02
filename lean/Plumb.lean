@@ -22,3 +22,4 @@ import Plumb.Proofs.ChipFirmware
 import Plumb.Proofs.SystemProofs
 import Plumb.Proofs.ChipRefinement
 import Plumb.Proofs.RtlFirmware
+import Plumb.Proofs.StretchProofs

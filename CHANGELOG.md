@@ -30,6 +30,12 @@
   on `uo_out[0]` on every cycle of a frame. A first version took over an hour to check; leanprof
   showed `exact` evaluating the RTL step, and unfolding the wrapper first cut it to milliseconds.
 
+- **USB at the right rate:** low-speed USB firmware moved from 24 to 33 cycles per bit (1.515
+  Mbit/s at 50 MHz), with a 2-bit-time turnaround; the cocotb host now uses the same period and
+  checks every transition lands on the bit grid.
+- **Ethernet TX proofs** on the shipped streaming transmitter (`StretchProofs.lean`): data bit,
+  byte handoff, frame end, idle afterwards; standard axioms only.
+
 ### Firmware fixes found by the proofs
 - `uart_tx` and `spi_master` enabled their outputs one cycle before setting the idle level, driving
   the UART TX line low and asserting SPI CS_n for one cycle at start-up. Swapping `SETOE` and

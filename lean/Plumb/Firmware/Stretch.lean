@@ -1,5 +1,6 @@
 import Plumb.Spec.ISA
 import Plumb.Spec.Codec
+import Plumb.Firmware.Programs
 
 /-!
 # Shipped stretch-goal firmware as Lean ROMs (`Plumb.Firmware.Stretch`)
@@ -41,9 +42,6 @@ def usbHid8TxWords : List (BitVec 16) :=
    0x900c, 0xf900, 0x900c, 0x184b, 0x0001, 0x900c, 0x0002, 0xe000, 0xe008, 0x900c, 0x0003, 0xe805,
    0x280c, 0xe006, 0x200c, 0x1410, 0x900c, 0x0019, 0xe008, 0x900f, 0x000f, 0x4003, 0x0040, 0x4023,
    0x001f, 0x5003, 0xc004, 0x9000]
-
-/-- A ROM as the lane sees it: word at `pc`, zero past the end (as in an IMEM loaded from 0). -/
-def romOf (ws : List (BitVec 16)) (pc : BitVec 6) : BitVec 16 := ws.getD pc.toNat 0#16
 
 /-- One lane plus the shared codec. -/
 structure LC where

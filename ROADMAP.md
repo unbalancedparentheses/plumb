@@ -169,6 +169,8 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 - **Firmware proofs reach the chip model's pins:** `chip_uartTx_frame` / `chip_uartTx_frames`, `chip_spiMaster_frame`, `chip_ws2812Tx_frame`, `chip_uartRx_frame` state the waveforms on `uo_out` / `ui_in` of the whole-chip model `stepChip`, whatever the other lanes do (`ChipFirmware.lean`). Not yet lifted: I2C (lane 0's output enables reach no pin; needs lane 2 or 3), boot through configuration mode, and the step to the RTL (waits for the whole-chip theorem).
 - **Whole-chip refinement proved** (`ChipRefinement.lean`): from reset, for any input stream with `rst_n = 1`, the `PlumbCore` RTL's state matches `stepChip` and its `uo_out`, `uio_out` and `uio_oe` equal the model's on every cycle. No mismatch found.
 - **Firmware to the RTL's pins** (`RtlFirmware.lean`, `rtl_uartTx_frame`): for any RTL state related to a chip state with `uart_tx` loaded in lane 0 and byte `b` at FIFO 0's head, bit 0 of the design's `uo_out` port is the UART waveform for `b` on every cycle of the frame, whatever the other lanes do. Still assumed, not proved: that the SPI load sequence reaches such a state.
+- **USB timing fixed:** 33 cycles per bit (1.515 Mbit/s at 50 MHz, within USB's ±1.5%), a 2-bit-time turnaround, and tests that check every transition lands on the bit grid; 18/18 pass.
+- **Ethernet TX timing proved** on the shipped `eth_10baset_stream_tx` (`StretchProofs.lean`): each data bit, the byte handoff, the frame end and staying quiet afterwards, at 1 Mbit/s.
 - **Tooling:** Nix shell now includes `gowin_pack`, `trellis` (`ecppll`, `ecppack`) and `openFPGALoader`.
 
 ### Decisions
@@ -178,12 +180,10 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 
 ### Open problems
 1. **CI has never run.** Every GitHub Actions run fails in 2 seconds (Actions budget exhausted). GDS/precheck results exist only from local runs; Tiny Tapeout needs the `gds` workflow green.
-2. **USB bit rate:** 24 cycles/bit is 2.08 Mbit/s at 50 MHz. Fix to 33 cycles/bit in progress.
-3. **Real USB enumeration** is not implemented (addressing, descriptors, DATA0/DATA1). Plan: Plumb handles the wire, the Pico supplies descriptors through the FIFO.
-4. **Program loading is not proved:** the firmware theorems start from a loaded chip. 16 of 21 programs (USB, Ethernet, CAN, 1-Wire, Manchester, MitM) are tested but not proved.
+2. **Real USB enumeration** is not implemented (addressing, descriptors, DATA0/DATA1). Plan: Plumb handles the wire, the Pico supplies descriptors through the FIFO.
+3. **Program loading is not proved:** the firmware theorems start from a loaded chip. 16 of 21 programs (USB, Ethernet, CAN, 1-Wire, Manchester, MitM) are tested but not proved.
 
 ### In progress
-- USB 33-cycle timing fix, with USB/Ethernet transmitter properties.
 
 ### Next steps
 
@@ -193,7 +193,6 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 | Federico | Decide: make the repo public now, or raise the Actions budget | No | This week |
 | Federico | Buy the Barcelona hardware list; report the arrival date in Buenos Aires | — | This week |
 | Claude | Get all GitHub Actions workflows green (after the CI decision) | No | 1–2 days |
-| Claude | Merge the USB timing fix and the proof work as each piece builds and passes the axiom audit | No | Days |
 | Claude | Firmware to RTL pins for SPI, WS2812B and UART RX (UART TX done); prove the SPI load sequence reaches the starting state; I2C on lane 2 or 3 | No | Days |
 | Claude + team | **New protocol after tapeout: SWD.** A Plumb SWD host (line reset, dormant-to-SWD wake-up and `TARGETSEL` for the RP2040/RP2350's multidrop SWD, request/turnaround/ACK/parity), proved in Lean, reading the `DPIDR` of a real Pico; stretch: write its RAM or flash it. Long sequences (the 128-bit selection alert) are streamed from the host through the FIFO. Video: new program, proof checks, load, works on hardware; the write-up records how long it took. Fallback: PS/2 | Partly (a Pico as target) | ~1 week |
 | Claude | USB enumeration with the Pico supplying descriptors | Partly | 1–2 weeks, risky |
