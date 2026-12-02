@@ -195,6 +195,7 @@ The ULX3S cannot be bought locally in Argentina or Spain in time. Plan: **Tang N
 | Claude | USB enumeration with the Pico supplying descriptors | Partly | 1–2 weeks, risky |
 | Claude | Merge proof work as each piece builds and passes the axiom audit | No | Days to 2 weeks |
 | Claude | **Composed theorem, firmware to pins:** lift the shipped-firmware proofs to the whole-chip model (`stepChip`, `chipOutputs`), then compose with the whole-chip RTL theorem, so `uart_tx` on the actual `PlumbCore` design drives `uo_out[0]` with the exact UART waveform on every cycle | No | ~1 week |
+| Claude + team | **New protocol after tapeout: SWD.** Write a Plumb SWD host (line reset, dormant-to-SWD wake-up and `TARGETSEL` for the RP2040/RP2350's multidrop SWD, request/turnaround/ACK/parity), prove its waveform in Lean, and read the `DPIDR` of a real Pico; stretch: write its RAM or flash it. Long bit sequences (the 128-bit selection alert) are streamed from the host through the FIFO. Video: new program, proof checks, load, works on hardware; the write-up records how long it took. Fallback: PS/2 | Partly (a Pico as the target) | ~1 week |
 | Team | Bring-up on Tang Nano 20K: pins, USB electrical (and Ethernet to a real NIC if the serializer is added) | Yes | ~1 week |
 | Team | Record demo video | Yes | 2–3 days |
 | Team | Final write-up pass, make the repo public, submit | No | By Jan 18 |
