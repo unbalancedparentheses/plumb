@@ -179,7 +179,7 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 - **Firmware language:** Lean 4 and `.pasm`. The Concrete front end is a prototype, off the critical path.
 
 ### Open problems
-1. **CI has never run.** Every GitHub Actions run fails in 2 seconds (Actions budget exhausted). GDS/precheck results exist only from local runs; Tiny Tapeout needs the `gds` workflow green.
+1. **The official GDS workflow has not passed yet.** The repo is public now and CI runs: `test` and `docs` pass. `gds` failed until Dec 2 because `.gitignore` kept `src/config.json` out of the repo; the first run with it is in progress. Tiny Tapeout needs it green.
 2. **Real USB enumeration** is not implemented (addressing, descriptors, DATA0/DATA1). Plan: Plumb handles the wire, the Pico supplies descriptors through the FIFO.
 3. **Program loading is not proved:** the firmware theorems start from a loaded chip. 16 of 21 programs (USB, Ethernet, CAN, 1-Wire, Manchester, MitM) are tested but not proved.
 
@@ -190,9 +190,8 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 | Owner | Task | Needs hardware | Estimate |
 | --- | --- | --- | --- |
 | Federico | Submit the Jane Street sign-up form (the final submission link arrives by that email) | No | Today |
-| Federico | Decide: make the repo public now, or raise the Actions budget | No | This week |
 | Federico | Buy the Barcelona hardware list; report the arrival date in Buenos Aires | — | This week |
-| Claude | Get all GitHub Actions workflows green (after the CI decision) | No | 1–2 days |
+| Claude | Get the `gds` workflow green; then merge `proofs/close-gaps` into `main` (the public README there is still the old one) | No | 1–2 days |
 | Claude | Firmware to RTL pins for SPI, WS2812B and UART RX (UART TX done); prove the SPI load sequence reaches the starting state; I2C on lane 2 or 3 | No | Days |
 | Claude + team | **New protocol after tapeout: SWD.** A Plumb SWD host (line reset, dormant-to-SWD wake-up and `TARGETSEL` for the RP2040/RP2350's multidrop SWD, request/turnaround/ACK/parity), proved in Lean, reading the `DPIDR` of a real Pico; stretch: write its RAM or flash it. Long sequences (the 128-bit selection alert) are streamed from the host through the FIFO. Video: new program, proof checks, load, works on hardware; the write-up records how long it took. Fallback: PS/2 | Partly (a Pico as target) | ~1 week |
 | Claude | USB enumeration with the Pico supplying descriptors | Partly | 1–2 weeks, risky |
