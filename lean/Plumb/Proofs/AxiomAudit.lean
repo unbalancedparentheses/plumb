@@ -8,6 +8,7 @@ import Plumb.Proofs.LaneProofs
 import Plumb.Proofs.FirmwareProofs
 import Plumb.Proofs.SystemProofs
 import Plumb.Proofs.ShippedFirmware
+import Plumb.Proofs.ChipFirmware
 
 /-!
 # Formal Axiom Audit (`Plumb.Proofs.AxiomAudit`)
@@ -87,3 +88,12 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.ws2812Tx_idle
 #print axioms Plumb.Proofs.ws2812Tx_boot
 #print axioms Plumb.Firmware.runF_add
+-- Shipped firmware on the whole chip (stepChip / chipOutputs)
+#print axioms Plumb.Proofs.chip_lane0_eq_runF
+#print axioms Plumb.Proofs.chip_uo_eq_runF
+#print axioms Plumb.Proofs.chip_uartTx_frame
+#print axioms Plumb.Proofs.chip_uartTx_frames
+#print axioms Plumb.Proofs.chip_uartTx_pop
+#print axioms Plumb.Proofs.chip_uartRx_frame
+#print axioms Plumb.Proofs.chip_spiMaster_frame
+#print axioms Plumb.Proofs.chip_ws2812Tx_frame
