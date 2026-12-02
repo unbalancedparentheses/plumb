@@ -18,6 +18,8 @@ __pycache__/
 
 # FPGA / ASIC flow outputs
 *.json
+!src/config.json
+!docs/layout/*.json
 *.asc
 *.bit
 *.svf
