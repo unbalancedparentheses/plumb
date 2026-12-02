@@ -4,6 +4,51 @@
 
 ---
 
+## [Unreleased] — 2026-12-02 — Audit: corrected claims, generalized bit-stuffing proof, new hardware plan
+
+An audit of the repository against its own claims. Several were wrong; this entry records them.
+
+### Corrected claims
+- **Ethernet runs at 1 Mbit/s, not 10 Mbit/s.** The transmitter spends 25 cycles per Manchester
+  half-bit; at the 50 MHz chip clock that is 500 ns, and 10BASE-T needs 50 ns (2.5 cycles). Earlier
+  entries in this changelog that say "exact 10.000 Mbps" are wrong by a factor of ten. The frames are
+  correct (valid FCS, open in Wireshark), but a real network card cannot receive them. Reaching
+  10 Mbit/s needs a hardware serializer, which is an RTL change.
+- **USB bit rate was 2.08 Mbit/s at 50 MHz.** The firmware uses 24 cycles per bit, which is
+  1.5 Mbit/s only at 36 MHz. The simulated USB host used the same period, so tests passed. A fix to
+  33 cycles/bit (1.515 Mbit/s) is in progress.
+- **The proved firmware was not the shipped firmware.** The waveform theorems cover smaller
+  reference programs (e.g. UART at 4 cycles/bit with the byte as an immediate), not the programs in
+  `firmware/programs/`. `verify_asm_match.py` compared against copies inside the script, not the
+  shipped files. Work to prove the shipped programs is in progress.
+- **There is no whole-chip refinement theorem.** Each block is proved against the ISA model, and the
+  top level's outputs and safety properties are proved, but not `PlumbCore` ≡ model over time. Work
+  in progress.
+- **The `Plumb.Concrete` front end is a prototype** embedded in Lean, not LambdaClass's Concrete
+  compiler. Firmware is written in Lean 4 and `.pasm`.
+- **The USB bit-stuffing theorem covered one example**, not every state (now fixed, below).
+- **Many proofs use `bv_decide`**, so they also trust `Lean.ofReduceBool`, beyond "0 sorryAx".
+
+### Other findings
+- **CI has never run:** every GitHub Actions run fails in 2 seconds (Actions budget exhausted). GDS,
+  precheck and gate-level results exist only from local runs.
+- **The ULX3S FPGA flow clocks Plumb at 25 MHz** instead of 50 MHz.
+- **Real USB enumeration is not implemented:** the firmware answers `SETUP` and `IN` only.
+- **Ethernet TX→FCS handoff:** both lanes leave the pins undriven for 2 cycles; the mid-bit sampling
+  in the test cannot see it.
+
+### Changes
+- `usb_bitstuff_after_six_ones` now holds for every codec state with stuffing enabled (six 1s raise
+  the stuff request on the sixth bit and not before; the stuff bit preserves the CRC), plus
+  `bitstuff_disabled_never`. Both depend only on Lean's standard axioms.
+- `docs/WRITEUP.md` rewritten: plain prose, and a section separating what is proved, what is checked
+  by tools, and what is only tested, including what is not proved. README and VERIFICATION.md
+  tightened to match; inconsistent counts fixed (18 tests, 21 programs, 50 theorems).
+- `ROADMAP.md` Section 9 replaced with the current status, findings and plan. Hardware moves from
+  ULX3S to Tang Nano 20K boards bought in Barcelona.
+
+---
+
 ## [0.7.2] — 2026-11-28 — Updated `lambda-hdl` Dependency to `v0.14.0` (`b63c716`)
 
 - Updated [`lakefile.lean`](./lakefile.lean) & [`lake-manifest.json`](./lake-manifest.json) from `lambda-hdl` `9fa7c3b` → **`v0.14.0` (`b63c7168c871918af8c55eae430ab80e17771f2d`)** (bringing verified DAG CSE, verified DCE, full N-rule ORAAT, HAssume/SMT2, multi-clock CDC, and compiled arcilator C++).

@@ -10,8 +10,8 @@ Plumb is a small chip that speaks wire protocols it was not designed for. It has
 independent lanes. Each lane is a tiny processor whose instructions all take exactly one clock
 cycle, so a program's timing on the wire can be read off its instruction stream. The lanes share a
 CRC/line-coding unit, reach any pin through crossbars, and can signal each other on the next
-cycle. A host loads programs over SPI after reset. UART, SPI, I2C, low-speed USB, 10BASE-T
-Ethernet, CAN, 1-Wire and WS2812B all run as software on the same silicon.
+cycle. A host loads programs over SPI after reset. UART, SPI, I2C, low-speed USB, Ethernet
+framing, CAN, 1-Wire and WS2812B all run as software on the same silicon.
 
 The RTL is not written in Verilog. It is written in [LambdaHDL](https://github.com/unbalancedparentheses/lambda-hdl),
 a hardware description language embedded in Lean 4, next to an executable Lean model of the ISA.
@@ -72,8 +72,8 @@ The design choices, and why:
 3. **Pin crossbars.** Any lane's four logical pins can be routed to any physical pin at runtime,
    for input, output and output-enable separately. Two lanes can share a bidirectional pair, which
    USB's half-duplex D+/D− needs.
-4. **One shared codec instead of per-lane copies.** Software CRC-32 at 10 Mbit/s would not fit
-   the cycle budget. The shared unit does a reflected CRC/LFSR step of up to 32 bits, NRZI,
+4. **One shared codec instead of per-lane copies.** Software CRC-32 would not fit the cycle budget
+   of a bit loop. The shared unit does a reflected CRC/LFSR step of up to 32 bits, NRZI,
    six-ones bit-stuff detection and Manchester encoding in one cycle. Sharing saves area and
    means there is one block to prove, not four.
 5. **Event crossbar.** A lane can wake or signal another lane on the next cycle (`EVTOUT` →
@@ -110,8 +110,8 @@ means lockstep simulation against the Lean model plus an independent decoder (Se
 | I2C master, open drain | 1 | 30 | Tested; a smaller variant is proved |
 | WS2812B LED | 1 | 19 | Tested; a smaller variant is proved |
 | Low-speed USB 1.1 HID keyboard (stretch goal) | 2 (RX + TX) | 37 + 64 | Tested; codec steps proved |
-| 10BASE-T Ethernet TX, payload streamed from host (stretch goal) | 2 (TX + FCS) | 52 + 49 | Tested; CRC-32 residue proved |
-| 10BASE-T Manchester RX with CRC check, bridged to another lane | 2 | 44 + 10 | Tested |
+| Ethernet frames, Manchester at 1 Mbit/s (not yet 10BASE-T speed), payload streamed from host | 2 (TX + FCS) | 52 + 49 | Tested; CRC-32 residue proved |
+| Manchester Ethernet RX at 1 Mbit/s with CRC check, bridged to another lane | 2 | 44 + 10 | Tested |
 | CAN 2.0A, open drain, with bit-stuffing | 1 | 62 | Tested |
 | Dallas 1-Wire master | 1 | 38 | Tested |
 | Man-in-the-middle fault injection | 3 | 8 + 10 + 16 | Tested; event timing proved on a minimal program |
@@ -122,16 +122,22 @@ Notes on the two stretch goals:
 
 - **USB.** The firmware handles `SETUP → DATA0 → ACK` and `IN → DATA1`, sending a full 8-byte
   HID boot keyboard report with hardware CRC-16, NRZI and bit-stuffing, against a simulated USB
-  host. It has not yet enumerated on a real PC.
-- **Ethernet.** The transmitter sends Ethernet II + IPv4 + UDP frames whose payload is streamed
-  by the host while the lanes run, at exactly 25 cycles per half-bit (10 Mbit/s at 50 MHz). The
-  captured frames open in Wireshark with a valid FCS:
-  [`plumb_10baset_stream_janestreet.pcap`](./captures/plumb_10baset_stream_janestreet.pcap).
-  It has not yet been connected to a real NIC.
+  host. It has not yet enumerated on a real PC. Its bit period was 24 cycles, which is
+  1.5 Mbit/s only at a 36 MHz clock; at the chip's 50 MHz it must be 33 cycles (being corrected).
+  Real enumeration also needs descriptors and addressing, which will come from the host.
+- **Ethernet: not yet at 10BASE-T speed.** The transmitter builds correct Ethernet II + IPv4 + UDP
+  frames, Manchester-coded with a hardware CRC-32 FCS, with the payload streamed by the host
+  while the lanes run; the decoded frames open in Wireshark with a valid FCS
+  ([`plumb_10baset_stream_janestreet.pcap`](./captures/plumb_10baset_stream_janestreet.pcap)).
+  But it spends 25 cycles per half-bit, which at 50 MHz is 1 Mbit/s. 10BASE-T needs 50 ns
+  half-bits, 2.5 cycles at 50 MHz, which a one-instruction-per-cycle bit loop cannot reach. A
+  real network card therefore cannot receive it. Reaching 10 Mbit/s needs a hardware serializer
+  in the codec. Earlier versions of this repository described the transmitter as 10 Mbit/s;
+  that was wrong by a factor of ten.
 
 Waveforms below are rendered from simulation.
 
-![10BASE-T Ethernet, payload streamed from the host](./waveforms/eth_10baset_stream.svg)
+![Ethernet frame, Manchester at 1 Mbit/s, payload streamed from the host](./waveforms/eth_10baset_stream.svg)
 
 ![CAN 2.0A frame with bit-stuffing and CRC-15](./waveforms/can_20_tx.svg)
 

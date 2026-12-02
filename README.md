@@ -8,8 +8,8 @@ by LambdaClass and collaborators.
 
 Four lanes, each a small processor whose instructions all take one clock cycle, run protocol
 programs loaded over SPI. They share a CRC and line-coding unit, reach any pin through crossbars,
-and can signal each other on the next cycle. UART, SPI, I2C, low-speed USB, 10BASE-T Ethernet,
-CAN, 1-Wire and WS2812B all run as software on the same silicon.
+and can signal each other on the next cycle. UART, SPI, I2C, low-speed USB, Ethernet framing (at 1 Mbit/s, not
+yet 10BASE-T speed), CAN, 1-Wire and WS2812B all run as software on the same silicon.
 
 The RTL is written in [LambdaHDL](https://github.com/unbalancedparentheses/lambda-hdl), a hardware
 language embedded in Lean 4. Each block is proved in Lean to match an executable model of the ISA
@@ -71,8 +71,9 @@ against the Lean model and independent decoders; see the write-up for which are 
 - UART TX/RX, SPI master, open-drain I2C master, WS2812B, Dallas 1-Wire
 - Low-speed USB 1.1 HID keyboard (stretch goal): `SETUP`/`IN` handling with an 8-byte report,
   hardware CRC-16, NRZI and bit-stuffing
-- 10BASE-T Ethernet (stretch goal): transmit with the payload streamed from the host while the
-  lanes run and a hardware CRC-32 FCS; receive with CRC check, bridged to another lane
+- Ethernet frames (stretch goal, not yet met): Manchester-coded with a hardware CRC-32 FCS and the
+  payload streamed from the host, but at 1 Mbit/s; 10BASE-T needs 10 Mbit/s, which needs a
+  hardware serializer. Receive with CRC check, bridged to another lane.
 - CAN 2.0A, open drain, with bit-stuffing
 - Man-in-the-middle fault injection: one lane decodes, another corrupts a chosen bit
 - Four protocols on four lanes at once
