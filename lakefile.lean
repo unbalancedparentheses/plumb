@@ -20,6 +20,10 @@ lean_exe «plumb-golden» where
   srcDir := "lean"
   root := `Plumb.GoldenMain
 
+lean_exe «plumb-firmware» where
+  srcDir := "lean"
+  root := `Plumb.FirmwareMain
+
 lean_exe «plumb-smoke» where
   srcDir := "lean"
   root := `Plumb.SmokeMain

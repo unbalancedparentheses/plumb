@@ -65,12 +65,17 @@ nix develop --command make fpga-ulx3s   # ULX3S ECP5-85F synthesis + P&R
 | `FirmwareProofs` | `i2cMaster_waveform_exact` | **Universal over all 256 bytes `b : BitVec 8`:** open-drain safety (`outPin=0`), `START`, all 8 inverted `SDA_oe` bits while `SCL_oe=0`, and `STOP` |
 | `FirmwareProofs` | `ws2812b_pulse_width_exact` | **Universal over all 256 bytes `b : BitVec 8`:** exact asymmetric pulse-width duty-cycle encoding for every bit `b[7-k]` |
 | `FirmwareProofs` | `mitm_event_trigger_exact` | Lane 0 `EVTOUT 1` wakes Lane 1 from `WAITEVT 1` and flips Lane 1's output pin on exact cycle `t = 4` |
+| `ShippedFirmware` | `uartTx_frame`, `uartTx_idle`, `uartTx_boot`, `uartTx_frames` | **Shipped `uart_tx.pasm`:** with byte `b` in the host FIFO, the pin is named on every one of the 85 cycles of a frame (START, `b` LSB first at 8 cycles/bit, STOP) and the lane returns to its loop head; frames chain for any byte stream; boot never drives the line low |
+| `ShippedFirmware` | `uartRx_frame`, `uartRx_idle` | **Shipped `uart_rx.pasm`:** after a falling edge, samples bit `k` at cycle `12 + 8k` (bit centre), publishes the byte exactly once (cycle 77), pulses event 1 exactly once, returns to the loop head |
+| `ShippedFirmware` | `spiMaster_frame`, `spiMaster_idle`, `spiMaster_boot` | **Shipped `spi_master.pasm`:** CS_n, SCLK and MOSI named on every cycle of a 48-cycle transfer (mode 0, MSB first); MISO sampled while SCLK is high and published; boot never drives CS_n low |
+| `ShippedFirmware` | `i2cMaster_frame`, `i2cMaster_idle`, `i2cMaster_boot` | **Shipped `i2c_master.pasm`:** pin values stay 0 (open drain), SDA and SCL enables named on every cycle of a 103-cycle byte write (START, 8 bits, ACK slot, STOP); ACK published |
+| `ShippedFirmware` | `ws2812Tx_frame`, `ws2812Tx_idle`, `ws2812Tx_boot` | **Shipped `ws2812_tx.pasm`:** each of 8 bits (MSB first) is a 16-cycle cell, high 5 cycles for 0 and 11 for 1, on every cycle; returns to the loop head |
 | `SystemProofs` | `chipOutputs_cfgMode_hiz` | Global spec safety: `cfgMode = true ⇒ uioOe = 0#8` for any `ChipState` |
 | `SystemProofs` | `stepChip_reset_safe` | Global spec reset: `rstN = false` resets crossbars to identity, disables all lanes, and zeroes all outputs |
 | `SystemProofs` | `stepChip_runMode_imem_xbar_immutable` | Global spec run-mode immutability: `uiIn[7]=0` preserves all 4 IMEMs, `inSel64`, `outSel64`, and `laneEn` |
 | `SystemProofs` | `stepChip_disabled_lanes_isolated` | Global spec disabled-lane isolation: any lane `i ∈ {0..3}` with `laneEn[i]=0` is strictly frozen |
 
-Additionally, `scripts/verify_asm_match.py` (`make verify-asm`) confirms `firmware/plumb_asm.py` emits bit-identical 16-bit machine words to all Lean proven ROMs and checks that all 21 shipped `.pasm` programs fit within 64 instructions.
+`make verify-asm` assembles `uart_tx`, `uart_rx`, `spi_master`, `i2c_master` and `ws2812_tx` from `firmware/programs/` and checks they are word for word the Lean programs in `lean/Plumb/Firmware/Programs.lean` (printed by `lake exe plumb-firmware`), so the `ShippedFirmware` theorems are about the shipped files. It also checks all 21 programs fit in 64 words and lists the 16 that have no proof. The older `FirmwareProofs` theorems are about smaller reference programs, not shipped files.
 
 ---
 

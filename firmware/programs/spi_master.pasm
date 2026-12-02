@@ -3,8 +3,8 @@
 ; Input pin:   pin 0 = MISO
 ; Pulls TX byte from HOST_RX, shifts MSB-first, captures MISO into r3 -> HOST_TX.
 
+        SETPIN  0x4, 0x7            ; CS_n=1, SCLK=0, MOSI=0 (set before enabling: CS_n never glitches low)
         SETOE   0x7, 0x7            ; enable MOSI, SCLK, CS_n
-        SETPIN  0x4, 0x7            ; CS_n=1, SCLK=0, MOSI=0
 spi_wait:
         HOST_RX r0                  ; pull TX byte
         JC      spi_xfer

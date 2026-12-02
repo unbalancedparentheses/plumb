@@ -3,7 +3,7 @@
 all: lean emit sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k yosys-sat gate-sim formal
 
 lean:
-	lake build Plumb plumb-emit plumb-golden plumb-smoke
+	lake build Plumb plumb-emit plumb-golden plumb-smoke plumb-firmware
 
 emit: lean
 	lake exe plumb-emit
@@ -16,6 +16,7 @@ smoke:
 	lake exe plumb-smoke
 
 verify-asm:
+	lake build plumb-firmware
 	python3 scripts/verify_asm_match.py
 
 check-sorry:
