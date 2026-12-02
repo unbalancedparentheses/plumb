@@ -16,3 +16,4 @@ import Plumb.Proofs.FifoProofs
 import Plumb.Proofs.LaneProofs
 import Plumb.Proofs.FirmwareProofs
 import Plumb.Proofs.SystemProofs
+import Plumb.Proofs.ChipRefinement

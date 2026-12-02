@@ -7,6 +7,7 @@ import Plumb.Proofs.FifoProofs
 import Plumb.Proofs.LaneProofs
 import Plumb.Proofs.FirmwareProofs
 import Plumb.Proofs.SystemProofs
+import Plumb.Proofs.ChipRefinement
 
 /-!
 # Formal Axiom Audit (`Plumb.Proofs.AxiomAudit`)
@@ -67,3 +68,9 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.stepChip_reset_safe
 #print axioms Plumb.Proofs.stepChip_runMode_imem_xbar_immutable
 #print axioms Plumb.Proofs.stepChip_disabled_lanes_isolated
+#print axioms Plumb.Proofs.Chip.init_rel
+#print axioms Plumb.Proofs.Chip.chip_step_rel
+#print axioms Plumb.Proofs.Chip.chip_step_outputs
+#print axioms Plumb.Proofs.Chip.run_rel
+#print axioms Plumb.Proofs.Chip.chip_refines
+#print axioms Plumb.Proofs.Chip.chip_outputs_refine
