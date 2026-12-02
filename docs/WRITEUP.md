@@ -21,15 +21,19 @@ conventional tools.
 
 Status, stated plainly:
 
-- **Proved in Lean** (50 theorems, kernel-checked, no `sorry`): each RTL block refines the ISA
-  model; properties of the CRC and line codecs; safety properties of the top level; and
-  cycle-exact waveforms for small UART, SPI, I2C and WS2812B programs. Section 4.1 gives the
-  exact scope, including what is *not* proved.
+- **Proved in Lean** (kernel-checked, no `sorry`): the whole `PlumbCore` RTL matches the
+  chip model on every cycle, from reset, for any inputs; each block refines the ISA model;
+  properties of the CRC and line codecs; safety properties of the top level; and cycle-exact
+  waveforms for the shipped UART, SPI, I2C and WS2812B programs. For UART TX the proof reaches
+  the RTL's output pin: the shipped program on `PlumbCore` drives the exact UART waveform on
+  `uo_out[0]`. Section 4.1 gives the exact scope, including what is *not* proved.
 - **Checked by tools:** Verilog ≡ gate netlist (Yosys SAT), 21 unbounded safety properties
-  (SymbiYosys PDR), DRC/LVS/precheck on the routed layout.
+  (SymbiYosys PDR), DRC/LVS/precheck on the routed layout, and Tiny Tapeout's own GitHub
+  flow (GDS, precheck, gate-level test).
 - **Tested:** every protocol, in lockstep with the Lean model, on RTL, on the synthesized
   netlist and on the routed post-layout netlist.
-- **Not yet done:** nothing has run on real hardware. FPGA bring-up is planned (Section 7).
+- **Not yet done:** nothing has run on real hardware. Bring-up on a Tang Nano 20K FPGA is
+  planned (Section 7).
 
 ## 2. Architecture
 
@@ -123,8 +127,8 @@ Notes on the two stretch goals:
 - **USB.** The firmware handles `SETUP → DATA0 → ACK` and `IN → DATA1`, sending a full 8-byte
   HID boot keyboard report with hardware CRC-16, NRZI and bit-stuffing, against a simulated USB
   host. It has not yet enumerated on a real PC. Its bit period was 24 cycles, which is
-  1.5 Mbit/s only at a 36 MHz clock; at the chip's 50 MHz it must be 33 cycles (being corrected).
-  Real enumeration also needs descriptors and addressing, which will come from the host.
+  1.5 Mbit/s only at a 36 MHz clock; it is now 33 cycles (1.515 Mbit/s at 50 MHz, within USB's
+  ±1.5%), and the simulated host checks every transition lands on the bit grid. Real enumeration also needs descriptors and addressing, which will come from the host.
 - **Ethernet: not yet at 10BASE-T speed.** The transmitter builds correct Ethernet II + IPv4 + UDP
   frames, Manchester-coded with a hardware CRC-32 FCS, with the payload streamed by the host
   while the lanes run; the decoded frames open in Wireshark with a valid FCS
@@ -180,9 +184,24 @@ the CRC once per bit, and NRZI decoding inverts encoding. For every codec state 
 enabled, six consecutive 1s raise the stuff request on the sixth bit and not before, and the
 stuff bit leaves the CRC unchanged; with stuffing disabled it is never raised.
 
-**Firmware.** For every byte value, small reference programs produce exact waveforms on the ISA
-model: UART TX and RX, SPI, I2C and WS2812B. A minimal two-lane program shows that an event
-reaches the other lane on the expected cycle.
+**Whole chip.** `chip_refines` and `chip_outputs_refine` (`ChipRefinement.lean`): from reset,
+for any stream of inputs with `rst_n` high, the `PlumbCore` RTL's state is related to the
+whole-chip model `stepChip`, and its `uo_out`, `uio_out` and `uio_oe` equal the model's on every
+cycle. Proving it found no mismatch.
+
+**Shipped firmware.** The programs in `firmware/programs/` are defined in Lean, and
+`make verify-asm` checks the `.pasm` files assemble to exactly those words. For every byte
+value, with arbitrary inputs on every cycle, the shipped UART TX and RX, SPI, I2C and WS2812B
+programs produce exact waveforms on a lane of the ISA model, return to their loop head, and
+start up without glitches; UART TX is also proved for any sequence of frames. UART TX, UART RX,
+SPI and WS2812B are lifted to the chip model's pins, whatever the other lanes run. For the
+Ethernet transmitter, each data bit, the byte handoff and the end of frame are proved at
+1 Mbit/s.
+
+**Firmware to the RTL's pins.** `rtl_uartTx_frame` composes the two: with the shipped `uart_tx`
+loaded in lane 0 and a byte at the head of its FIFO, bit 0 of the `PlumbCore` design's `uo_out`
+port is the UART waveform for that byte on every cycle of the frame. The theorem is about the
+LambdaHDL design itself; Verilog emission is covered by the checks in 4.2.
 
 **Instruction encoding.** `decode` and `encode` are inverse on all 65,536 instruction words.
 
@@ -195,16 +214,14 @@ the way firmware is written today.
 
 **What is not proved**, and covered by testing instead:
 
-- **Top-level equivalence over time.** Each block is proved, and the top level's outputs and
-  safety properties are proved, but there is no single theorem that `PlumbCore` and the
-  whole-chip model agree on every cycle. The lockstep tests and the fuzzer (4.3) cover this.
-- **The shipped firmware.** The proved reference programs are smaller than the ones in
-  `firmware/programs/`. For example, the proved UART sends at 4 cycles/bit with the byte as an
-  immediate; the shipped one runs at 8 cycles/bit and reads the host mailbox. USB, Ethernet, CAN
-  and 1-Wire firmware have no waveform proofs.
-- **Proofs run on the ISA model, not the chip.** Firmware proofs are on a single lane of the
-  model. They transfer to the RTL through the block refinement theorems, not through a
-  whole-chip theorem.
+- **Loading.** The firmware theorems start from a chip with the program already loaded and the
+  byte already in the FIFO. That the SPI load sequence reaches that state is tested, not proved.
+  Mid-stream reset is not modelled.
+- **Other programs.** USB, CAN, 1-Wire, Manchester and the fault injector have no waveform
+  proofs; Ethernet has bit-timing proofs only. Only UART TX is composed all the way to the RTL's
+  pins; SPI, UART RX and WS2812B stop at the chip model's pins. I2C is proved on one lane, but
+  lane 0's output enables reach no pin (only lanes 2 and 3 drive `uio_oe`), so its open-drain
+  lift needs lane 2 or 3.
 - **Verilog emission.** LambdaHDL's Verilog backend is not proved correct. Its output is checked
   against the gate netlist by SAT, and against the Lean model by simulation.
 - **Trusted base.** Many proofs use `bv_decide`, so besides Lean's standard axioms
@@ -247,7 +264,15 @@ the way firmware is written today.
    now proves the codec advances once per bit.
 3. **FIFO property failing before reset.** Adding the streaming FIFOs made PDR fail at cycle 0,
    before reset. The assertions were gated on a past-valid flag.
-4. **Post-layout reset settling.** On the routed netlist with unit delays, outputs were `X` for
+4. **Start-up glitches in the shipped firmware.** Proving the shipped `uart_tx` and
+   `spi_master` from power-up showed they enabled their outputs one cycle before setting the
+   idle level: the UART line went low and SPI CS_n asserted for one cycle. Every test had
+   passed. Swapping two instructions fixes it, and the boot theorems prove it.
+5. **Wrong bit rates.** Checking firmware timing against the 50 MHz clock showed the USB
+   firmware at 2.08 Mbit/s instead of 1.5 (the simulated host used the same wrong period, so
+   tests passed) and the Ethernet transmitter at 1 Mbit/s instead of 10; our own docs claimed
+   10. USB is fixed; Ethernet needs hardware and is stated as 1 Mbit/s.
+6. **Post-layout reset settling.** On the routed netlist with unit delays, outputs were `X` for
    1 ns before the first clock edge. The test harness now waits one reset cycle before sampling.
 
 ## 5. Physical implementation
@@ -268,8 +293,8 @@ are in [`docs/layout/`](./layout/).
 | DRC / LVS / antenna | 0 / 0 / 0 |
 | Tiny Tapeout precheck | 10/10 |
 
-These results come from a local LibreLane run. The repository's GitHub Actions GDS flow must
-also pass before submission.
+These results come from a local LibreLane run. Tiny Tapeout's own GitHub Actions flow (GDS,
+precheck, gate-level test) also passes on the repository.
 
 ## 6. Software
 
@@ -289,13 +314,15 @@ To reproduce: `nix develop`, then `make all` (proofs, simulation, fuzzing, SAT, 
 
 ## 7. Limitations and next steps
 
-- **No hardware run yet.** The design places and routes on a ULX3S ECP5 FPGA at 49 MHz (about
-  14% of LUTs). The next step is to run the USB keyboard against a real PC (`lsusb`, live
+- **No hardware run yet.** The design places and routes on a Tang Nano 20K (Gowin GW2AR-18):
+  76% of LUTs, timing met with a 49.5 MHz PLL (57.5 MHz maximum). On a ULX3S (ECP5) it reaches
+  only 43.2 MHz. The next step is to run the USB keyboard against a real PC (`lsusb`, live
   keystrokes) and the Ethernet transmitter against a real NIC, and capture the wires with a
   logic analyzer.
-- **Close the top-level proof.** Compose the block refinements into one theorem that `PlumbCore`
-  and the whole-chip model agree on every cycle.
-- **Prove the shipped firmware**, starting with the USB and Ethernet programs.
+- **Extend the proofs:** compose SPI, UART RX and WS2812B to the RTL's pins like UART TX; prove
+  the SPI load sequence; prove the USB and full Ethernet programs.
+- **A protocol the chip was not designed for:** an SWD host that reads a real Pico's debug ID,
+  written and proved after tapeout.
 - **64 instructions per lane** is the main limit on protocol complexity. An IHP SRAM macro would
   raise it.
 
