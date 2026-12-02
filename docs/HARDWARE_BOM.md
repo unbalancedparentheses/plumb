@@ -1,52 +1,43 @@
-# Plumb — Hardware Bill of Materials (BOM)
+# Plumb — Hardware Bill of Materials
 
-**Prices checked:** November 25–26, 2026 (US list prices, excluding international shipping, courier fees, and Argentina import taxes).  
-**Order timing:** Order **Must-Have** items in **Week 0** (shipping to Argentina takes 1–3 weeks). Simulation and Lean development require no hardware.
+**Plan as of December 2, 2026.** Bring-up board: **Sipeed Tang Nano 20K** (Gowin GW2AR-18). Plumb
+fits in 76% of its LUTs and meets timing at 49.5 MHz (`make fpga-tn20k`). The ULX3S is dropped: it
+could not be bought locally in time, and on its ECP5 the design reaches only 43.2 MHz.
 
----
-
-## Must-Have ($784)
-
-| Item | Qty | Total (USD) | Source | Price Basis | Notes |
-| --- | --: | ----------: | --- | --- | --- |
-| ULX3S 85F FPGA board (Lattice ECP5, open toolchain) | 2 | $470 | Mouser (`CS-ULX3S-03`) | checked | Primary bring-up board; Yosys + nextpnr-ecp5 |
-| DSLogic Plus logic analyzer (16 ch, 400 MHz) | 1 | $149 | DreamSourceLab / Amazon | checked | Needed for USB-speed waveform capture |
-| Raspberry Pi Pico 2 (RP2350) | 3 | $15 | Raspberry Pi resellers | checked | Stands in for Tiny Tapeout demo-board host loader |
-| USB-UART adapters (CP2102 or FT232) | 3 | $30 | Amazon / MercadoLibre | estimate | UART bring-up and serial debugging |
-| USB breakouts, cables, jumpers, breadboards | 1 | $50 | Amazon / MercadoLibre | estimate | General prototyping + USB D+/D− breakout |
-| Pmod protoboards, pull-ups, 1.5kΩ USB resistor | 1 | $30 | Mouser / DigiKey / local | estimate | **Required for LS USB on 3.3V pins:** 1.5kΩ pull-up on D− + series resistors |
-| Real target devices (USB keyboard, SPI flash, I2C EEPROM & sensors) | 1 | $40 | MercadoLibre / local | estimate | Real-world targets for FPGA + MitM demos |
-| **Must-Have Subtotal** | | **$784** | | | |
+Hardware is bought in two places: Amazon.es in Barcelona (items not available in Argentina) and
+Buenos Aires (everything else). Prices are approximate, checked in late November and early
+December 2026. Simulation and Lean work need no hardware.
 
 ---
 
-## Nice-to-Have ($890)
+## Bought in Barcelona (Amazon.es)
 
-| Item | Qty | Total (USD) | Source | Price Basis | Notes |
-| --- | --: | ----------: | --- | --- | --- |
-| Rigol DHO804 oscilloscope (70 MHz, 4 ch) | 1 | $390 | Rigol NA / Amazon ($459 DigiKey list) | checked | Signal integrity & USB D+/D− edges (2-ch DHO802 is $314); silicon arrives ~Q1 2028 so not urgent for silicon itself |
-| Bench power supply with current limit | 1 | $75 | Amazon / local | estimate | Protects $235 ULX3S boards from wiring mistakes |
-| Pinecil V2 soldering iron ($26) + tips, flux, solder | 1 | $65 | pine64.com | estimate | Assembling Pmods and USB resistor networks |
-| Tang Nano 20K FPGA board | 2 | $86 | Amazon | checked | Cheap personal FPGA per contributor (Gowin open-source toolchain) |
-| Digilent Cmod A7-35T FPGA board | 1 | $104 | DigiKey | checked | Xilinx cross-check (requires Vivado) |
-| 8-ch logic analyzer clones (sigrok-compatible) | 2 | $30 | Amazon / MercadoLibre | estimate | Cheap extra analyzers for UART/SPI/I2C |
-| Powered USB hub with per-port switches | 1 | $40 | Amazon | estimate | Protects host laptop ports during USB bring-up |
-| Tiny Tapeout FPGA Development Kit (EUR 90) | 1 | $100 | store.tinytapeout.com | checked | Optional; standard demo board isn't sold alone and winners get one free |
-| **Nice-to-Have Subtotal** | | **$890** | | | |
+| Item | Qty | Approx. (EUR) | Notes |
+| --- | --: | --: | --- |
+| Sipeed Tang Nano 20K, headers soldered | 3 | 105–120 | One per bring-up bench plus a spare. Check the header pin numbers in `fpga/tangnano20k/tn20k_plumb.cst` against the board before wiring |
+| Logic analyzer: DSLogic Plus (16 ch, 400 MHz), or Kingst LA2016 | 1 | ~150 / ~100 | USB and SWD captures. Confirm the exact DSLogic variant on the listing |
+| Raspberry Pi Debug Probe | 1 | ~14 | Second SWD probe; cross-checks the Plumb SWD host |
+| USB-C soldering iron (Pinecil or FNIRSI) + tips, flux, solder | 1 | 35–50 | USB resistor networks, RJ45 wiring |
+| HR911105A RJ45 modules (with magnetics) | 3 | 10–15 | Ethernet framing to a real NIC (1 Mbit/s; see the write-up) |
+| Rigol DHO804 oscilloscope (optional) | 1 | 400–450 | USB D+/D− edges and signal integrity |
 
----
+## Bought in Buenos Aires
 
-## Summary & Compute Budget
+| Item | Qty | Notes |
+| --- | --: | --- |
+| Raspberry Pi Pico 2 (RP2350) | 3 | Host loader (stands in for the Tiny Tapeout demo board) and SWD demo target |
+| USB isolator (ADuM3160 board) | 1 | Protects the laptop during USB bring-up |
+| USB-UART adapters (CP2102 or FT232) | 2 | UART bring-up |
+| USB-Ethernet adapter | 1 | The NIC the Ethernet frames go to |
+| Breadboards, jumpers, USB breakouts, 1.5 kΩ and 22–33 Ω resistors | — | Low-speed USB on 3.3 V needs 1.5 kΩ on D− and series resistors |
+| Demo targets: USB keyboard, SPI flash, I2C EEPROM/sensor, WS2812B strip | — | Real devices for the demo video |
 
-| Category | Cost (USD) |
-| --- | ---------: |
-| Must-have hardware | $784 |
-| Nice-to-have hardware | $890 |
-| **All hardware combined** | **$1,674** |
-| Optional build machine (many-core Linux desktop or cloud instances) | $1,000–$2,000 (or hourly cloud) |
-| LLM API usage (Lean proofs, RTL, tests) | ~$200–$500 / month (estimate) |
-| Fabrication (if we win Jane Street competition) | **$0** (paid by Jane Street) |
+## Argentina import note
 
-### Hardware Notes
-- **Tiny Tapeout Demo Board:** Not sold standalone (full dev kits are EUR 150–300), and competition winners receive one free with their chip—skip buying it.
-- **Low-Speed USB Electricals:** Running 1.5 Mbps USB on 3.3V GPIO requires a **1.5 kΩ pull-up resistor on D−** (signals low-speed device to the PC host) plus small series termination resistors (~22–33 Ω) on a Pmod protoboard.
+Courier shipments under USD 400 FOB pay only IVA, up to 5 such shipments per year (Decreto
+604/2026). Carrying the Barcelona items in luggage avoids this entirely.
+
+## Not needed
+
+- **Tiny Tapeout demo board:** not sold alone; winners receive one with their chip.
+- **Fabrication:** paid by Jane Street if Plumb is selected.

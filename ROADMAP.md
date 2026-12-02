@@ -172,11 +172,13 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 - **USB timing fixed:** 33 cycles per bit (1.515 Mbit/s at 50 MHz, within USB's ±1.5%), a 2-bit-time turnaround, and tests that check every transition lands on the bit grid; 18/18 pass.
 - **Ethernet TX timing proved** on the shipped `eth_10baset_stream_tx` (`StretchProofs.lean`): each data bit, the byte handoff, the frame end and staying quiet afterwards, at 1 Mbit/s.
 - **Official Tiny Tapeout CI green** (Dec 2, run 46856149573): `gds`, `precheck` and `gl_test` pass on GitHub. It had never run: `src/config.json` was kept out by `.gitignore`, and the testbench connected power pins the IHP netlist does not have. The repo is public.
+- **SPI, WS2812B and UART RX to the RTL's pins** (`rtl_spiMaster_frame`, `rtl_ws2812Tx_frame`, `rtl_uartRx_frame`), like UART TX.
+- **SWD host** (firmware, simulated target, proofs) in progress.
 - **Tooling:** Nix shell now includes `gowin_pack`, `trellis` (`ecppll`, `ecppack`) and `openFPGALoader`.
 
 ### Decisions
 - **Ethernet (Dec 2):** no RTL change. The transmitter runs at 1 Mbit/s (25 cycles per half-bit at 50 MHz; 10BASE-T needs 2.5), which firmware cannot fix. Ethernet is presented as framing at 1 Mbit/s; the 10BASE-T stretch goal is not met; a hardware serializer is future work.
-- **Hardware:** Tang Nano 20K instead of ULX3S (not available locally in time). Bought on Amazon.es in Barcelona: 3× Tang Nano 20K, logic analyzer (DSLogic Plus or Kingst LA2016), Raspberry Pi Debug Probe, soldering iron, RJ45 modules with magnetics, optionally a Rigol DHO804. Bought in Buenos Aires: Pico 2 boards, USB isolators, wiring, USB-Ethernet adapter, demo targets. `docs/HARDWARE_BOM.md` still reflects the old plan.
+- **Hardware:** Tang Nano 20K instead of ULX3S (not available locally in time). Bought on Amazon.es in Barcelona: 3× Tang Nano 20K, logic analyzer (DSLogic Plus or Kingst LA2016), Raspberry Pi Debug Probe, soldering iron, RJ45 modules with magnetics, optionally a Rigol DHO804. Bought in Buenos Aires: Pico 2 boards, USB isolators, wiring, USB-Ethernet adapter, demo targets.
 - **Firmware language:** Lean 4 and `.pasm`. The Concrete front end is a prototype, off the critical path.
 
 ### Open problems
@@ -192,10 +194,9 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 | Federico | Submit the Jane Street sign-up form (the final submission link arrives by that email) | No | Today |
 | Federico | Buy the Barcelona hardware list; report the arrival date in Buenos Aires | — | This week |
 | Federico | Merge `proofs/close-gaps` into `main` (pull request open; the public README on `main` is still the old one) | No | Today |
-| Claude | Firmware to RTL pins for SPI, WS2812B and UART RX (UART TX done); prove the SPI load sequence reaches the starting state; I2C on lane 2 or 3 | No | Days |
+| Claude | Prove the SPI load sequence reaches the firmware proofs' starting state, so `uart_tx` is proved from power-on reset (in progress); I2C on lane 2 or 3 | No | Days |
 | Claude + team | **New protocol after tapeout: SWD.** A Plumb SWD host (line reset, dormant-to-SWD wake-up and `TARGETSEL` for the RP2040/RP2350's multidrop SWD, request/turnaround/ACK/parity), proved in Lean, reading the `DPIDR` of a real Pico; stretch: write its RAM or flash it. Long sequences (the 128-bit selection alert) are streamed from the host through the FIFO. Video: new program, proof checks, load, works on hardware; the write-up records how long it took. Fallback: PS/2 | Partly (a Pico as target) | ~1 week |
 | Claude | USB enumeration with the Pico supplying descriptors | Partly | 1–2 weeks, risky |
-| Claude | Update `docs/HARDWARE_BOM.md` to the Tang Nano 20K plan | No | Hours |
 | Team | Bring-up on Tang Nano 20K: check header pins, USB electrical, SWD to a Pico | Yes | ~1 week |
 | Team | Record demo video | Yes | 2–3 days |
 | Team | Final write-up pass, make the repo public, submit | No | By Jan 18 |
