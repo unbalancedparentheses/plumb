@@ -41,6 +41,12 @@
   waveform on `uo_out[0]` from cycle 1094. `frame_step` proves one SPI frame applies its command
   for every 32-bit word. Found: `uo_out[0]` is low for one cycle when the lanes start.
 
+- **SWD host** (`firmware/programs/swd_host.pasm`, `firmware/swd_host.py`,
+  `lean/Plumb/Proofs/SwdHost.lean`): ARM Serial Wire Debug on lane 2, 9 cycles per bit; the host
+  streams line reset, selection alert and TARGETSEL. Proved on the ISA model: boot, the full read
+  transaction for every request byte, failed ACK. `test_19` reads a simulated RP2040's DPIDR
+  (`0x0BC12477`) on Verilator and Icarus.
+
 ### Firmware fixes found by the proofs
 - `uart_tx` and `spi_master` enabled their outputs one cycle before setting the idle level, driving
   the UART TX line low and asserting SPI CS_n for one cycle at start-up. Swapping `SETOE` and
