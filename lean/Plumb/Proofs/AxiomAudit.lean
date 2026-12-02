@@ -114,3 +114,6 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.Stretch.eth_tx_last_bit_next_byte
 #print axioms Plumb.Proofs.Stretch.eth_tx_frame_end
 #print axioms Plumb.Proofs.Stretch.eth_tx_done_forever
+#print axioms Plumb.Proofs.RtlFirmware.rtl_spiMaster_frame
+#print axioms Plumb.Proofs.RtlFirmware.rtl_ws2812Tx_frame
+#print axioms Plumb.Proofs.RtlFirmware.rtl_uartRx_frame

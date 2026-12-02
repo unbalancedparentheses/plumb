@@ -54,4 +54,70 @@ theorem rtl_uartTx_frame (b : BitVec 8) (ins : Nat → BitVec 8 × BitVec 8)
   rw [rtl_uo_eq ins hrun s m hR t]
   exact (chip_uartTx_frame b ins hrun s hs hhead hvld).1 t ht
 
+/-- The RTL's lane 0 register after `t` cycles holds the spec chip's lane 0 state. -/
+theorem rtl_lane0_eq (ins : Nat → BitVec 8 × BitVec 8) (s : ChipState) (m : ModState)
+    (hR : Rel s m) (t : Nat) :
+    (rtlRunN ins m t).regs.bvs 72 "lane0_st" = packLane (chipRun ins s t).lane0 :=
+  (run_rel_N ins s m hR t).lane0
+
+/-- **SPI master from firmware to the RTL's pins.** With the shipped `spi_master` loaded in lane 0
+    at its loop head, both crossbars at reset and byte `b` at the head of FIFO 0, and the slave
+    presenting `m` on `ui_in[0]` at the sampling cycles: for every cycle `t ≤ 48`, the `PlumbCore`
+    design's `uo_out[2]` is CS_n, `uo_out[1]` is SCLK and (while data is shifted) `uo_out[0]` is
+    MOSI carrying `b`; and on cycle 47 lane 0's register publishes `m` to the host. -/
+theorem rtl_spiMaster_frame (b mi : BitVec 8) (ins : Nat → BitVec 8 × BitVec 8)
+    (hrun : ∀ k, runMode (ins k).1) (s : ChipState) (m : ModState) (hR : Rel s m)
+    (hrom : imem0Holds s (romOf spiMaster)) (hen : lane0On s)
+    (hisel : s.inSel64 = identitySel64) (hosel : s.outSel64 = identitySel64)
+    (hs : spiReady s.lane0)
+    (hhead : rxFifoHead s.fifo0 = b) (hvld : rxFifoValid s.fifo0 = 1#1)
+    (hmiso : ∀ k, k < 8 →
+      BitVec.extractLsb' 0 1 (ins (7 + 5 * k)).1 = BitVec.extractLsb' (7 - k) 1 mi) :
+    (∀ t, t ≤ 48 →
+      BitVec.extractLsb' 2 1 ((rtlOut ins m t).bvs 8 "uo_out") = spiCsWave t ∧
+      BitVec.extractLsb' 1 1 ((rtlOut ins m t).bvs 8 "uo_out") = spiSclkWave t ∧
+      (6 ≤ t → t < 46 →
+        BitVec.extractLsb' 0 1 ((rtlOut ins m t).bvs 8 "uo_out") = spiMosiWave b t)) ∧
+    (∃ L, (rtlRunN ins m 47).regs.bvs 72 "lane0_st" = packLane L ∧
+      L.hostTx = mi ∧ L.hostTxVld = 1#1) := by
+  have h := chip_spiMaster_frame b mi ins hrun s hrom hen hisel hosel hs hhead hvld hmiso
+  refine ⟨fun t ht => ?_, ⟨_, rtl_lane0_eq ins s m hR 47, h.2.1, h.2.2.1⟩⟩
+  rw [rtl_uo_eq ins hrun s m hR t]
+  exact h.1 t ht
+
+/-- **WS2812B from firmware to the RTL's pin.** With the shipped `ws2812_tx` loaded in lane 0 at
+    its loop head, the reset output crossbar and byte `b` at the head of FIFO 0, the `PlumbCore`
+    design's `uo_out[0]` is low for cycles 0–3 and then carries the eight 16-cycle bit cells of
+    `b`, MSB first. -/
+theorem rtl_ws2812Tx_frame (b : BitVec 8) (ins : Nat → BitVec 8 × BitVec 8)
+    (hrun : ∀ k, runMode (ins k).1) (s : ChipState) (m : ModState) (hR : Rel s m)
+    (hrom : imem0Holds s (romOf ws2812Tx)) (hen : lane0On s)
+    (hosel : s.outSel64 = identitySel64) (hs : wsReady s.lane0)
+    (hhead : rxFifoHead s.fifo0 = b) (hvld : rxFifoValid s.fifo0 = 1#1) :
+    (∀ t, t ≤ 3 → BitVec.extractLsb' 0 1 ((rtlOut ins m t).bvs 8 "uo_out") = 0#1) ∧
+    (∀ k, k < 8 → ∀ j, j ≤ 16 →
+      BitVec.extractLsb' 0 1 ((rtlOut ins m (3 + 16 * k + j)).bvs 8 "uo_out") =
+        wsWave (BitVec.extractLsb' (7 - k) 1 b) j) := by
+  have h := chip_ws2812Tx_frame b ins hrun s hrom hen hosel hs hhead hvld
+  refine ⟨fun t ht => ?_, fun k hk j hj => ?_⟩
+  · rw [rtl_uo_eq ins hrun s m hR t]; exact h.1 t ht
+  · rw [rtl_uo_eq ins hrun s m hR]; exact h.2.1 k hk j hj
+
+/-- **UART RX from the RTL's pin to the host.** With the shipped `uart_rx` loaded in lane 0 at its
+    loop head and the reset input crossbar, if `ui_in[0]` carries a START bit, the eight bits of
+    `b` at the sampling cycles and a STOP bit, then on cycle 77 the `PlumbCore` design's lane 0
+    register publishes `b` to the host with its valid bit set. -/
+theorem rtl_uartRx_frame (b : BitVec 8) (ins : Nat → BitVec 8 × BitVec 8)
+    (hrun : ∀ k, runMode (ins k).1) (s : ChipState) (m : ModState) (hR : Rel s m)
+    (hrom : imem0Holds s (romOf uartRx)) (hen : lane0On s) (hsel : s.inSel64 = identitySel64)
+    (hs : uartRxReady s.lane0)
+    (hstart : BitVec.extractLsb' 0 1 (ins 0).1 = 0#1)
+    (hbits : ∀ k, k < 8 → BitVec.extractLsb' 0 1 (ins (12 + 8 * k)).1 = BitVec.extractLsb' k 1 b)
+    (hstop0 : BitVec.extractLsb' 0 1 (ins 78).1 = 1#1)
+    (hstop1 : BitVec.extractLsb' 0 1 (ins 79).1 = 1#1) :
+    ∃ L, (rtlRunN ins m 77).regs.bvs 72 "lane0_st" = packLane L ∧
+      L.hostTx = b ∧ L.hostTxVld = 1#1 := by
+  have h := chip_uartRx_frame b ins hrun s hrom hen hsel hs hstart hbits hstop0 hstop1
+  exact ⟨_, rtl_lane0_eq ins s m hR 77, h.1, ((h.2.1 77 (by omega) (by omega)).1).trans (by simp)⟩
+
 end Plumb.Proofs.RtlFirmware
