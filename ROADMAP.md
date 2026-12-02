@@ -190,7 +190,7 @@ The ULX3S cannot be bought locally in Argentina or Spain in time. Plan: **Tang N
 | Federico | Buy the Barcelona hardware list; report the arrival date in Buenos Aires | — | This week |
 | Claude | Port the FPGA flow to Tang Nano 20K with a 50 MHz PLL; fix the ULX3S clock | No | Hours |
 | Claude | Get all GitHub Actions workflows green (after the CI decision) | No | 1–2 days |
-| Federico | **Decide on Ethernet:** add a hardware serializer for real 10BASE-T (RTL change, new proofs, re-run GDS), or present Ethernet framing at 1 Mbit/s and drop the stretch goal | No | This week |
+| — | **Decided Dec 2:** no RTL change for Ethernet. Present Ethernet framing at 1 Mbit/s; 10BASE-T stretch goal not met; hardware serializer described as future work | — | Done |
 | Claude | USB 33-cycle timing (in progress) | No | 1–2 days |
 | Claude | USB enumeration with the Pico supplying descriptors | Partly | 1–2 weeks, risky |
 | Claude | Merge proof work as each piece builds and passes the axiom audit | No | Days to 2 weeks |
