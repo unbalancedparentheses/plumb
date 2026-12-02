@@ -36,6 +36,11 @@
 - **Ethernet TX proofs** on the shipped streaming transmitter (`StretchProofs.lean`): data bit,
   byte handoff, frame end, idle afterwards; standard axioms only.
 
+- **From power-on reset** (`lean/Plumb/Proofs/BootToPins.lean`): `rtl_uartTx_from_reset` starts
+  the RTL from reset, feeds the host loader's exact SPI frames (1088 cycles) and proves the UART
+  waveform on `uo_out[0]` from cycle 1094. `frame_step` proves one SPI frame applies its command
+  for every 32-bit word. Found: `uo_out[0]` is low for one cycle when the lanes start.
+
 ### Firmware fixes found by the proofs
 - `uart_tx` and `spi_master` enabled their outputs one cycle before setting the idle level, driving
   the UART TX line low and asserting SPI CS_n for one cycle at start-up. Swapping `SETOE` and
