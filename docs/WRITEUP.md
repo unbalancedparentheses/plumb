@@ -328,11 +328,19 @@ To reproduce: `nix develop`, then `make all` (proofs, simulation, fuzzing, SAT, 
 
 ## 8. How AI was used
 
-We used AI coding assistants (Antigravity and other LLM agents) throughout: architecture
-iteration, LambdaHDL RTL, Lean proof engineering, firmware, cocotb testbenches, the browser
-simulator, and drafting this document.
+We used AI heavily, and we want that to be clear. AI coding agents (Claude Code with Anthropic's
+Claude models, Google's Antigravity, and other LLM agents) wrote much of the project under our
+direction: architecture iteration, the LambdaHDL RTL, Lean proofs (including the whole-chip
+refinement and the firmware-to-pins theorems), firmware, cocotb testbenches, the FPGA ports, the
+browser simulator, and drafts of this document. People chose the design, set the goals, and
+reviewed and decided what went in.
 
-Because of that, we tried to make every important claim checkable by something other than the
-model that wrote it: the Lean kernel, Yosys and SymbiYosys, the LibreLane/OpenROAD/Magic/Netgen/
-KLayout sign-off flow, and protocol decoders written independently of the firmware. Section 4
-lists which claims rest on which of these, and which rest only on tests.
+AI also got things wrong. Earlier AI-written documentation claimed 10 Mbit/s Ethernet (it is
+1 Mbit/s), a USB bit rate that was right only at a different clock, and proofs of "the firmware"
+that covered smaller reference programs, not the shipped ones. An audit in December 2026 found
+these and we corrected them (CHANGELOG.md lists each one).
+
+That is why we tried to make every important claim checkable by something other than the model
+that wrote it: the Lean kernel, Yosys and SymbiYosys, the LibreLane/OpenROAD/Magic/Netgen/KLayout
+sign-off flow, Tiny Tapeout's own CI, and protocol decoders written independently of the firmware.
+Section 4 lists which claims rest on which of these, and which rest only on tests.
