@@ -173,6 +173,7 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 - **Ethernet TX timing proved** on the shipped `eth_10baset_stream_tx` (`StretchProofs.lean`): each data bit, the byte handoff, the frame end and staying quiet afterwards, at 1 Mbit/s.
 - **Official Tiny Tapeout CI green** (Dec 2, run 46856149573): `gds`, `precheck` and `gl_test` pass on GitHub. It had never run: `src/config.json` was kept out by `.gitignore`, and the testbench connected power pins the IHP netlist does not have. The repo is public.
 - **SPI, WS2812B and UART RX to the RTL's pins** (`rtl_spiMaster_frame`, `rtl_ws2812Tx_frame`, `rtl_uartRx_frame`), like UART TX.
+- **UART TX proved from power-on reset** (`rtl_uartTx_from_reset`): the exact SPI load stream, then the UART waveform on the RTL's `uo_out[0]` from cycle 1094. Found: `uo_out[0]` is low for one cycle when the lanes start.
 - **SWD host** (firmware, simulated target, proofs) in progress.
 - **Tooling:** Nix shell now includes `gowin_pack`, `trellis` (`ecppll`, `ecppack`) and `openFPGALoader`.
 
@@ -183,7 +184,7 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 
 ### Open problems
 1. **Real USB enumeration** is not implemented (addressing, descriptors, DATA0/DATA1). Plan: Plumb handles the wire, the Pico supplies descriptors through the FIFO.
-2. **Program loading is not proved:** the firmware theorems start from a loaded chip. 16 of 21 programs (USB, Ethernet, CAN, 1-Wire, Manchester, MitM) are tested but not proved.
+2. **Loading proved only for UART TX;** other programs start from a loaded chip. 16 of 21 programs (USB, Ethernet, CAN, 1-Wire, Manchester, MitM) are tested but not proved.
 
 ### In progress
 
@@ -194,7 +195,7 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 | Federico | Submit the Jane Street sign-up form (the final submission link arrives by that email) | No | Today |
 | Federico | Buy the Barcelona hardware list; report the arrival date in Buenos Aires | — | This week |
 | Federico | Merge `proofs/close-gaps` into `main` (pull request open; the public README on `main` is still the old one) | No | Today |
-| Claude | Prove the SPI load sequence reaches the firmware proofs' starting state, so `uart_tx` is proved from power-on reset (in progress); I2C on lane 2 or 3 | No | Days |
+| Claude | I2C on lane 2 or 3 to the pins; boot proofs for the other programs; decide what to do about `uo_out[0]` being low for one cycle at lane start (put UART TX on a `uio` pin with output enable, or document it for the demo) | No | Days |
 | Claude + team | **New protocol after tapeout: SWD.** A Plumb SWD host (line reset, dormant-to-SWD wake-up and `TARGETSEL` for the RP2040/RP2350's multidrop SWD, request/turnaround/ACK/parity), proved in Lean, reading the `DPIDR` of a real Pico; stretch: write its RAM or flash it. Long sequences (the 128-bit selection alert) are streamed from the host through the FIFO. Video: new program, proof checks, load, works on hardware; the write-up records how long it took. Fallback: PS/2 | Partly (a Pico as target) | ~1 week |
 | Claude | USB enumeration with the Pico supplying descriptors | Partly | 1–2 weeks, risky |
 | Team | Bring-up on Tang Nano 20K: check header pins, USB electrical, SWD to a Pico | Yes | ~1 week |

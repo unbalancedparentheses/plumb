@@ -203,6 +203,15 @@ loaded in lane 0 and a byte at the head of its FIFO, bit 0 of the `PlumbCore` de
 port is the UART waveform for that byte on every cycle of the frame. The theorem is about the
 LambdaHDL design itself; Verilog emission is covered by the checks in 4.2.
 
+**From power-on reset.** `rtl_uartTx_from_reset` (`BootToPins.lean`) removes the starting
+assumptions. Start the `PlumbCore` design from reset and feed it exactly the SPI frames the host
+loader sends (the `uart_tx` program, a push of byte `b`, a soft reset, lane enable: 1088 cycles),
+then any inputs that keep `ui_in[7]` low. For every `t ≤ 85`, bit 0 of `uo_out` at cycle
+`1094 + t` is the UART waveform for `b`. `frame_step` proves that one 64-cycle SPI frame applies
+its host command for every 32-bit word, symbolically, not by evaluating examples. The same proof
+shows that `uo_out[0]` is low for one cycle when the lanes start (`uo_out` has no output enable,
+and lane 0's pins reset to 0); a UART receiver on that pin could see it as a start bit.
+
 **Instruction encoding.** `decode` and `encode` are inverse on all 65,536 instruction words.
 
 **How firmware is written.** Lane programs are written in Lean 4, as functions from program
@@ -214,9 +223,8 @@ the way firmware is written today.
 
 **What is not proved**, and covered by testing instead:
 
-- **Loading.** The firmware theorems start from a chip with the program already loaded and the
-  byte already in the FIFO. That the SPI load sequence reaches that state is tested, not proved.
-  Mid-stream reset is not modelled.
+- **Loading.** Proved from power-on reset only for UART TX; the other programs start from a
+  loaded chip. Asserting `rst_n` mid-run is not modelled.
 - **Other programs.** USB, CAN, 1-Wire, Manchester and the fault injector have no waveform
   proofs; Ethernet has bit-timing proofs only. Only UART TX is composed all the way to the RTL's
   pins; SPI, UART RX and WS2812B stop at the chip model's pins. I2C is proved on one lane, but
