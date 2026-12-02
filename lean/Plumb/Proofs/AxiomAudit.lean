@@ -11,6 +11,7 @@ import Plumb.Proofs.ShippedFirmware
 import Plumb.Proofs.ChipFirmware
 import Plumb.Proofs.ChipRefinement
 import Plumb.Proofs.RtlFirmware
+import Plumb.Proofs.BootToPins
 import Plumb.Proofs.StretchProofs
 
 /-!
@@ -109,6 +110,13 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 -- Firmware to the RTL's pins (whole-chip refinement composed with the chip-level firmware proofs)
 #print axioms Plumb.Proofs.RtlFirmware.rtl_uo_eq
 #print axioms Plumb.Proofs.RtlFirmware.rtl_uartTx_frame
+-- From power-on reset: host SPI load stream, boot, then the UART frame on the RTL pin
+#print axioms Plumb.Proofs.BootToPins.frame_step
+#print axioms Plumb.Proofs.BootToPins.uartTx_load
+#print axioms Plumb.Proofs.BootToPins.chip_uartTx_boot
+#print axioms Plumb.Proofs.BootToPins.chip_uartTx_from_reset
+#print axioms Plumb.Proofs.BootToPins.rtl_uartTx_boot_line
+#print axioms Plumb.Proofs.BootToPins.rtl_uartTx_from_reset
 -- Ethernet TX (shipped eth_10baset_stream_tx), 1 Mbit/s Manchester at 50 MHz
 #print axioms Plumb.Proofs.Stretch.eth_tx_data_bit
 #print axioms Plumb.Proofs.Stretch.eth_tx_last_bit_next_byte
