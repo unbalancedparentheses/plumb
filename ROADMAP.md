@@ -175,6 +175,7 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 - **SPI, WS2812B and UART RX to the RTL's pins** (`rtl_spiMaster_frame`, `rtl_ws2812Tx_frame`, `rtl_uartRx_frame`), like UART TX.
 - **UART TX proved from power-on reset** (`rtl_uartTx_from_reset`): the exact SPI load stream, then the UART waveform on the RTL's `uo_out[0]` from cycle 1094. Found: `uo_out[0]` is low for one cycle when the lanes start.
 - **SWD host** (firmware, simulated target, proofs) in progress.
+- **Signed up** for the competition (Dec 2); the final submission link arrives by email.
 - **Tooling:** Nix shell now includes `gowin_pack`, `trellis` (`ecppll`, `ecppack`) and `openFPGALoader`.
 
 ### Decisions
@@ -192,7 +193,6 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 
 | Owner | Task | Needs hardware | Estimate |
 | --- | --- | --- | --- |
-| Federico | Submit the Jane Street sign-up form (the final submission link arrives by that email) | No | Today |
 | Federico | Buy the Barcelona hardware list; report the arrival date in Buenos Aires | — | This week |
 | Federico | Merge `proofs/close-gaps` into `main` (pull request open; the public README on `main` is still the old one) | No | Today |
 | Claude | I2C on lane 2 or 3 to the pins; boot proofs for the other programs; decide what to do about `uo_out[0]` being low for one cycle at lane start (put UART TX on a `uio` pin with output enable, or document it for the demo) | No | Days |
