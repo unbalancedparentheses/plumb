@@ -160,26 +160,29 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 ## 9. Status and Plan (December 2, 2026)
 
 ### Done
-- **Chip:** full 4-lane design in LambdaHDL; routed IHP 130nm GDS from a local LibreLane run (0 DRC, 0 LVS, 0 antenna, 10/10 Tiny Tapeout precheck, timing met at 50 MHz); 18/18 post-layout gate-level tests.
-- **Verification:** 50+ Lean theorems with no `sorry`; 7 Yosys SAT equivalence checks; 21 SymbiYosys PDR properties; 100,668-cycle differential fuzzer; browser simulator checked against the Lean model.
-- **Bit-stuffing proof generalized** (Dec 2): the USB stuffing rule is now proved for every codec state, not one example.
-- **Write-up rewritten** (Dec 2): `docs/WRITEUP.md` separates what is proved, what is checked by tools, and what is only tested.
+- **Chip:** full 4-lane design in LambdaHDL; routed IHP 130nm GDS from a local LibreLane run (0 DRC, 0 LVS, 0 antenna, 10/10 Tiny Tapeout precheck, timing met at 50 MHz); 18/18 post-layout gate-level tests. Unchanged by everything below: all fixes so far are firmware, FPGA or proofs.
+- **Verification baseline:** Lean proofs with no `sorry`; 7 Yosys SAT equivalence checks; 21 SymbiYosys PDR properties; 100,668-cycle differential fuzzer; browser simulator checked against the Lean model.
+- **Write-up rewritten:** `docs/WRITEUP.md` separates what is proved, what is checked by tools and what is only tested; wrong claims corrected (see CHANGELOG).
+- **Bit-stuffing proof generalized** to every codec state.
+- **Shipped firmware proved:** `uart_tx`, `uart_rx`, `spi_master`, `i2c_master` and `ws2812_tx` are defined in Lean and proved as shipped (frame, idle, boot and multi-frame theorems). `make verify-asm` checks the `.pasm` files against Lean word for word. The boot proofs found and fixed a one-cycle glitch at start-up in `uart_tx` (TX line driven low) and `spi_master` (CS_n asserted). 18/18 cocotb tests pass after the fix.
+- **FPGA:** Tang Nano 20K port (`make fpga-tn20k`): open Gowin flow, PLL at 49.5 MHz, 76% of LUTs, timing met (57.5 MHz max). Header pin numbers must be checked against the board before wiring. ULX3S flow now uses a 25→50 MHz PLL (was running Plumb at 25 MHz); its rebuild is being checked.
+- **Tooling:** Nix shell now includes `gowin_pack`, `trellis` (`ecppll`, `ecppack`) and `openFPGALoader`.
 
-### Problems found on Dec 2
-1. **CI has never run.** Every GitHub Actions run fails in 2 seconds because the account's Actions budget is exhausted. The GDS/precheck results exist only locally. Tiny Tapeout needs the `gds` workflow green.
-2. **USB bit rate is wrong for real hardware.** The firmware sends one bit every 24 cycles; at the 50 MHz chip clock that is 2.08 Mbit/s, not 1.5 Mbit/s. The simulated USB host uses the same 24-cycle period, so tests did not catch it. Fix: 33 cycles/bit (1.515 Mbit/s, within USB's ±1.5%).
-3. **Real USB enumeration is not implemented.** The firmware answers `SETUP` and `IN` only; a real PC also needs addressing, descriptors and DATA0/DATA1 toggling, which do not fit in 64 instructions. Plan: Plumb handles the wire, the Pico host supplies descriptors through the streaming FIFO.
-4. **Ethernet runs at 1 Mbit/s, not 10.** The transmitter uses 25 cycles per Manchester half-bit; at 50 MHz that is 500 ns, and 10BASE-T needs 50 ns (2.5 cycles). The docs claimed 10 Mbit/s; they were wrong by 10×. A one-instruction-per-cycle bit loop cannot reach 2.5 cycles per half-bit, so **firmware cannot fix this**; it needs a hardware Manchester serializer in the codec (an RTL change, which means new proofs and a new GDS run). It also sends no link pulses, which a real card needs. At the TX→FCS lane handoff both lanes leave the pins undriven for 2 cycles.
-5. **The ULX3S FPGA flow clocks Plumb at 25 MHz**, not 50 MHz, so every protocol would run at half speed on that board.
-6. **Proof gaps** (documented in the write-up): the proved firmware was a set of smaller reference programs, not the shipped `.pasm` files; there is no single whole-chip refinement theorem.
+### Decisions
+- **Ethernet (Dec 2):** no RTL change. The transmitter runs at 1 Mbit/s (25 cycles per half-bit at 50 MHz; 10BASE-T needs 2.5), which firmware cannot fix. Ethernet is presented as framing at 1 Mbit/s; the 10BASE-T stretch goal is not met; a hardware serializer is future work.
+- **Hardware:** Tang Nano 20K instead of ULX3S (not available locally in time). Bought on Amazon.es in Barcelona: 3× Tang Nano 20K, logic analyzer (DSLogic Plus or Kingst LA2016), Raspberry Pi Debug Probe, soldering iron, RJ45 modules with magnetics, optionally a Rigol DHO804. Bought in Buenos Aires: Pico 2 boards, USB isolators, wiring, USB-Ethernet adapter, demo targets. `docs/HARDWARE_BOM.md` still reflects the old plan.
+- **Firmware language:** Lean 4 and `.pasm`. The Concrete front end is a prototype, off the critical path.
+
+### Open problems
+1. **CI has never run.** Every GitHub Actions run fails in 2 seconds (Actions budget exhausted). GDS/precheck results exist only from local runs; Tiny Tapeout needs the `gds` workflow green.
+2. **USB bit rate:** 24 cycles/bit is 2.08 Mbit/s at 50 MHz. Fix to 33 cycles/bit in progress.
+3. **Real USB enumeration** is not implemented (addressing, descriptors, DATA0/DATA1). Plan: Plumb handles the wire, the Pico supplies descriptors through the FIFO.
+4. **No whole-chip refinement theorem yet** (in progress). 16 of 21 programs (USB, Ethernet, CAN, 1-Wire, Manchester, MitM) are tested but not proved.
 
 ### In progress
-- Proofs for the shipped UART, SPI, I2C and WS2812B programs, with Lean as the firmware source of truth, and `verify_asm_match.py` checking the shipped `.pasm` files against it.
-- USB and Ethernet transmitter properties, together with the USB timing fix (2 above).
+- USB 33-cycle timing fix, with USB/Ethernet transmitter properties.
 - Whole-chip refinement theorem: `PlumbCore` matches the whole-chip model on every cycle.
-
-### Hardware (new plan)
-The ULX3S cannot be bought locally in Argentina or Spain in time. Plan: **Tang Nano 20K** (Gowin GW2AR-18, ~20.7K LUTs; Plumb needs ~11.7K), bought on Amazon.es in Barcelona together with a logic analyzer (DSLogic Plus or Kingst LA2016), a Raspberry Pi Debug Probe, a soldering iron, RJ45 modules with magnetics and optionally a Rigol DHO804. Pico 2 boards, USB isolators, wiring, the USB-Ethernet adapter and demo targets are bought in Buenos Aires. `docs/HARDWARE_BOM.md` still reflects the old plan.
+- Composed theorem, part (a): lifting the shipped-firmware proofs from one lane to the whole-chip model's pins.
 
 ### Next steps
 
@@ -188,19 +191,17 @@ The ULX3S cannot be bought locally in Argentina or Spain in time. Plan: **Tang N
 | Federico | Submit the Jane Street sign-up form (the final submission link arrives by that email) | No | Today |
 | Federico | Decide: make the repo public now, or raise the Actions budget | No | This week |
 | Federico | Buy the Barcelona hardware list; report the arrival date in Buenos Aires | — | This week |
-| Claude | Port the FPGA flow to Tang Nano 20K with a 50 MHz PLL; fix the ULX3S clock | No | Hours |
 | Claude | Get all GitHub Actions workflows green (after the CI decision) | No | 1–2 days |
-| — | **Decided Dec 2:** no RTL change for Ethernet. Present Ethernet framing at 1 Mbit/s; 10BASE-T stretch goal not met; hardware serializer described as future work | — | Done |
-| Claude | USB 33-cycle timing (in progress) | No | 1–2 days |
+| Claude | Merge the USB timing fix and the proof work as each piece builds and passes the axiom audit | No | Days |
+| Claude | **Composed theorem, firmware to pins:** with the whole-chip theorem, `uart_tx` on the actual `PlumbCore` design drives `uo_out[0]` with the exact UART waveform on every cycle; then the other four proved programs | No | ~1 week |
+| Claude + team | **New protocol after tapeout: SWD.** A Plumb SWD host (line reset, dormant-to-SWD wake-up and `TARGETSEL` for the RP2040/RP2350's multidrop SWD, request/turnaround/ACK/parity), proved in Lean, reading the `DPIDR` of a real Pico; stretch: write its RAM or flash it. Long sequences (the 128-bit selection alert) are streamed from the host through the FIFO. Video: new program, proof checks, load, works on hardware; the write-up records how long it took. Fallback: PS/2 | Partly (a Pico as target) | ~1 week |
 | Claude | USB enumeration with the Pico supplying descriptors | Partly | 1–2 weeks, risky |
-| Claude | Merge proof work as each piece builds and passes the axiom audit | No | Days to 2 weeks |
-| Claude | **Composed theorem, firmware to pins:** lift the shipped-firmware proofs to the whole-chip model (`stepChip`, `chipOutputs`), then compose with the whole-chip RTL theorem, so `uart_tx` on the actual `PlumbCore` design drives `uo_out[0]` with the exact UART waveform on every cycle | No | ~1 week |
-| Claude + team | **New protocol after tapeout: SWD.** Write a Plumb SWD host (line reset, dormant-to-SWD wake-up and `TARGETSEL` for the RP2040/RP2350's multidrop SWD, request/turnaround/ACK/parity), prove its waveform in Lean, and read the `DPIDR` of a real Pico; stretch: write its RAM or flash it. Long bit sequences (the 128-bit selection alert) are streamed from the host through the FIFO. Video: new program, proof checks, load, works on hardware; the write-up records how long it took. Fallback: PS/2 | Partly (a Pico as the target) | ~1 week |
-| Team | Bring-up on Tang Nano 20K: pins, USB electrical (and Ethernet to a real NIC if the serializer is added) | Yes | ~1 week |
+| Claude | Update `docs/HARDWARE_BOM.md` to the Tang Nano 20K plan | No | Hours |
+| Team | Bring-up on Tang Nano 20K: check header pins, USB electrical, SWD to a Pico | Yes | ~1 week |
 | Team | Record demo video | Yes | 2–3 days |
 | Team | Final write-up pass, make the repo public, submit | No | By Jan 18 |
 
-**Schedule:** if the hardware is in Buenos Aires by about Dec 20, bring-up fits in late December and the video in early January. If it arrives later than early January, drop USB enumeration, show USB packets decoded on the logic analyzer instead, and put the time into the video.
+**Schedule:** if the hardware is in Buenos Aires by about Dec 20, bring-up fits in late December and the video in early January. If it arrives later than early January, drop USB enumeration, show USB packets decoded on the logic analyzer instead, and put the time into SWD and the video.
 
 ---
 
