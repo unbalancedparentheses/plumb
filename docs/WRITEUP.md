@@ -21,7 +21,7 @@ conventional tools.
 
 Status, stated plainly:
 
-- **Proved in Lean** (kernel-checked, no `sorry`): the whole `PlumbCore` RTL matches the
+- **Proved in Lean** (no `sorry`; proofs that use `bv_decide` also trust Lean's compiled SAT-certificate checker, see *Trusted base* in §4.1): the whole `PlumbCore` RTL matches the
   chip model on every cycle, from reset, for any inputs; each block refines the ISA model;
   properties of the CRC and line codecs; safety properties of the top level; and cycle-exact
   waveforms for the shipped UART, SPI, I2C and WS2812B programs. For UART TX the proof reaches

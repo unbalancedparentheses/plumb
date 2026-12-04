@@ -213,6 +213,9 @@ A survey of 117 public entries (Escapement, MarcosAsh, soundgod10, mrnathanhumph
 2. **Push-button induction inside Lean:** a tactic that proves an invariant of a LambdaHDL circuit by checking the reset state and one step with `bv_decide` (SAT, with the LRAT certificate checked by Lean's kernel). This does what SymbiYosys k-induction does, but the result is a Lean theorem that composes with the refinement proof, and it can quantify over the program memory like Escapement does.
 3. **Verified rewrites** (Codex's mux tree): equivalence-proved alternative implementations the emitter can choose between for area or delay.
 
+### Trusted base (Dec 4)
+RTL-level theorems, including `chip_refines`, depend on `bv_decide`'s native axioms (`Lean.ofReduceBool` via the compiled LRAT checker), not only `propext`, `Classical.choice` and `Quot.sound`. The write-up discloses this; `make check-sorry` now counts them. To do: measure how many headline theorems depend on it, and replace `bv_decide` with kernel-checked proofs where feasible (smaller goals with `decide`, `omega` or structural lemmas), starting with `chip_refines`, which every RTL-level theorem inherits. A LambdaHDL induction tactic built on `bv_decide` would inherit the same trust; say so wherever it is used.
+
 ### In progress
 - **Evidence that the tests and docs are strong enough** (Dec 4). None of these changes the chip; ideas taken from reviewing a competing entry (`josusanmartin/wirelingo`), which has them and lacks RTL-level proofs:
   1. **Mutation testing** (`make mutants`): plant one bug at a time in `src/*.sv` (and later in firmware and the assembler), run the cocotb suite on Verilator, and report which bugs no test catches. Each survivor becomes a new test or a documented reason it cannot be caught. Reported as killed/total in the write-up.
