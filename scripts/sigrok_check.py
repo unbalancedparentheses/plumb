@@ -169,6 +169,12 @@ CHECKS += [
            r"Register Value 0x3 ", r"CRC correct"],
           "tx", 2604, annotations="modbus", forbid=WARN,
           note="8E1 at 19,201 baud, CRC-16 computed by the firmware with the codec"),
+    Check("Futaba S.BUS frame, 16 channels + failsafe", "test_census_sbus", {"rx": sig("uo0")},
+          "uart:rx=p.rx:baudrate=100000:parity=even:stop_bits=2.0:invert_rx=yes,sbus_futaba",
+          [r"^sbus_futaba-1: 0x0f$"] + [rf"^sbus_futaba-1: {v}$" for v in
+           (172, 992, 1811, 0, 2047, 1024, 1, 1500, 300, 600, 900, 1200, 1400, 1600, 1800, 2000, 0, 0, 0, 1)]
+          + [r"^sbus_futaba-1: 0x00$"], "rx", 500, annotations="sbus_futaba", forbid=WARN,
+          note="inverted 8E2 at 100 kbaud exactly, parity computed by the firmware"),
 ]
 
 

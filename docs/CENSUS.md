@@ -37,6 +37,7 @@ value or limits.
 | 2 | MIDI 1.0 | `midi_tx` | MIDI OUT (TX) | 31,250 baud exactly, 1,600 cycles/bit (spec +/- 1 %); 8N1, bytes back to back | RTL lockstep, sigrok `midi` | TX only; the host builds messages (running status, SysEx); needs the usual MIDI OUT resistors/buffer |
 | 3 | LIN 2.x | `lin_master_tx` | master: header + master-to-slave response | 19,201.2 baud, 2,604 cycles/bit (+0.006 %; master +/- 0.5 %); break 13 Tbit (>= 13); delimiter 1 Tbit (>= 1); inter-byte space 4 to 10 cycles | RTL lockstep, sigrok `lin` | firmware sends sync and computes the enhanced checksum; the host supplies the PID with its parity bits; classic checksum (IDs 0x3C/0x3D) not supported; does not read slave responses or monitor the bus |
 | 4 | Modbus RTU | `modbus_rtu_tx` | master/client request (TX) | 19,201.2 baud 8E1 (+0.006 %); inter-character gap 45 to 48 cycles (< t1.5); silence after a frame 2.01 ms (>= t3.5 = 2.005 ms) | RTL lockstep, sigrok `modbus` | firmware computes even parity and CRC-16 (codec); TX only (no response parsing); fixed 19,200 baud 8E1 |
+| 5 | Futaba S.BUS | `sbus_tx` | receiver output (TX), 16 channels + flags | 100,000 baud exactly (500 cycles/bit), inverted 8E2; 25-byte frame in 3.02 ms (fits the 7 ms high-speed and 14 ms periods); 37 extra low cycles between characters | RTL lockstep, sigrok `sbus_futaba` | firmware inverts and computes even parity; the host packs the 11-bit channels and paces frames; TX only |
 
 ## Does not fit
 
