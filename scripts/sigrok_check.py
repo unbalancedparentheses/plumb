@@ -266,6 +266,15 @@ CHECKS += [
           forbid=[r"(?i)must be|mismatch|not long enough|invalid"],  # "Error state indicator" is ESI
           note="nominal 100 cycles, data 25 cycles, BRS 85, CRC delimiter 40 (sample point 80 %); "
                "sigrok does not check the CRC"),
+    Check("FlexRay 10 Mbit/s: two static frames (8 and 2 payload bytes)", "test_census_flexray",
+          {"ch": sig("uo0")}, "flexray:channel=p.ch:bitrate=10000000",
+          [r"Transmission start sequence", r"Null frame indicator: data frame", r"Frame ID: 5$",
+           r"Payload length: 4$", r"Header CRC: 0x4DA \(OK\)", r"Cycle: 3$", r"Data byte 0: 0x01",
+           r"Data byte 7: 0x80", r"Frame CRC: 0xC077D5 \(OK\)", r"Frame end sequence", r"Channel idle delimiter",
+           r"Frame ID: 33$", r"Payload length: 1$", r"Header CRC: 0x2A4 \(OK\)", r"Data byte 0: 0xa5",
+           r"Data byte 1: 0x5a", r"Frame CRC: 0x8FCABF \(OK\)", r"Frame end sequence"], "ch", 5,
+          annotations="flexray=fields:warnings", forbid=[r"\(bad\)", r"Collision avoidance"],
+          note="5 cycles per bit, TSS 15 bits, BSS per byte; sigrok checks the header and frame CRCs"),
 ]
 
 
