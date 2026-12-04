@@ -286,7 +286,7 @@ and `ckFeed` is already the fold the proofs use), so moving to it is follow-up w
 
 ---
 
-## 2. Lockstep simulation (24 cocotb tests: Verilator, Icarus; gate level and post-layout for the earlier 18)
+## 2. Lockstep simulation (28 cocotb tests: Verilator, Icarus; gate level and post-layout for the earlier 18)
 
 Every single cycle compares `(uo_out, uio_out, uio_oe)` bit-for-bit against compiled Lean 4 `plumb-golden` AND validates wire waveforms with independent protocol decoders:
 
@@ -313,11 +313,30 @@ Every single cycle compares `(uo_out, uio_out, uio_oe)` bit-for-bit against comp
 | `test_17_can20_open_drain_frame` | CAN 2.0A at 500 kbit/s (100 cycles/bit) on `uio[0]`, wired-AND with an independent receiver: ID `0x7C1` data `00 FF 55` (both stuff polarities) ACKed by the receiver, ID `0x123` sent with the receiver offline (NACK); edges on the bit grid, CRC-15, recessive delimiters and EOF, ACK read back by the firmware | PASS |
 | `test_21_onchip_load_checker` | Load-time checker, strict mode: `uart_tx` verified and running; 3 bad programs rejected with their addresses read back (`verified = 0`), their lanes idle after `LANE_EN 0xF`; the override (`0xA`) visible in the status and letting them run | PASS |
 | `test_18_ethernet_rx_to_uart_bridge` | **10BASE-T Manchester RX + Hardware CRC-32 Validator → Event Xbar Bridge:** Decodes Manchester frame, validates all 4 bytes against `0xDEBB20E3`, triggers peer Lane 1 via Event Crossbar | PASS |
+| `test_jitter_uart_rx` | UART RX, random frames back to back at 0 %, the proved corners (−5.882 %, +4.348 %) and ±2 % with ±1 cycle of jitter (fast subset of `make jitter-sweep`) | PASS |
+| `test_jitter_manchester_rx` | `manchester_rx` with frames back to back as `manchester_tx` sends them, 0 % and +1.5 % / −1 % with ±1 cycle of jitter | PASS |
+| `test_jitter_eth_rx` | `eth_10baset_rx_bridge`, random payload + CRC-32, 0 % and ±0.01 % with ±2.5 cycles of jitter | PASS |
+| `test_jitter_usb_ls_rx` | `usb_ls_rx`, random PIDs at the USB minimum inter-packet gap (2 bit times), 0 % and ±1.5 % with ±2 cycles of jitter, −1.5 % with the tUJR1 jitter (±3.8 cycles per edge) | PASS |
 
 All **18** tests pass identically across **Verilator RTL**, **Icarus Verilog `-g2012` (`tb.fst`)**, **Yosys post-synthesis gate-level simulation with `--x-initial unique` randomized ASIC FF power-up**, AND **official Tiny Tapeout power-aware post-layout IHP 130nm CMOS5L gate-level simulation (`GL_TEST`, `tt_um_plumb.pnl.v` + `sg13cmos5l_stdcell.v` + `sg13cmos5l_udp.v` with `-DGL_TEST -DFUNCTIONAL -DUSE_POWER_PINS -DUNIT_DELAY=#1` — `18/18 PASS`, `160,523` cycles, `0` divergences vs Lean 4!)**.
 
 The gate-level and post-layout figures are from the 18-test suite before the real-world timing
-change. The current tests (with `test_04b`, and `test_10`, `test_11`, `test_14` and `test_17` rewritten for datasheet timing, 1-Wire alone runs 108,028 cycles) pass on Verilator and Icarus; the netlist runs have not been repeated yet. `make sigrok-check` also decodes the test captures with sigrok's decoders ([`SIGROK.md`](./SIGROK.md)).
+change. The protocol tests (with `test_04b`, and `test_10`, `test_11`, `test_14` and `test_17` rewritten for datasheet timing, 1-Wire alone runs 108,028 cycles) pass on Verilator and Icarus; the netlist runs have not been repeated yet. `make sigrok-check` also decodes the test captures with sigrok's decoders ([`SIGROK.md`](./SIGROK.md)).
+
+### 2.1 Receive margin under jitter (`make jitter-sweep`, [`JITTER.md`](./JITTER.md))
+
+`test/line_stim.py` renders frames onto an input line with transmitter frequency error, uniform
+and Gaussian per-edge jitter, duty-cycle distortion and glitches, rounded to the 20 ns sample grid.
+`test/test_jitter.py` sends random frames back to back at the minimum legal gap to `uart_rx`,
+`manchester_rx`, `eth_10baset_rx_bridge` and `usb_ls_rx` in Lean lockstep and counts frame and
+bit errors over a frequency error × jitter grid (1,000 frames at the key points, 100 elsewhere);
+`scripts/jitter_report.py` draws the pass region against the spec. The UART receiver's
+zero-error region contains the timing checker's proved range `P ∈ [23/3, 17/2]` (both corners
+pass 1,000 frames; 0.25 % beyond, ~10 % of frames fail). The sweep found `manchester_rx` losing
+frames sent back to back by `manchester_tx`, `usb_ls_rx` misreading host packets 2 bit times
+apart, and `usb_ls_rx` sampling 4 cycles early (a host 1.5 % slow lost 4.8 % of packets at the
+USB receiver jitter tolerance); all three are fixed. The full sweep is outside `make all` (about an hour); `make test` runs
+the four `test_jitter_*` tests above.
 
 ---
 

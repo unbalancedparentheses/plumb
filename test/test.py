@@ -8,3 +8,4 @@ Works identically under:
 """
 
 from test_plumb import *  # noqa: F401, F403
+from test_jitter import *  # noqa: F401, F403  (fast subset; `make jitter-sweep` runs the full grid)

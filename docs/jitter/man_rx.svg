@@ -1,0 +1,228 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="420" viewBox="0 0 760 420" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">
+<rect width="760" height="420" fill="#ffffff"/>
+<text x="70" y="20" font-size="14" font-weight="600" fill="#191919">Manchester RX (manchester_rx.pasm), 16 cycles/bit, frames as manchester_tx sends them</text>
+<text x="70" y="37" fill="#666666">Frame error rate per grid point; Lean lockstep on every cycle. Gray = 0 errors.</text>
+<rect x="71.0" y="319.9" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -6.00 %, jitter ±0 cycles: 100/100 frames bad, 405 bit errors</title></rect>
+<rect x="89.4" y="319.9" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -5.50 %, jitter ±0 cycles: 100/100 frames bad, 391 bit errors</title></rect>
+<rect x="107.8" y="319.9" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -5.00 %, jitter ±0 cycles: 99/100 frames bad, 396 bit errors</title></rect>
+<rect x="126.2" y="319.9" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -4.50 %, jitter ±0 cycles: 99/100 frames bad, 375 bit errors</title></rect>
+<rect x="144.6" y="319.9" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -4.00 %, jitter ±0 cycles: 100/100 frames bad, 421 bit errors</title></rect>
+<rect x="163.0" y="319.9" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -3.50 %, jitter ±0 cycles: 100/100 frames bad, 325 bit errors</title></rect>
+<rect x="181.4" y="319.9" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -3.00 %, jitter ±0 cycles: 100/100 frames bad, 219 bit errors</title></rect>
+<rect x="199.8" y="319.9" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -2.50 %, jitter ±0 cycles: 100/100 frames bad, 200 bit errors</title></rect>
+<rect x="218.2" y="319.9" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = -2.00 %, jitter ±0 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="236.6" y="319.9" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = -1.50 %, jitter ±0 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="255.0" y="319.9" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = -1.00 %, jitter ±0 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="273.4" y="319.9" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = -0.50 %, jitter ±0 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="291.8" y="319.9" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = +0.00 %, jitter ±0 cycles: 0/1000 frames bad, 0 bit errors</title></rect>
+<rect x="310.2" y="319.9" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = +0.50 %, jitter ±0 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="328.6" y="319.9" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = +1.00 %, jitter ±0 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="347.0" y="319.9" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = +1.50 %, jitter ±0 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="365.4" y="319.9" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = +2.00 %, jitter ±0 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="383.8" y="319.9" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = +2.50 %, jitter ±0 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="402.2" y="319.9" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = +3.00 %, jitter ±0 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="420.6" y="319.9" width="16.4" height="43.1" rx="2" fill="#2370cd"><title>f = +3.50 %, jitter ±0 cycles: 23/100 frames bad, 23 bit errors</title></rect>
+<rect x="439.0" y="319.9" width="16.4" height="43.1" rx="2" fill="#2370cd"><title>f = +4.00 %, jitter ±0 cycles: 49/100 frames bad, 49 bit errors</title></rect>
+<rect x="457.4" y="319.9" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = +4.50 %, jitter ±0 cycles: 76/100 frames bad, 113 bit errors</title></rect>
+<rect x="475.8" y="319.9" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = +5.00 %, jitter ±0 cycles: 87/100 frames bad, 163 bit errors</title></rect>
+<rect x="494.2" y="319.9" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = +5.50 %, jitter ±0 cycles: 97/100 frames bad, 210 bit errors</title></rect>
+<rect x="512.6" y="319.9" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = +6.00 %, jitter ±0 cycles: 96/100 frames bad, 236 bit errors</title></rect>
+<rect x="71.0" y="274.7" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -6.00 %, jitter ±0.5 cycles: 100/100 frames bad, 424 bit errors</title></rect>
+<rect x="89.4" y="274.7" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -5.50 %, jitter ±0.5 cycles: 100/100 frames bad, 395 bit errors</title></rect>
+<rect x="107.8" y="274.7" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -5.00 %, jitter ±0.5 cycles: 99/100 frames bad, 394 bit errors</title></rect>
+<rect x="126.2" y="274.7" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -4.50 %, jitter ±0.5 cycles: 100/100 frames bad, 395 bit errors</title></rect>
+<rect x="144.6" y="274.7" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -4.00 %, jitter ±0.5 cycles: 100/100 frames bad, 400 bit errors</title></rect>
+<rect x="163.0" y="274.7" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -3.50 %, jitter ±0.5 cycles: 100/100 frames bad, 331 bit errors</title></rect>
+<rect x="181.4" y="274.7" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -3.00 %, jitter ±0.5 cycles: 95/100 frames bad, 220 bit errors</title></rect>
+<rect x="199.8" y="274.7" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = -2.50 %, jitter ±0.5 cycles: 69/100 frames bad, 112 bit errors</title></rect>
+<rect x="218.2" y="274.7" width="16.4" height="43.1" rx="2" fill="#338ced"><title>f = -2.00 %, jitter ±0.5 cycles: 8/100 frames bad, 8 bit errors</title></rect>
+<rect x="236.6" y="274.7" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = -1.50 %, jitter ±0.5 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="255.0" y="274.7" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = -1.00 %, jitter ±0.5 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="273.4" y="274.7" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = -0.50 %, jitter ±0.5 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="291.8" y="274.7" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = +0.00 %, jitter ±0.5 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="310.2" y="274.7" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = +0.50 %, jitter ±0.5 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="328.6" y="274.7" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = +1.00 %, jitter ±0.5 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="347.0" y="274.7" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = +1.50 %, jitter ±0.5 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="365.4" y="274.7" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = +2.00 %, jitter ±0.5 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="383.8" y="274.7" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = +2.50 %, jitter ±0.5 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="402.2" y="274.7" width="16.4" height="43.1" rx="2" fill="#338ced"><title>f = +3.00 %, jitter ±0.5 cycles: 9/100 frames bad, 10 bit errors</title></rect>
+<rect x="420.6" y="274.7" width="16.4" height="43.1" rx="2" fill="#2370cd"><title>f = +3.50 %, jitter ±0.5 cycles: 21/100 frames bad, 22 bit errors</title></rect>
+<rect x="439.0" y="274.7" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = +4.00 %, jitter ±0.5 cycles: 58/100 frames bad, 81 bit errors</title></rect>
+<rect x="457.4" y="274.7" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = +4.50 %, jitter ±0.5 cycles: 76/100 frames bad, 109 bit errors</title></rect>
+<rect x="475.8" y="274.7" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = +5.00 %, jitter ±0.5 cycles: 90/100 frames bad, 168 bit errors</title></rect>
+<rect x="494.2" y="274.7" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = +5.50 %, jitter ±0.5 cycles: 94/100 frames bad, 204 bit errors</title></rect>
+<rect x="512.6" y="274.7" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = +6.00 %, jitter ±0.5 cycles: 98/100 frames bad, 343 bit errors</title></rect>
+<rect x="71.0" y="229.6" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -6.00 %, jitter ±1 cycles: 100/100 frames bad, 407 bit errors</title></rect>
+<rect x="89.4" y="229.6" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -5.50 %, jitter ±1 cycles: 100/100 frames bad, 381 bit errors</title></rect>
+<rect x="107.8" y="229.6" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -5.00 %, jitter ±1 cycles: 99/100 frames bad, 419 bit errors</title></rect>
+<rect x="126.2" y="229.6" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -4.50 %, jitter ±1 cycles: 99/100 frames bad, 391 bit errors</title></rect>
+<rect x="144.6" y="229.6" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -4.00 %, jitter ±1 cycles: 99/100 frames bad, 414 bit errors</title></rect>
+<rect x="163.0" y="229.6" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -3.50 %, jitter ±1 cycles: 100/100 frames bad, 363 bit errors</title></rect>
+<rect x="181.4" y="229.6" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = -3.00 %, jitter ±1 cycles: 84/100 frames bad, 243 bit errors</title></rect>
+<rect x="199.8" y="229.6" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = -2.50 %, jitter ±1 cycles: 66/100 frames bad, 132 bit errors</title></rect>
+<rect x="218.2" y="229.6" width="16.4" height="43.1" rx="2" fill="#2370cd"><title>f = -2.00 %, jitter ±1 cycles: 32/100 frames bad, 49 bit errors</title></rect>
+<rect x="236.6" y="229.6" width="16.4" height="43.1" rx="2" fill="#338ced"><title>f = -1.50 %, jitter ±1 cycles: 8/100 frames bad, 8 bit errors</title></rect>
+<rect x="255.0" y="229.6" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = -1.00 %, jitter ±1 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="273.4" y="229.6" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = -0.50 %, jitter ±1 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="291.8" y="229.6" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = +0.00 %, jitter ±1 cycles: 0/1000 frames bad, 0 bit errors</title></rect>
+<rect x="310.2" y="229.6" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = +0.50 %, jitter ±1 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="328.6" y="229.6" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = +1.00 %, jitter ±1 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="347.0" y="229.6" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = +1.50 %, jitter ±1 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="365.4" y="229.6" width="16.4" height="43.1" rx="2" fill="#9dc8f7"><title>f = +2.00 %, jitter ±1 cycles: 1/100 frames bad, 1 bit errors</title></rect>
+<rect x="383.8" y="229.6" width="16.4" height="43.1" rx="2" fill="#6aabf1"><title>f = +2.50 %, jitter ±1 cycles: 5/100 frames bad, 5 bit errors</title></rect>
+<rect x="402.2" y="229.6" width="16.4" height="43.1" rx="2" fill="#338ced"><title>f = +3.00 %, jitter ±1 cycles: 16/100 frames bad, 18 bit errors</title></rect>
+<rect x="420.6" y="229.6" width="16.4" height="43.1" rx="2" fill="#2370cd"><title>f = +3.50 %, jitter ±1 cycles: 36/100 frames bad, 45 bit errors</title></rect>
+<rect x="439.0" y="229.6" width="16.4" height="43.1" rx="2" fill="#2370cd"><title>f = +4.00 %, jitter ±1 cycles: 48/100 frames bad, 66 bit errors</title></rect>
+<rect x="457.4" y="229.6" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = +4.50 %, jitter ±1 cycles: 77/100 frames bad, 123 bit errors</title></rect>
+<rect x="475.8" y="229.6" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = +5.00 %, jitter ±1 cycles: 89/100 frames bad, 245 bit errors</title></rect>
+<rect x="494.2" y="229.6" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = +5.50 %, jitter ±1 cycles: 95/100 frames bad, 260 bit errors</title></rect>
+<rect x="512.6" y="229.6" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = +6.00 %, jitter ±1 cycles: 100/100 frames bad, 361 bit errors</title></rect>
+<rect x="71.0" y="184.4" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -6.00 %, jitter ±1.5 cycles: 100/100 frames bad, 411 bit errors</title></rect>
+<rect x="89.4" y="184.4" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -5.50 %, jitter ±1.5 cycles: 99/100 frames bad, 405 bit errors</title></rect>
+<rect x="107.8" y="184.4" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -5.00 %, jitter ±1.5 cycles: 100/100 frames bad, 402 bit errors</title></rect>
+<rect x="126.2" y="184.4" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -4.50 %, jitter ±1.5 cycles: 100/100 frames bad, 392 bit errors</title></rect>
+<rect x="144.6" y="184.4" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -4.00 %, jitter ±1.5 cycles: 100/100 frames bad, 416 bit errors</title></rect>
+<rect x="163.0" y="184.4" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -3.50 %, jitter ±1.5 cycles: 100/100 frames bad, 380 bit errors</title></rect>
+<rect x="181.4" y="184.4" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = -3.00 %, jitter ±1.5 cycles: 90/100 frames bad, 310 bit errors</title></rect>
+<rect x="199.8" y="184.4" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = -2.50 %, jitter ±1.5 cycles: 64/100 frames bad, 171 bit errors</title></rect>
+<rect x="218.2" y="184.4" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = -2.00 %, jitter ±1.5 cycles: 55/100 frames bad, 121 bit errors</title></rect>
+<rect x="236.6" y="184.4" width="16.4" height="43.1" rx="2" fill="#338ced"><title>f = -1.50 %, jitter ±1.5 cycles: 19/100 frames bad, 30 bit errors</title></rect>
+<rect x="255.0" y="184.4" width="16.4" height="43.1" rx="2" fill="#338ced"><title>f = -1.00 %, jitter ±1.5 cycles: 6/100 frames bad, 7 bit errors</title></rect>
+<rect x="273.4" y="184.4" width="16.4" height="43.1" rx="2" fill="#6aabf1"><title>f = -0.50 %, jitter ±1.5 cycles: 4/100 frames bad, 4 bit errors</title></rect>
+<rect x="291.8" y="184.4" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = +0.00 %, jitter ±1.5 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="310.2" y="184.4" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = +0.50 %, jitter ±1.5 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="328.6" y="184.4" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = +1.00 %, jitter ±1.5 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="347.0" y="184.4" width="16.4" height="43.1" rx="2" fill="#6aabf1"><title>f = +1.50 %, jitter ±1.5 cycles: 2/100 frames bad, 2 bit errors</title></rect>
+<rect x="365.4" y="184.4" width="16.4" height="43.1" rx="2" fill="#338ced"><title>f = +2.00 %, jitter ±1.5 cycles: 7/100 frames bad, 9 bit errors</title></rect>
+<rect x="383.8" y="184.4" width="16.4" height="43.1" rx="2" fill="#338ced"><title>f = +2.50 %, jitter ±1.5 cycles: 12/100 frames bad, 17 bit errors</title></rect>
+<rect x="402.2" y="184.4" width="16.4" height="43.1" rx="2" fill="#2370cd"><title>f = +3.00 %, jitter ±1.5 cycles: 30/100 frames bad, 36 bit errors</title></rect>
+<rect x="420.6" y="184.4" width="16.4" height="43.1" rx="2" fill="#2370cd"><title>f = +3.50 %, jitter ±1.5 cycles: 46/100 frames bad, 76 bit errors</title></rect>
+<rect x="439.0" y="184.4" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = +4.00 %, jitter ±1.5 cycles: 60/100 frames bad, 84 bit errors</title></rect>
+<rect x="457.4" y="184.4" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = +4.50 %, jitter ±1.5 cycles: 72/100 frames bad, 129 bit errors</title></rect>
+<rect x="475.8" y="184.4" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = +5.00 %, jitter ±1.5 cycles: 94/100 frames bad, 273 bit errors</title></rect>
+<rect x="494.2" y="184.4" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = +5.50 %, jitter ±1.5 cycles: 99/100 frames bad, 345 bit errors</title></rect>
+<rect x="512.6" y="184.4" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = +6.00 %, jitter ±1.5 cycles: 100/100 frames bad, 388 bit errors</title></rect>
+<rect x="71.0" y="139.3" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -6.00 %, jitter ±2 cycles: 100/100 frames bad, 393 bit errors</title></rect>
+<rect x="89.4" y="139.3" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -5.50 %, jitter ±2 cycles: 100/100 frames bad, 410 bit errors</title></rect>
+<rect x="107.8" y="139.3" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -5.00 %, jitter ±2 cycles: 100/100 frames bad, 381 bit errors</title></rect>
+<rect x="126.2" y="139.3" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -4.50 %, jitter ±2 cycles: 100/100 frames bad, 411 bit errors</title></rect>
+<rect x="144.6" y="139.3" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -4.00 %, jitter ±2 cycles: 100/100 frames bad, 406 bit errors</title></rect>
+<rect x="163.0" y="139.3" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -3.50 %, jitter ±2 cycles: 100/100 frames bad, 393 bit errors</title></rect>
+<rect x="181.4" y="139.3" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -3.00 %, jitter ±2 cycles: 91/100 frames bad, 298 bit errors</title></rect>
+<rect x="199.8" y="139.3" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = -2.50 %, jitter ±2 cycles: 71/100 frames bad, 220 bit errors</title></rect>
+<rect x="218.2" y="139.3" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = -2.00 %, jitter ±2 cycles: 56/100 frames bad, 144 bit errors</title></rect>
+<rect x="236.6" y="139.3" width="16.4" height="43.1" rx="2" fill="#2370cd"><title>f = -1.50 %, jitter ±2 cycles: 44/100 frames bad, 101 bit errors</title></rect>
+<rect x="255.0" y="139.3" width="16.4" height="43.1" rx="2" fill="#2370cd"><title>f = -1.00 %, jitter ±2 cycles: 32/100 frames bad, 69 bit errors</title></rect>
+<rect x="273.4" y="139.3" width="16.4" height="43.1" rx="2" fill="#338ced"><title>f = -0.50 %, jitter ±2 cycles: 9/100 frames bad, 17 bit errors</title></rect>
+<rect x="291.8" y="139.3" width="16.4" height="43.1" rx="2" fill="#eeeeee"><title>f = +0.00 %, jitter ±2 cycles: 0/100 frames bad, 0 bit errors</title></rect>
+<rect x="310.2" y="139.3" width="16.4" height="43.1" rx="2" fill="#6aabf1"><title>f = +0.50 %, jitter ±2 cycles: 3/100 frames bad, 4 bit errors</title></rect>
+<rect x="328.6" y="139.3" width="16.4" height="43.1" rx="2" fill="#9dc8f7"><title>f = +1.00 %, jitter ±2 cycles: 1/100 frames bad, 3 bit errors</title></rect>
+<rect x="347.0" y="139.3" width="16.4" height="43.1" rx="2" fill="#338ced"><title>f = +1.50 %, jitter ±2 cycles: 8/100 frames bad, 10 bit errors</title></rect>
+<rect x="365.4" y="139.3" width="16.4" height="43.1" rx="2" fill="#338ced"><title>f = +2.00 %, jitter ±2 cycles: 17/100 frames bad, 22 bit errors</title></rect>
+<rect x="383.8" y="139.3" width="16.4" height="43.1" rx="2" fill="#2370cd"><title>f = +2.50 %, jitter ±2 cycles: 25/100 frames bad, 32 bit errors</title></rect>
+<rect x="402.2" y="139.3" width="16.4" height="43.1" rx="2" fill="#2370cd"><title>f = +3.00 %, jitter ±2 cycles: 37/100 frames bad, 52 bit errors</title></rect>
+<rect x="420.6" y="139.3" width="16.4" height="43.1" rx="2" fill="#2370cd"><title>f = +3.50 %, jitter ±2 cycles: 47/100 frames bad, 73 bit errors</title></rect>
+<rect x="439.0" y="139.3" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = +4.00 %, jitter ±2 cycles: 56/100 frames bad, 108 bit errors</title></rect>
+<rect x="457.4" y="139.3" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = +4.50 %, jitter ±2 cycles: 83/100 frames bad, 213 bit errors</title></rect>
+<rect x="475.8" y="139.3" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = +5.00 %, jitter ±2 cycles: 97/100 frames bad, 321 bit errors</title></rect>
+<rect x="494.2" y="139.3" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = +5.50 %, jitter ±2 cycles: 97/100 frames bad, 360 bit errors</title></rect>
+<rect x="512.6" y="139.3" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = +6.00 %, jitter ±2 cycles: 100/100 frames bad, 338 bit errors</title></rect>
+<rect x="71.0" y="94.1" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -6.00 %, jitter ±2.5 cycles: 100/100 frames bad, 405 bit errors</title></rect>
+<rect x="89.4" y="94.1" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -5.50 %, jitter ±2.5 cycles: 100/100 frames bad, 415 bit errors</title></rect>
+<rect x="107.8" y="94.1" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -5.00 %, jitter ±2.5 cycles: 99/100 frames bad, 412 bit errors</title></rect>
+<rect x="126.2" y="94.1" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -4.50 %, jitter ±2.5 cycles: 99/100 frames bad, 425 bit errors</title></rect>
+<rect x="144.6" y="94.1" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -4.00 %, jitter ±2.5 cycles: 99/100 frames bad, 394 bit errors</title></rect>
+<rect x="163.0" y="94.1" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -3.50 %, jitter ±2.5 cycles: 100/100 frames bad, 376 bit errors</title></rect>
+<rect x="181.4" y="94.1" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -3.00 %, jitter ±2.5 cycles: 95/100 frames bad, 343 bit errors</title></rect>
+<rect x="199.8" y="94.1" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = -2.50 %, jitter ±2.5 cycles: 80/100 frames bad, 282 bit errors</title></rect>
+<rect x="218.2" y="94.1" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = -2.00 %, jitter ±2.5 cycles: 77/100 frames bad, 273 bit errors</title></rect>
+<rect x="236.6" y="94.1" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = -1.50 %, jitter ±2.5 cycles: 57/100 frames bad, 132 bit errors</title></rect>
+<rect x="255.0" y="94.1" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = -1.00 %, jitter ±2.5 cycles: 53/100 frames bad, 125 bit errors</title></rect>
+<rect x="273.4" y="94.1" width="16.4" height="43.1" rx="2" fill="#2370cd"><title>f = -0.50 %, jitter ±2.5 cycles: 22/100 frames bad, 46 bit errors</title></rect>
+<rect x="291.8" y="94.1" width="16.4" height="43.1" rx="2" fill="#338ced"><title>f = +0.00 %, jitter ±2.5 cycles: 19/100 frames bad, 38 bit errors</title></rect>
+<rect x="310.2" y="94.1" width="16.4" height="43.1" rx="2" fill="#338ced"><title>f = +0.50 %, jitter ±2.5 cycles: 17/100 frames bad, 26 bit errors</title></rect>
+<rect x="328.6" y="94.1" width="16.4" height="43.1" rx="2" fill="#338ced"><title>f = +1.00 %, jitter ±2.5 cycles: 17/100 frames bad, 21 bit errors</title></rect>
+<rect x="347.0" y="94.1" width="16.4" height="43.1" rx="2" fill="#2370cd"><title>f = +1.50 %, jitter ±2.5 cycles: 43/100 frames bad, 121 bit errors</title></rect>
+<rect x="365.4" y="94.1" width="16.4" height="43.1" rx="2" fill="#2370cd"><title>f = +2.00 %, jitter ±2.5 cycles: 43/100 frames bad, 120 bit errors</title></rect>
+<rect x="383.8" y="94.1" width="16.4" height="43.1" rx="2" fill="#2370cd"><title>f = +2.50 %, jitter ±2.5 cycles: 36/100 frames bad, 57 bit errors</title></rect>
+<rect x="402.2" y="94.1" width="16.4" height="43.1" rx="2" fill="#2370cd"><title>f = +3.00 %, jitter ±2.5 cycles: 45/100 frames bad, 80 bit errors</title></rect>
+<rect x="420.6" y="94.1" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = +3.50 %, jitter ±2.5 cycles: 78/100 frames bad, 259 bit errors</title></rect>
+<rect x="439.0" y="94.1" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = +4.00 %, jitter ±2.5 cycles: 79/100 frames bad, 222 bit errors</title></rect>
+<rect x="457.4" y="94.1" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = +4.50 %, jitter ±2.5 cycles: 94/100 frames bad, 341 bit errors</title></rect>
+<rect x="475.8" y="94.1" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = +5.00 %, jitter ±2.5 cycles: 96/100 frames bad, 338 bit errors</title></rect>
+<rect x="494.2" y="94.1" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = +5.50 %, jitter ±2.5 cycles: 95/100 frames bad, 325 bit errors</title></rect>
+<rect x="512.6" y="94.1" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = +6.00 %, jitter ±2.5 cycles: 99/100 frames bad, 379 bit errors</title></rect>
+<rect x="71.0" y="49.0" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -6.00 %, jitter ±3 cycles: 99/100 frames bad, 417 bit errors</title></rect>
+<rect x="89.4" y="49.0" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -5.50 %, jitter ±3 cycles: 100/100 frames bad, 407 bit errors</title></rect>
+<rect x="107.8" y="49.0" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -5.00 %, jitter ±3 cycles: 100/100 frames bad, 390 bit errors</title></rect>
+<rect x="126.2" y="49.0" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -4.50 %, jitter ±3 cycles: 100/100 frames bad, 385 bit errors</title></rect>
+<rect x="144.6" y="49.0" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -4.00 %, jitter ±3 cycles: 100/100 frames bad, 403 bit errors</title></rect>
+<rect x="163.0" y="49.0" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = -3.50 %, jitter ±3 cycles: 99/100 frames bad, 410 bit errors</title></rect>
+<rect x="181.4" y="49.0" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = -3.00 %, jitter ±3 cycles: 90/100 frames bad, 315 bit errors</title></rect>
+<rect x="199.8" y="49.0" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = -2.50 %, jitter ±3 cycles: 68/100 frames bad, 265 bit errors</title></rect>
+<rect x="218.2" y="49.0" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = -2.00 %, jitter ±3 cycles: 71/100 frames bad, 253 bit errors</title></rect>
+<rect x="236.6" y="49.0" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = -1.50 %, jitter ±3 cycles: 54/100 frames bad, 155 bit errors</title></rect>
+<rect x="255.0" y="49.0" width="16.4" height="43.1" rx="2" fill="#2370cd"><title>f = -1.00 %, jitter ±3 cycles: 46/100 frames bad, 137 bit errors</title></rect>
+<rect x="273.4" y="49.0" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = -0.50 %, jitter ±3 cycles: 69/100 frames bad, 241 bit errors</title></rect>
+<rect x="291.8" y="49.0" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = +0.00 %, jitter ±3 cycles: 90/100 frames bad, 360 bit errors</title></rect>
+<rect x="310.2" y="49.0" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = +0.50 %, jitter ±3 cycles: 65/100 frames bad, 192 bit errors</title></rect>
+<rect x="328.6" y="49.0" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = +1.00 %, jitter ±3 cycles: 79/100 frames bad, 254 bit errors</title></rect>
+<rect x="347.0" y="49.0" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = +1.50 %, jitter ±3 cycles: 76/100 frames bad, 251 bit errors</title></rect>
+<rect x="365.4" y="49.0" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = +2.00 %, jitter ±3 cycles: 67/100 frames bad, 164 bit errors</title></rect>
+<rect x="383.8" y="49.0" width="16.4" height="43.1" rx="2" fill="#2370cd"><title>f = +2.50 %, jitter ±3 cycles: 47/100 frames bad, 96 bit errors</title></rect>
+<rect x="402.2" y="49.0" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = +3.00 %, jitter ±3 cycles: 67/100 frames bad, 206 bit errors</title></rect>
+<rect x="420.6" y="49.0" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = +3.50 %, jitter ±3 cycles: 79/100 frames bad, 227 bit errors</title></rect>
+<rect x="439.0" y="49.0" width="16.4" height="43.1" rx="2" fill="#1757ac"><title>f = +4.00 %, jitter ±3 cycles: 88/100 frames bad, 288 bit errors</title></rect>
+<rect x="457.4" y="49.0" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = +4.50 %, jitter ±3 cycles: 94/100 frames bad, 296 bit errors</title></rect>
+<rect x="475.8" y="49.0" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = +5.00 %, jitter ±3 cycles: 98/100 frames bad, 345 bit errors</title></rect>
+<rect x="494.2" y="49.0" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = +5.50 %, jitter ±3 cycles: 98/100 frames bad, 318 bit errors</title></rect>
+<rect x="512.6" y="49.0" width="16.4" height="43.1" rx="2" fill="#0e3d7e"><title>f = +6.00 %, jitter ±3 cycles: 100/100 frames bad, 339 bit errors</title></rect>
+<polygon points="217.2,364.0 217.2,318.9 235.6,318.9 235.6,273.7 254.0,273.7 254.0,228.6 290.8,228.6 290.8,183.4 290.8,183.4 290.8,138.3 309.2,138.3 309.2,183.4 346.0,183.4 346.0,228.6 364.4,228.6 364.4,273.7 401.2,273.7 401.2,318.9 419.6,318.9 419.6,364.0" fill="none" stroke="#191919" stroke-width="2" stroke-linejoin="round"/>
+<rect x="299.6" y="146.4" width="2.0" height="217.6" fill="none" stroke="#c2410c" stroke-width="2" stroke-dasharray="6 3"/>
+<line x1="70" y1="364" x2="530" y2="364" stroke="#666666"/>
+<line x1="79.2" y1="364" x2="79.2" y2="368" stroke="#666666"/>
+<text x="79.2" y="381" text-anchor="middle" fill="#666666">-6</text>
+<line x1="152.8" y1="364" x2="152.8" y2="368" stroke="#666666"/>
+<text x="152.8" y="381" text-anchor="middle" fill="#666666">-4</text>
+<line x1="226.4" y1="364" x2="226.4" y2="368" stroke="#666666"/>
+<text x="226.4" y="381" text-anchor="middle" fill="#666666">-2</text>
+<line x1="300.0" y1="364" x2="300.0" y2="368" stroke="#666666"/>
+<text x="300.0" y="381" text-anchor="middle" fill="#666666">0</text>
+<line x1="373.6" y1="364" x2="373.6" y2="368" stroke="#666666"/>
+<text x="373.6" y="381" text-anchor="middle" fill="#666666">+2</text>
+<line x1="447.2" y1="364" x2="447.2" y2="368" stroke="#666666"/>
+<text x="447.2" y="381" text-anchor="middle" fill="#666666">+4</text>
+<line x1="520.8" y1="364" x2="520.8" y2="368" stroke="#666666"/>
+<text x="520.8" y="381" text-anchor="middle" fill="#666666">+6</text>
+<text x="300.0" y="406" text-anchor="middle" fill="#191919">frequency error of the transmitter, % (+ = fast)</text>
+<text x="64" y="345.4" text-anchor="end" fill="#666666">±0</text>
+<text x="64" y="300.3" text-anchor="end" fill="#666666">±0.5</text>
+<text x="64" y="255.1" text-anchor="end" fill="#666666">±1</text>
+<text x="64" y="210.0" text-anchor="end" fill="#666666">±1.5</text>
+<text x="64" y="164.9" text-anchor="end" fill="#666666">±2</text>
+<text x="64" y="119.7" text-anchor="end" fill="#666666">±2.5</text>
+<text x="64" y="74.6" text-anchor="end" fill="#666666">±3</text>
+<text transform="translate(16 206.0) rotate(-90)" text-anchor="middle" fill="#191919">peak uniform jitter per edge, cycles (UI = 16)</text>
+<text x="548" y="52" font-weight="600" fill="#191919">Frame error rate</text>
+<rect x="548" y="62" width="14" height="12" rx="2" fill="#eeeeee"/>
+<text x="568" y="72" fill="#191919">0 errors</text>
+<rect x="548" y="80" width="14" height="12" rx="2" fill="#cce3fd"/>
+<text x="568" y="90" fill="#191919">≤0.1 %</text>
+<rect x="548" y="98" width="14" height="12" rx="2" fill="#9dc8f7"/>
+<text x="568" y="108" fill="#191919">≤1 %</text>
+<rect x="548" y="116" width="14" height="12" rx="2" fill="#6aabf1"/>
+<text x="568" y="126" fill="#191919">≤5 %</text>
+<rect x="548" y="134" width="14" height="12" rx="2" fill="#338ced"/>
+<text x="568" y="144" fill="#191919">≤20 %</text>
+<rect x="548" y="152" width="14" height="12" rx="2" fill="#2370cd"/>
+<text x="568" y="162" fill="#191919">≤50 %</text>
+<rect x="548" y="170" width="14" height="12" rx="2" fill="#1757ac"/>
+<text x="568" y="180" fill="#191919">≤90 %</text>
+<rect x="548" y="188" width="14" height="12" rx="2" fill="#0e3d7e"/>
+<text x="568" y="198" fill="#191919">>90 %</text>
+<line x1="548" y1="220" x2="562" y2="220" stroke="#191919" stroke-width="2"/>
+<text x="568" y="224" fill="#191919">0-error boundary</text>
+<line x1="548" y1="240" x2="562" y2="240" stroke="#c2410c" stroke-width="2" stroke-dasharray="6 3"/>
+<text x="568" y="244" fill="#191919">802.3 10BASE-T scaled:</text>
+<text x="568" y="258" fill="#191919">±0.01 %, ±0.135 UI</text>
+</svg>
