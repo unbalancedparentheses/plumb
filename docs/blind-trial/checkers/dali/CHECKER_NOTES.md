@@ -76,9 +76,12 @@ A frame with a violation is not answered (a gear discards it).
 - `test_dali_missing_byte_aborts`: C = 2 with one byte pushed: status 0x01, the bus is
   released, the truncated frame is not taken as valid by the gear (its violations are
   expected and listed), and the next transaction works.
-- Every cycle: RTL outputs equal the Lean model's (`plumb-golden`), compared in batches of
-  4096 cycles (the golden binary has no batch mode; the test writes 4096 input lines, then
-  reads and compares 4096 output lines, keeping the cycle number for any divergence).
+- Every cycle: RTL outputs equal the Lean model's (`plumb-golden`). `plumb-golden` has no
+  batch mode, so the test batches on its side: it writes up to 50,000 input lines, reads
+  the output lines back with one batch in flight, and compares runs of identical outputs as
+  one string. A mismatch is reported with its cycle number. Stretches with constant inputs
+  are simulated as one `ClockCycles` wait raced against any output change, and every one
+  of their cycles is still sent to Lean. A wrong cycle count would show up as a divergence.
 - Every cycle: the pin rules above.
 
 The test fails on any error-severity violation, any status/data mismatch and any lockstep
