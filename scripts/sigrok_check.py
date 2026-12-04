@@ -182,6 +182,18 @@ CHECKS += [
                                 r"Checksum: OK", r"End"], "sda", 1500,
           annotations="am230x=humidity:temperature:checksum:start:response:end", forbid=[r"not OK"],
           note="start signal 1.004 ms; bits sampled 40 us after the rising edge"),
+    Check("TI SDQ master: reset, CC F0 10 00 written (open drain, bq2023 modelled)", "test_census_sdq",
+          {"sdq": sig("uio0")}, "sdq:sdq=p.sdq:bitrate=14286",
+          [r"Break", r"Byte: 0xcc$", r"Byte: 0xf0$", r"Byte: 0x10$", r"Byte: 0x00$"], "sdq", 3500,
+          annotations="sdq=byte:break",
+          note="sigrok sdq at 1/t(SLOT) = 14,286 bit/s decodes the master's writes; its pulse-width "
+               "rule reads every read slot as 1, so the reads are checked by onewire_link below"),
+    Check("TI SDQ master: reads (1-Wire compatible link)", "test_census_sdq", {"owr": sig("uio0")},
+          "onewire_link:owr=p.owr,onewire_network",
+          [r"Reset/presence: true", r": 0xcc ", r": 0xf0 ", r": 0x10 ", r": 0x00 ", r": 0x61 ",
+           r": 0xa0 ", r": 0xa7 "], "owr", 3500, annotations="onewire_network",
+          note="CRC-8 0x61 of F0 10 00, then memory bytes A0 A7; the network decoder restarts at "
+               "each host readback, so its command names are not meaningful"),
 ]
 
 
