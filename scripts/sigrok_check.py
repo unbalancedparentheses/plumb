@@ -77,6 +77,9 @@ class Check:
     # bit, mid-cell to mid-cell). A decoder that samples at the bit centre can miss a window
     # that straddles it, so a check may align it with the edge (0: one whole cell inverted).
     corrupt_offset: Optional[int] = None
+    # decode the run stretches as one capture: for a clocked bus whose clock is stopped (held by a
+    # pull) while the host pauses the lanes, the pause only stretches a clock phase
+    join: bool = False
 
 
 USB_LS = "usb_signalling:dp=p.dp:dm=p.dm:signalling=low-speed,usb_packet:signalling=low-speed"
@@ -204,6 +207,18 @@ CHECKS += [
           [r"^spi-1: 02$", r"^spi-1: AA$", r"^spi-1: 3C$"], "miso", 6104, annotations="spi=miso-data"),
 ]
 
+CHECKS += [
+    Check("SD card CMD line at 400 kHz: CMD0, CMD8 -> R7 twice", "test_census_sd_cmd",
+          {"cmd": sig("uio0"), "clk": sig("uio1")}, "sdcard_sd:cmd=p.cmd:clk=p.clk",
+          [r"Command: GO_IDLE_STATE \(0\)", r"CRC: 0x4a$", r"Command: SEND_IF_COND \(8\)",
+           r"Argument: 0x000001aa$", r"CRC: 0x43$", r"Transmission: card", r"Argument: 0x000001aa$",
+           r"Response: R7", r"Voltage accepted: 2.7-3.6V", r"Transmission: host", r"Argument: 0x0000015a$",
+           r"CRC: 0x4d$", r"Transmission: card", r"Argument: 0x0000015a$", r"Response: R7",
+           r"Transmission: host", r"Argument: 0x000001aa$", r"CRC: 0x42$"], "cmd", 125, join=True,
+          forbid=[r"(?i)error|mismatch|unknown"],
+          note="CLK 125 cycles = 400 kHz; card modelled; stretches where the host reads a byte joined"),
+]
+
 
 def run_segments(rows: List[Row]) -> List[List[Row]]:
     segs, cur = [], []
@@ -238,6 +253,8 @@ def write_vcd(path: Path, chans: Dict[str, List[int]]) -> None:
 
 def decode(check: Check, segs: List[List[Row]], corrupt: bool, sr: List[str]) -> List[str]:
     out: List[str] = []
+    if check.join:
+        segs = [[r for s in segs for r in s]]
     done_corrupt = False
     corrupt_chans = check.corrupt.split("+")
     f = check.signals[corrupt_chans[0]]
