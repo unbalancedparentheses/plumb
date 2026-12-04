@@ -427,8 +427,38 @@ function stepRxFifo(f, push, pushData, pop) {
     cnt: (canPush && !canPop) ? (f.cnt + 1) : ((!canPush && canPop) ? (f.cnt - 1) : f.cnt)
   };
 }
+// On-chip load-time program checker (Plumb.Spec.Verifier): one 21-bit state per lane.
+function makeCk() { return { cnt: 0, err: 0, addr: 0, maxTgt: 0, lastJmp: 0 }; }
+function ckWordLegal(w) {
+  const op = (w >>> 12) & 0xF;
+  return !(op === 0xE && (w & 0xF) === 0xF) && !(op === 0xD && ((w >>> 10) & 3) === 3);
+}
+function ckStep(st, a, w) {
+  const b = a === 0 ? makeCk() : st;
+  if (b.err) return b;
+  if (!(a === b.cnt && ckWordLegal(w))) return { ...b, err: 1, addr: a };
+  const op = (w >>> 12) & 0xF, tgt = w & 0x3F;
+  const bigger = (op === 0x9 || op === 0xA) && b.maxTgt < tgt;
+  return { cnt: (b.cnt + 1) & 0x7F, err: 0, addr: bigger ? a : b.addr,
+           maxTgt: bigger ? tgt : b.maxTgt, lastJmp: (op === 0x9 && ((w >>> 10) & 3) === 0) ? 1 : 0 };
+}
+function ckVerified(st) { return st.err === 0 && st.lastJmp === 1 && st.maxTgt < st.cnt; }
+function ckAllow(st, pc, bypass) { return bypass || (ckVerified(st) && pc < st.cnt); }
+function ckStatus(st, bypass) {
+  const v = ckVerified(st);
+  const addr = (!v && (st.err || st.lastJmp)) ? st.addr : ((st.cnt - 1) & 0x3F);
+  return ((v ? 1 : 0) << 7) | ((bypass ? 1 : 0) << 6) | addr;
+}
+function allowMask(st) {
+  let m = 0;
+  for (let i = 0; i < 4; i++) if (ckAllow(st.ck[i], st.lanes[i].pc, st.bypass)) m |= 1 << i;
+  return m;
+}
 function makeChip() {
   return {
+    ck: [makeCk(), makeCk(), makeCk(), makeCk()],
+    bypass: 0,
+    rbStatus: 0,
     lanes: [makeLane(), makeLane(), makeLane(), makeLane()],
     imem: [new Uint16Array(64), new Uint16Array(64), new Uint16Array(64), new Uint16Array(64)],
     codec: makeCodec(),
@@ -711,7 +741,7 @@ function chipOutputs(st, cfgMode) {
   const physOe  = route16(allOe, st.outSel);
   const rbByte  = st.lanes[st.rbLane].hostTx;
   return {
-    uoOut:  cfgMode ? rbByte : (physOut & 0xFF),
+    uoOut:  cfgMode ? (st.rbStatus ? ckStatus(st.ck[st.rbLane], st.bypass) : rbByte) : (physOut & 0xFF),
     uioOut: (physOut >>> 8) & 0xFF,
     uioOe:  cfgMode ? 0 : ((physOe >>> 8) & 0xFF)
   };
@@ -722,8 +752,10 @@ function applyHostCmd(st, w) {
   if (cmd === 1) {
     const lane = (w >>> 24) & 3, addr = (w >>> 16) & 0x3F, inst = w & 0xFFFF;
     st.imem[lane][addr] = inst;
+    st.ck[lane] = ckStep(st.ck[lane], addr, inst);
+    st.laneEn &= ~(1 << lane) & 0xF;
   } else if (cmd === 2) {
-    st.laneEn = w & 0xF;
+    st.laneEn = w & 0xF & allowMask(st);
   } else if (cmd === 3) {
     st.outSel[(w >>> 16) & 0xF] = w & 0xF;
   } else if (cmd === 4) {
@@ -733,8 +765,11 @@ function applyHostCmd(st, w) {
     st.codec = makeCodec();
   } else if (cmd === 7) {
     st.rbLane = w & 3;
+    st.rbStatus = (w >>> 2) & 1;
   } else if (cmd === 8) {
     st.streamEn = w & 1;
+  } else if (cmd === 0xA) {
+    st.bypass = st.bypass | (w & 1);
   }
 }
 
@@ -2120,7 +2155,10 @@ function runSimulation() {
     let enMask = 0;
     for (let i = 0; i < 4; i++) {
       const words = assemblePASM(laneCode[i]);
-      for (let a = 0; a < words.length; a++) chip.imem[i][a] = words[a];
+      for (let a = 0; a < words.length; a++) {
+        chip.imem[i][a] = words[a];
+        chip.ck[i] = ckStep(chip.ck[i], a, words[a]);
+      }
       if (laneEnabled[i]) enMask |= (1 << i);
       if (currentDemoKey !== 'eth10baset' && currentDemoKey !== 'ethstream' && currentDemoKey !== 'can20') {
         if (laneHostRx[i] !== 0 || laneEnabled[i]) {
@@ -2151,7 +2189,19 @@ function runSimulation() {
       for (const [phys, src] of demo.ethTx.outSel) chip.outSel[phys] = src;
       chip.eth = Object.assign(makeEth(), { cfg: demo.ethTx.cfg });
     }
-    chip.laneEn = enMask;
+    // Strict mode, as on the chip: a lane whose program fails the load-time checker stays idle.
+    chip.laneEn = enMask & allowMask(chip);
+    const rejected = [];
+    for (let i = 0; i < 4; i++) {
+      if (((enMask >>> i) & 1) && !((chip.laneEn >>> i) & 1)) {
+        rejected.push(`lane ${i} (word ${ckStatus(chip.ck[i], 0) & 0x3F})`);
+      }
+    }
+    if (rejected.length) {
+      $('errBox').textContent = 'On-chip checker rejected ' + rejected.join(', ') +
+        ': a jump past the end, a reserved word, or no final unconditional JMP. The lane stays idle.';
+      $('errBox').style.display = 'block';
+    }
   } catch (e) {
     $('errBox').textContent = 'Assembler Error: ' + e.message;
     $('errBox').style.display = 'block';

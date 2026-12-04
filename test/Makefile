@@ -16,6 +16,7 @@ PROJECT_SOURCES = \
 	PlumbRxFifo.sv \
 	PlumbEthTxStep.sv \
 	PlumbLaneStep.sv \
+	PlumbVerifier.sv \
 	PlumbCore.sv \
 	tt_um_plumb.sv
 

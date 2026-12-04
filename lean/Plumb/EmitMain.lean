@@ -14,6 +14,7 @@ Statically verifies `plumbDesign` via `LambdaHDL.Check.checkDesign` and emits:
 - `rtl/gen/plumb_lane_step.sv`  — Standalone `PlumbLaneStep` (Yosys SAT)
 - `rtl/gen/plumb_codec.sv`      — Standalone sequential `PlumbCodec` (Yosys sequential SAT)
 - `rtl/gen/plumb_lane.sv`       — Standalone sequential `PlumbLane` (Yosys sequential SAT)
+- `rtl/gen/plumb_verifier.sv`   — Standalone `PlumbVerifier` load-time program checker
 -/
 
 open LambdaHDL
@@ -37,4 +38,5 @@ def main : IO Unit := do
   IO.FS.writeFile "rtl/gen/plumb_lane_step.sv"  (LambdaHDL.Backend.Verilog.emitSingleModule plumbLaneStepMod)
   IO.FS.writeFile "rtl/gen/plumb_codec.sv"      (LambdaHDL.Backend.Verilog.emitSingleModule plumbCodecMod)
   IO.FS.writeFile "rtl/gen/plumb_lane.sv"       (LambdaHDL.Backend.Verilog.emitSingleModule plumbLaneMod)
+  IO.FS.writeFile "rtl/gen/plumb_verifier.sv"   (LambdaHDL.Backend.Verilog.emitSingleModule plumbVerifierMod)
   IO.println "Emitted full LambdaHDL hierarchical SystemVerilog + FIRRTL 4.0 to rtl/gen/"

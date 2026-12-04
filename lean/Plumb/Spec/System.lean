@@ -2,6 +2,7 @@ import Plumb.Spec.ISA
 import Plumb.Spec.Codec
 import Plumb.Spec.Crossbar
 import Plumb.Spec.Fifo
+import Plumb.Spec.Verifier
 
 /-!
 # Plumb Full-Chip Executable Golden Model (`Plumb.Spec.System`)
@@ -14,6 +15,8 @@ Models the entire `tt_um_plumb` ASIC cycle-for-cycle:
 - 4 × 4-deep non-halting circular Host RX FIFOs (`fifo0..3`)
 - 32-bit SPI host configuration & live streaming loader (`cfg_mode = ui_in[7]`,
   `cfg_sclk = ui_in[6]`, `cfg_mosi = ui_in[5]`, `stream_en` via cmd `0x8`)
+- 4 × load-time program checkers (`Plumb.Spec.Verifier`): a lane can only be enabled (cmd `0x2`)
+  if its program passed the check, unless the sticky debug override (cmd `0xA`) is set
 -/
 
 namespace Plumb.Spec
@@ -53,6 +56,16 @@ structure ChipState where
   cfgPrevClk : Bool        := false
   cfgShift   : BitVec 32   := 0#32
   cfgBitCnt  : BitVec 5    := 0#5
+  -- Load-time program checkers (`Plumb.Spec.Verifier`), one per lane
+  ck0        : CkState     := {}
+  ck1        : CkState     := {}
+  ck2        : CkState     := {}
+  ck3        : CkState     := {}
+  /-- Debug override (cmd `0xA`): lanes may be enabled without a verified program. Sticky until
+      `rst_n`, and reported in the status readback. -/
+  bypass     : Bool        := false
+  /-- Readback page (cmd `0x7`, `w[2]`): `false` = lane `hostTx`, `true` = checker status. -/
+  rbStatus   : Bool        := false
   deriving Repr
 
 /-- Chip outputs matching Tiny Tapeout `tt_um_plumb` ports. -/
@@ -78,12 +91,31 @@ def chipOutputs (st : ChipState) (cfgMode : Bool) : ChipOutputs :=
     else if st.rbLane == 1#2 then st.lane1.hostTx
     else if st.rbLane == 2#2 then st.lane2.hostTx
     else st.lane3.hostTx
-  { uoOut  := if cfgMode then rbByte else BitVec.extractLsb' 0 8 physOut
+  let rbCk :=
+    if st.rbLane == 0#2 then st.ck0
+    else if st.rbLane == 1#2 then st.ck1
+    else if st.rbLane == 2#2 then st.ck2
+    else st.ck3
+  { uoOut  := if cfgMode then (if st.rbStatus then ckStatus rbCk st.bypass else rbByte)
+              else BitVec.extractLsb' 0 8 physOut
   , uioOut := BitVec.extractLsb' 8 8 physOut
   , uioOe  := if cfgMode then 0#8 else BitVec.extractLsb' 8 8 physOe
   }
 
-/-- Apply a completed 32-bit SPI host configuration command word (excluding `0x5` handled by FIFOs). -/
+/-- One-hot mask of lane `lane`. -/
+def laneBit (lane : BitVec 2) : BitVec 4 :=
+  if lane == 0#2 then 1#4 else if lane == 1#2 then 2#4 else if lane == 2#2 then 4#4 else 8#4
+
+/-- The lanes the host may enable now (`ckAllow`, `{lane3, lane2, lane1, lane0}`). -/
+def allowMask (st : ChipState) : BitVec 4 :=
+  (if ckAllow st.ck3 st.lane3.pc st.bypass then 1#1 else 0#1) ++
+  ((if ckAllow st.ck2 st.lane2.pc st.bypass then 1#1 else 0#1) ++
+  ((if ckAllow st.ck1 st.lane1.pc st.bypass then 1#1 else 0#1) ++
+   (if ckAllow st.ck0 st.lane0.pc st.bypass then 1#1 else 0#1)))
+
+/-- Apply a completed 32-bit SPI host configuration command word (excluding `0x5` handled by FIFOs).
+    `0x1` also steps the written lane's checker and stops that lane (clears its enable bit);
+    `0x2` enables only lanes that `allowMask` admits. -/
 def applyHostCmd (st : ChipState) (w : BitVec 32) : ChipState :=
   let cmd := BitVec.extractLsb' 28 4 w
   if cmd == 0x1#4 then
@@ -95,9 +127,14 @@ def applyHostCmd (st : ChipState) (w : BitVec 32) : ChipState :=
       imem1 := if lane == 1#2 then writeIMem st.imem1 addr inst else st.imem1
       imem2 := if lane == 2#2 then writeIMem st.imem2 addr inst else st.imem2
       imem3 := if lane == 3#2 then writeIMem st.imem3 addr inst else st.imem3
+      ck0   := if lane == 0#2 then ckStep st.ck0 addr inst else st.ck0
+      ck1   := if lane == 1#2 then ckStep st.ck1 addr inst else st.ck1
+      ck2   := if lane == 2#2 then ckStep st.ck2 addr inst else st.ck2
+      ck3   := if lane == 3#2 then ckStep st.ck3 addr inst else st.ck3
+      laneEn := st.laneEn &&& ~~~(laneBit lane)
     }
   else if cmd == 0x2#4 then
-    { st with laneEn := BitVec.extractLsb' 0 4 w }
+    { st with laneEn := BitVec.extractLsb' 0 4 w &&& allowMask st }
   else if cmd == 0x3#4 then
     let physOut := BitVec.extractLsb' 16 4 w
     let logSrc  := BitVec.extractLsb' 0  4 w
@@ -112,9 +149,11 @@ def applyHostCmd (st : ChipState) (w : BitVec 32) : ChipState :=
       codec := {}
     }
   else if cmd == 0x7#4 then
-    { st with rbLane := BitVec.extractLsb' 0 2 w }
+    { st with rbLane := BitVec.extractLsb' 0 2 w, rbStatus := BitVec.extractLsb' 2 1 w == 1#1 }
   else if cmd == 0x8#4 then
     { st with streamEn := BitVec.extractLsb' 0 1 w == 1#1 }
+  else if cmd == 0xA#4 then
+    { st with bypass := st.bypass || (BitVec.extractLsb' 0 1 w == 1#1) }
   else
     st
 

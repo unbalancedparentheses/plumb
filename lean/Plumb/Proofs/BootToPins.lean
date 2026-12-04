@@ -369,6 +369,11 @@ def programLoaded (st : ChipState) (lane : BitVec 2) (prog : List (BitVec 16)) :
     imem1 := if lane == 1#2 then programImage st.imem1 prog else st.imem1
     imem2 := if lane == 2#2 then programImage st.imem2 prog else st.imem2
     imem3 := if lane == 3#2 then programImage st.imem3 prog else st.imem3
+    ck0 := if lane == 0#2 then ckFeed st.ck0 0 prog else st.ck0
+    ck1 := if lane == 1#2 then ckFeed st.ck1 0 prog else st.ck1
+    ck2 := if lane == 2#2 then ckFeed st.ck2 0 prog else st.ck2
+    ck3 := if lane == 3#2 then ckFeed st.ck3 0 prog else st.ck3
+    laneEn := if prog.isEmpty then st.laneEn else st.laneEn &&& ~~~(laneBit lane)
     cfgPrevClk := st.cfgPrevClk || !prog.isEmpty }
 
 private theorem hostCmdEffect_imem (st : ChipState) (lane : BitVec 2) (addr : BitVec 6)
@@ -379,6 +384,11 @@ private theorem hostCmdEffect_imem (st : ChipState) (lane : BitVec 2) (addr : Bi
         imem1 := if lane == 1#2 then writeIMem st.imem1 addr word else st.imem1
         imem2 := if lane == 2#2 then writeIMem st.imem2 addr word else st.imem2
         imem3 := if lane == 3#2 then writeIMem st.imem3 addr word else st.imem3
+        ck0 := if lane == 0#2 then ckStep st.ck0 addr word else st.ck0
+        ck1 := if lane == 1#2 then ckStep st.ck1 addr word else st.ck1
+        ck2 := if lane == 2#2 then ckStep st.ck2 addr word else st.ck2
+        ck3 := if lane == 3#2 then ckStep st.ck3 addr word else st.ck3
+        laneEn := st.laneEn &&& ~~~(laneBit lane)
         cfgPrevClk := true, cfgShift := 0#32, cfgBitCnt := 0#5 } := by
   let w := imemCmd lane addr word
   have decode : BitVec.extractLsb' 28 4 w = 1#4 ∧ BitVec.extractLsb' 24 2 w = lane ∧
@@ -396,7 +406,7 @@ private theorem loadProgram_fold (st : ChipState) (lane : BitVec 2) (prog : List
     simpa using h prog.reverse (by simpa using hlen)
   intro rev
   induction rev with
-  | nil => simp [loadProgramWords, programLoaded, programImage_nil]
+  | nil => simp [loadProgramWords, programLoaded, programImage_nil, ckFeed]
   | cons word rest ih =>
     rw [List.reverse_cons]
     intro hfit
@@ -406,8 +416,11 @@ private theorem loadProgram_fold (st : ChipState) (lane : BitVec 2) (prog : List
     simp only [loadProgramWords, List.mapIdx_concat, List.foldl_append, List.foldl_cons, List.foldl_nil]
     rw [← loadProgramWords, ih (by omega), hostCmdEffect_imem]
     have lanes : lane = 0#2 ∨ lane = 1#2 ∨ lane = 2#2 ∨ lane = 3#2 := by bv_omega
+    have hL : ∀ (b : Bool) (L m : BitVec 4), (if b then L else L &&& ~~~m) &&& ~~~m = L &&& ~~~m := by
+      intro b L m; cases b <;> simp [and_not_idem]
     rcases lanes with rfl | rfl | rfl | rfl <;>
-      simp [programLoaded, hc, hs] <;> simpa using write_programImage _ _ word ha
+      simp only [programLoaded, hL] <;>
+      simp [hc, hs, ckFeed_snoc] <;> simpa using write_programImage _ _ word ha
 
 /-- Each instruction occupies one 64-cycle SPI frame. -/
 theorem loadProgram_cycles (lane : BitVec 2) (prog : List (BitVec 16)) :
@@ -454,11 +467,18 @@ theorem uartTxLoadStream_length (b : BitVec 8) : (uartTxLoadStream b).length = 1
 /-- Instruction memory 0 with `uart_tx` loaded. -/
 noncomputable def uartTxImem : IMem := Array.ofFn (fun i : Fin 64 => romOf uartTx (BitVec.ofNat 6 i.val))
 
+/-- The checker state of lane 0 after `uart_tx` is loaded. -/
+def uartTxCk : CkState := ckFeed {} 0 uartTx
+
+theorem uartTxCk_verified : ckVerified uartTxCk = true := by decide
+
 theorem load_program_state :
     (loadProgramWords 0#2 uartTx).foldl hostCmdEffect {} =
-      { ({} : ChipState) with imem0 := uartTxImem, cfgPrevClk := true } := by
+      { ({} : ChipState) with imem0 := uartTxImem, ck0 := uartTxCk, cfgPrevClk := true } := by
   rw [loadProgram_fold _ _ _ (by decide) rfl rfl]
-  simp [programLoaded, programImage_reset, uartTxImem, show uartTx.isEmpty = false from rfl]
+  simp only [programLoaded, programImage_reset, uartTxImem, uartTxCk,
+    show uartTx.isEmpty = false from rfl]
+  simp
 
 theorem hostRxCmd_decode (l : BitVec 2) (b : BitVec 8) :
     BitVec.extractLsb' 28 4 (hostRxCmd l b) = 0x5#4 ∧ BitVec.extractLsb' 24 2 (hostRxCmd l b) = l ∧
@@ -485,19 +505,25 @@ theorem hostCmdEffect_softReset (st : ChipState) :
 
 theorem hostCmdEffect_laneEn (st : ChipState) (mask : BitVec 4) :
     hostCmdEffect st (laneEnCmd mask) =
-      { st with laneEn := mask, cfgPrevClk := true, cfgShift := 0#32, cfgBitCnt := 0#5 } := by
+      { st with laneEn := mask &&& allowMask st, cfgPrevClk := true, cfgShift := 0#32, cfgBitCnt := 0#5 } := by
   have h1 : BitVec.extractLsb' 28 4 (laneEnCmd mask) = 0x2#4 := by simp only [laneEnCmd]; plumb_bv_bits_all
   have h2 : BitVec.extractLsb' 0 4 (laneEnCmd mask) = mask := by simp only [laneEnCmd]; plumb_bv_bits_all
   unfold hostCmdEffect applyHostCmd
   simp only [h1, h2, BitVec.reduceBEq, Bool.false_eq_true, ↓reduceIte, Bool.false_and,
     stepRxFifo_idle]
 
+/-- With lane 0 allowed, enable mask `0b0001` enables exactly lane 0. -/
+theorem allow_lane0 (st : ChipState) (h0 : ckAllow st.ck0 st.lane0.pc st.bypass = true) :
+    1#4 &&& allowMask st = 1#4 := by
+  unfold allowMask; rw [h0]; exact one_and_allow _ _ _
+
 /-- FIFO 0 holding exactly the byte `b`. -/
 def fifoWith (b : BitVec 8) : RxFifoState := { buf0 := b, wrPtr := 1#2, cnt := 1#3 }
 
 /-- The chip at the end of the load stream. -/
 noncomputable def uartTxLoaded (b : BitVec 8) : ChipState :=
-  { ({} : ChipState) with imem0 := uartTxImem, laneEn := 1#4, fifo0 := fifoWith b, cfgPrevClk := true }
+  { ({} : ChipState) with
+    imem0 := uartTxImem, ck0 := uartTxCk, laneEn := 1#4, fifo0 := fifoWith b, cfgPrevClk := true }
 
 /-- **The load.** From the reset state `{}`, the 1088 cycles of `uartTxLoadStream b` leave the
     chip in `uartTxLoaded b`: `uart_tx` in instruction memory 0, lane enable `0b0001`, `b` alone in
@@ -508,6 +534,7 @@ theorem uartTx_load (b : BitVec 8) : specRun {} (uartTxLoadStream b) = uartTxLoa
     load_program_state]
   simp only [List.foldl_cons, List.foldl_nil, hostCmdEffect_hostRx0, hostCmdEffect_softReset,
     hostCmdEffect_laneEn]
+  rw [allow_lane0 _ (by simp only [ckAllow]; decide)]
   rfl
 
 /-- The load stream never sends command `0x9`, so the serializer is still at its reset value
