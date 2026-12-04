@@ -326,6 +326,34 @@ CHECKS += [
                "where the host reads a byte (joined)"),
 ]
 
+# Differential bi-phase survives an inverted window that starts on an edge, and sigrok's qi
+# resynchronises on any 1111 0, so the negative control inverts from the middle of the second
+# packet's first header bit (275,010 cycles after the capture's middle edge) to the middle of the
+# next bit, which flips both.
+CHECKS += [
+    Check("Qi (WPC) receiver packets: Signal Strength, Control Error", "test_census_qi",
+          {"qi": sig("uo0")}, "qi:qi=p.qi",
+          [r"^qi-1: 01$", r"^qi-1: 80$", r"^qi-1: 81$", r"^qi-1: Signal Strength: 128$", r"^qi-1: Checksum OK$",
+           r"^qi-1: 03$", r"^qi-1: fb$", r"^qi-1: f8$", r"^qi-1: Control Error: -5$", r"^qi-1: Checksum OK$"],
+          "qi", 25000, corrupt_offset=275_010, forbid=[r"(?i)(start|parity|stop|checksum) err"],
+          note="2 kbit/s differential bi-phase (25,000-cycle bits, +/- 5 cycles), parity computed on chip"),
+]
+
+# A gap is a stretch without carrier edges, and inverting it leaves it one, so the negative control
+# starts its inverted window in the middle of a write gap of the second command (34,900 cycles after
+# the capture's middle edge), splitting it.
+CHECKS += [
+    Check("EM4305 reader downlink: Login, Write Word", "test_census_em4305",
+          {"d": sig("uo0")}, "em4305:data=p.d",
+          [r"^em4305-1: First field stop$", r"^em4305-1: Login$", r"^em4305-1: Data: 78$", r"^em4305-1: Data: 56$",
+           r"^em4305-1: Data: 34$", r"^em4305-1: Data: 12$", r"^em4305-1: Column parity OK$",
+           r"^em4305-1: Login password: 12345678$", r"^em4305-1: First field stop$", r"^em4305-1: Write word$",
+           r"^em4305-1: Addr: 1$", r"^em4305-1: Data: 1$", r"^em4305-1: Data: 5A$", r"^em4305-1: Data: FE$",
+           r"^em4305-1: Data: CA$", r"^em4305-1: Column parity OK$", r"^em4305-1: Stop bit$"],
+          "d", 12800, corrupt_offset=34_900, forbid=[r"(?i)fail|error"],
+          note="125 kHz field (400 cycles), 32-FC bits, 0 = 16 FC field + 16 FC gap, 60-FC first field stop"),
+]
+
 
 def run_segments(rows: List[Row]) -> List[List[Row]]:
     segs, cur = [], []
