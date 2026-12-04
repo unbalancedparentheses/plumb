@@ -49,6 +49,13 @@ from rp2350_loader import (
     decode_status,
 )
 
+# Clock period and the point after each rising edge where outputs are sampled and the
+# next inputs are driven. RTL runs use 10 ns / 1 ns. The timed gate-level sim
+# (test/run_timed_gl.sh) sets the real period and samples mid-cycle, so the outputs get
+# half a period to settle after the edge and the new inputs half a period before the next.
+CLK_PS = int(os.environ.get("PLUMB_CLK_PS", "10000"))
+SAMPLE_PS = int(os.environ.get("PLUMB_SAMPLE_PS", "1000"))
+
 GOLDEN_BIN = ROOT / ".lake" / "build" / "bin" / "plumb-golden"
 PROG_DIR = ROOT / "firmware" / "programs"
 
@@ -101,7 +108,7 @@ class LockstepHarness:
         self.dut.uio_in.value = uio_in & 0xFF
 
         await RisingEdge(self.dut.clk)
-        await Timer(1, unit="ns")
+        await Timer(SAMPLE_PS, unit="ps")
 
         uo_out = int(self.dut.uo_out.value)
         uio_out = int(self.dut.uio_out.value)
@@ -191,7 +198,7 @@ def usb_crc16_ref(data: bytes) -> int:
 @cocotb.test()
 async def test_01_uart_tx_and_crossbar(dut):
     """Test UART TX (8N1) + dynamic Pin Crossbar remapping in strict Lean 4 lockstep."""
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    cocotb.start_soon(Clock(dut.clk, CLK_PS, unit="ps").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
@@ -228,7 +235,7 @@ async def test_01_uart_tx_and_crossbar(dut):
 @cocotb.test()
 async def test_02_uart_rx(dut):
     """Test UART RX (8N1) driven by independent Python UART TX, checked in Lean lockstep."""
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    cocotb.start_soon(Clock(dut.clk, CLK_PS, unit="ps").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
@@ -288,7 +295,7 @@ async def test_02b_uart_rx_back_to_back_fractional_baud(dut):
     (Before the fix, the receiver returned to its loop head only at cycle 80 of a frame and lost
     every second frame at 7.9 cycles/bit.)
     """
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    cocotb.start_soon(Clock(dut.clk, CLK_PS, unit="ps").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
@@ -325,7 +332,7 @@ async def test_02b_uart_rx_back_to_back_fractional_baud(dut):
 @cocotb.test()
 async def test_03_spi_master_full_duplex(dut):
     """Test Full-Duplex SPI Master Mode 0 against independent Python SPI slave."""
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    cocotb.start_soon(Clock(dut.clk, CLK_PS, unit="ps").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
@@ -489,7 +496,7 @@ async def test_04_i2c_open_drain_master(dut):
     drain, against an independent slave at address 0x53: a write to 0x53 is ACKed, a write to
     0x2D is not. Every bus timing parameter is measured on the wire and checked against the
     standard-mode minimums."""
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    cocotb.start_soon(Clock(dut.clk, CLK_PS, unit="ps").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
@@ -524,7 +531,7 @@ async def test_04b_i2c_fast_mode_400khz(dut):
     """The same I2C master with its rate words set for fast mode (400 kHz): two back-to-back
     writes to an independent slave, every bus timing parameter, including the bus free time
     between STOP and the next START, checked against the fast-mode minimums."""
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    cocotb.start_soon(Clock(dut.clk, CLK_PS, unit="ps").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
@@ -554,7 +561,7 @@ async def test_04b_i2c_fast_mode_400khz(dut):
 @cocotb.test()
 async def test_05_usb_ls_codec_and_bitstuff(dut):
     """Test Low-Speed USB differential TX with hardware CRC16 + NRZI + bit-stuffing on 0xFF!"""
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    cocotb.start_soon(Clock(dut.clk, CLK_PS, unit="ps").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
@@ -596,7 +603,7 @@ async def test_06_concurrent_multilane_and_mitm_fault_inject(dut):
     - Lane 1: MitM Fault Injector (passes ui_in[4] -> uo_out[4] until Event 1, then injects glitch!)
     - Lane 3: SPI Master running concurrently on uio[4..6]!
     """
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    cocotb.start_soon(Clock(dut.clk, CLK_PS, unit="ps").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
@@ -652,7 +659,7 @@ async def test_07_constrained_random_4lane_lockstep(dut):
     import random
 
     rng = random.Random(20270118)  # Deterministic seed = Jan 18, 2027 deadline!
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    cocotb.start_soon(Clock(dut.clk, CLK_PS, unit="ps").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
@@ -935,7 +942,7 @@ async def test_08_usb_ls_bidirectional_hid_enumeration(dut):
       hardware CRC16, NRZI encoding, automatic USB bit-stuffing, and clean Hi-Z turnaround!
     - Verified by an independent spec-strict Virtual USB 1.1 Host + 100% Lean 4 cycle lockstep!
     """
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    cocotb.start_soon(Clock(dut.clk, CLK_PS, unit="ps").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
@@ -1054,7 +1061,7 @@ async def test_09_concrete_compiled_firmware(dut):
     for m in (uart_meta, spi_meta, i2c_meta, ws_meta):
         assert m["instruction_count"] <= 64
 
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    cocotb.start_soon(Clock(dut.clk, CLK_PS, unit="ps").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
@@ -1221,7 +1228,7 @@ async def test_10_ws2812b_neopixel(dut):
     checked against the datasheet (+/- 150 ns), the frames must be whole 24-bit words, and the
     line must stay low for more than 280 us (the reset time of current WS2812B parts) after each
     frame, also when the host already has the next frame queued."""
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    cocotb.start_soon(Clock(dut.clk, CLK_PS, unit="ps").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
@@ -1327,7 +1334,7 @@ async def test_11_onewire_single_pin_master(dut):
     first, then 8 read slots in which the slave answers 0x5B. Checks the datasheet timing: slots
     60..120 us, write-0 low 60..120 us, write-1 low 1..15 us, recovery >= 1 us, and the master
     sampling the read slots before the slave's 15 us data-valid time runs out."""
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    cocotb.start_soon(Clock(dut.clk, CLK_PS, unit="ps").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
@@ -1380,7 +1387,7 @@ async def test_12_manchester_codec_loopback(dut):
     - Lane 1 (`manchester_rx.pasm`): receives looped-back Manchester waveform on ui_in[4] and decodes 0x73!
     - Also verifies every bit contains a legal IEEE 802.3 mid-bit Manchester transition!
     """
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    cocotb.start_soon(Clock(dut.clk, CLK_PS, unit="ps").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
@@ -1420,7 +1427,7 @@ async def test_13_usb_ls_8byte_hid_keyboard_report(dut):
         `[0x02 (Left Shift), 0x00, 0x0B ('H'), 0x00, 0x00, 0x00, 0x00, 0x00]`
         + hardware 16-bit CRC16 (`residue == 0xB001`) + NRZI + bit-stuffing + EOP!
     """
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    cocotb.start_soon(Clock(dut.clk, CLK_PS, unit="ps").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
@@ -1479,7 +1486,7 @@ async def test_14_4lane_simultaneous_kitchen_sink(dut):
       - Lane 2: open-drain I2C master at 100 kHz, write to address 0x3F (0x7E), on uio[0..1]
       - Lane 3: full-duplex SPI master, mode 0 (MOSI 0xB4, MISO 0x2D) on uio[4..6]
     """
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    cocotb.start_soon(Clock(dut.clk, CLK_PS, unit="ps").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
@@ -1579,7 +1586,7 @@ async def test_15_ethernet_10baset_udp_pcap(dut):
         to Lane 3 (`uio[5:4]`, zero bus contention!) which reads `CRC_LO/HI/B2/B3`, complements,
         emits the 4-byte hardware CRC-32 FCS in differential Manchester, and terminates with TP_IDL!
     """
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    cocotb.start_soon(Clock(dut.clk, CLK_PS, unit="ps").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
@@ -1679,7 +1686,7 @@ async def test_16_live_streaming_10baset_ethernet(dut):
     - Lane 2 Manchester-encodes all 60 dynamic bytes @ exact 25.000 cyc/half-bit while computing
       live hardware IEEE 802.3 CRC-32, then hands off seamlessly to Lane 3 for the 4-byte FCS + TP_IDL!
     """
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    cocotb.start_soon(Clock(dut.clk, CLK_PS, unit="ps").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
@@ -1883,7 +1890,7 @@ async def test_17_can20_open_drain_frame(dut):
     data 0xFF, goes out with the receiver offline: no ACK (HOST_TX = 1). Checks every bus edge is on
     the 100-cycle bit grid, the stuffing (through the CRC, not after it), the CRC-15, and that the
     CRC delimiter, ACK delimiter and 7 EOF bits are recessive."""
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    cocotb.start_soon(Clock(dut.clk, CLK_PS, unit="ps").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
@@ -1925,7 +1932,7 @@ async def test_18_ethernet_rx_to_uart_bridge(dut):
       magic residue `0xDEBB20E3`, asserts CRC_OK (`uo_out[0]=1`), publishes `'J'` (`0x4A`) to `HOST_TX`,
       and fires `EVTOUT 1` to trigger Lane 1 (`mitm_injector.pasm` / bridge pulse on `uo_out[4]`)!
     """
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    cocotb.start_soon(Clock(dut.clk, CLK_PS, unit="ps").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
@@ -2206,7 +2213,7 @@ async def test_19_swd_host_reads_rp2040_dpidr(dut):
     behavioural multidrop SW-DPs sharing the wire (RP2040 core 0, core 1, rescue DP): line reset,
     SWD-to-dormant, dormant-to-SWD selection alert + activation, line reset, TARGETSEL core 0,
     then a DPIDR read; also an AP read answered WAIT. Checks bus contention every cycle."""
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    cocotb.start_soon(Clock(dut.clk, CLK_PS, unit="ps").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
@@ -2260,7 +2267,7 @@ async def test_19_swd_host_reads_rp2040_dpidr(dut):
 @cocotb.test()
 async def test_output_crossbar_all_routes(dut):
     """Every physical output must carry both levels from each of the 16 logical sources."""
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    cocotb.start_soon(Clock(dut.clk, CLK_PS, unit="ps").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()

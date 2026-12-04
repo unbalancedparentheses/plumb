@@ -64,6 +64,10 @@ make jitter-sweep
 # Synthesize to IHP 130nm standard cells, with typical and slow-corner timing
 make synth-ihp
 
+# Timing of the routed netlist: STA with its parasitics at slow/typ/fast, then the tests on
+# the SDF-annotated netlist at 50 MHz (docs/TIMING_GL.md; gl-timed-full runs all tests)
+make gl-timed
+
 # Check every competition deliverable
 make submission-check
 
@@ -98,6 +102,7 @@ against the Lean model and independent decoders; see the write-up for which are 
 - [CHANGELOG.md](./CHANGELOG.md) — Chronological engineering log of ideas, architecture pivots, bugs caught mechanically, and verification milestones.
 - [docs/WRITEUP.md](./docs/WRITEUP.md) — Competition technical write-up with embedded SVG logic-analyzer waveforms, proof chain, and AI disclosure.
 - [docs/layout/](./docs/layout/) — **Routed IHP 130nm CMOS5L GDS Sign-Off:** real die-shot PNG (`gds_render.png`), post-layout `metrics.json` (0 DRC, 0 LVS, 0 antenna, `+1.913 ns` slow / `+6.771 ns` typ setup slack @ 50 MHz), cell breakdown, and Verilator lint log.
+- [docs/TIMING_GL.md](./docs/TIMING_GL.md) — **Routed-netlist timing:** OpenSTA on the routed netlist + SPEF (Fmax 55.3 MHz slow / 86.6 MHz typ / 131.5 MHz fast; 50 MHz met at every corner, 60 MHz at typ and fast only), and all 22 cocotb tests on the SDF-annotated routed netlist in Lean lockstep: 66/66 runs pass (slow 50 MHz, slow 60 MHz, fast 50 MHz), 0 setup/hold violations on 4,808 flip-flops (`make gl-timed`).
 - [docs/VERIFICATION.md](./docs/VERIFICATION.md) — Complete verification report (87+ audited Lean theorems, 21 cocotb tests incl. post-layout power-aware `GL_TEST`, 100k-cycle ISA coverage matrix, routed IHP 130nm CMOS5L GDS/STA/DRC/LVS/Precheck, Yosys SAT, SymbiYosys IC3/PDR, FPGA P&R).
 - [docs/JITTER.md](./docs/JITTER.md) — Receive margin under frequency error, jitter, duty-cycle distortion and glitches for every receiver, against the protocol specs, with plots.
 - [docs/info.md](./docs/info.md) — Tiny Tapeout datasheet & pinout table.

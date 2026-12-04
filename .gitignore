@@ -6,6 +6,7 @@ build/
 obj_dir/
 sim_build/
 sim_build_gate/
+sim_build_timed/
 plumb_formal/
 *.vcd
 *.fst

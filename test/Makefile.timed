@@ -1,0 +1,18 @@
+# Timed gate-level simulation of the routed netlist (Icarus + SDF back-annotation).
+# Driven by test/run_timed_gl.sh, which fetches the inputs and sets the variables below:
+#   NETLIST  routed netlist (layout-cb02e83)        PDK_V    dir with the IHP cell Verilog
+#   SDF      Icarus-ready SDF (sdf_for_icarus.py)   MONITOR  generated setup/hold monitor
+#   CORNER   build tag (slow / typ / fast)
+
+SIM = icarus
+TOPLEVEL_LANG = verilog
+TOPLEVEL = tb_timed
+COCOTB_TEST_MODULES = test_plumb
+SIM_BUILD = sim_build_timed/$(CORNER)
+
+VERILOG_SOURCES = $(PDK_V)/sg13cmos5l_udp.v $(PDK_V)/sg13cmos5l_stdcell.v \
+                  $(NETLIST) $(MONITOR) $(CURDIR)/tb_timed.v
+
+COMPILE_ARGS += -g2012 -gspecify -ginterconnect -DTIMING_MONITOR -DSDF_FILE=\"$(SDF)\"
+
+include $(shell cocotb-config --makefiles)/Makefile.sim

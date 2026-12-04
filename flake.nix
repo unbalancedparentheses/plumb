@@ -69,6 +69,7 @@
               nextpnr
               trellis      # ecppll / ecppack: ULX3S PLL and bitstreams
               openfpgaloader
+              openroad     # OpenSTA (`sta`): routed-netlist timing + SDF (test/run_timed_gl.sh)
               pythonEnv
             ];
             shellHook = ''
