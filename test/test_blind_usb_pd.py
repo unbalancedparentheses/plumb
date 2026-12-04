@@ -19,6 +19,7 @@ from test_plumb import (
     LockstepHarness,
     encode_stream_spi_word_cycles,
     make_host_rx_cmd,
+    make_in_xbar_cmd,
     make_lane_en_cmd,
     make_stream_en_cmd,
 )
@@ -193,5 +194,108 @@ async def test_blind_usb_pd_source_caps(dut):
             assert d["release"] - d["trailing"] == (104 if d["level"] == 0 else 268)
             assert await h.read_host_tx(2) == i + 1
         dut._log.info(f"PASS test_blind_usb_pd_source_caps ({h.cycle} cycles in lockstep with Lean)")
+    finally:
+        h.close()
+
+
+def bmc_wave(bits: List[int], ui: int, start_level: int = 0) -> List[int]:
+    """Far-end BMC transmitter: per-cycle CC levels for `bits` (half bits floor(ui/2)), with the
+    driven low lead-in, the trailing edge, 1 UI high if needed, and a 60-cycle low hold."""
+    half = ui // 2
+    lvl = start_level
+    w = [0] * 30  # drive low before the first edge
+    lvl = 0
+    for b in bits:
+        lvl ^= 1
+        if b:
+            w += [lvl] * half
+            lvl ^= 1
+            w += [lvl] * (ui - half)
+        else:
+            w += [lvl] * ui
+    lvl ^= 1  # trailing edge
+    if lvl:
+        w += [1] * ui
+    w += [0] * 60
+    return w
+
+
+def goodcrc(msg_id: int) -> bytes:
+    return pd_header(1, 0, msg_id, power_role=0, data_role=0).to_bytes(2, "little")
+
+
+async def frame_with_reply(h, msg: bytes, reply: List[int], gap: int, idle: int, wait: int) -> int:
+    """Send `msg` with GoodCRC reception requested; the far end mirrors our CC while we drive,
+    leaves CC at `idle` otherwise, and starts `reply` (per-cycle levels) `gap` cycles after our
+    release. Returns lane 0's HOST_TX."""
+    await h.send_cmd(make_host_rx_cmd(1, 0x01))   # request GoodCRC reception for this frame
+    for b in [len(msg)] + list(msg[:3]):
+        await h.send_cmd(make_host_rx_cmd(3, b))
+    cycles = FIRST_EDGE + UI * (84 + 10 * len(msg) + 45 + 3) + 400 + gap + len(reply) + wait
+    ui = schedule(msg, 0, cycles)
+    cc, drove, release = idle, False, None
+    trace = []
+    for c in range(cycles):
+        if release is not None and 0 <= c - release - gap < len(reply):
+            far = reply[c - release - gap]
+        else:
+            far = idle
+        _, uio_o, uio_oe = await h.step(1, ui[c], (cc if drove else far) & 1)
+        drove = bool(uio_oe & 1)
+        cc = uio_o & 1
+        trace.append((uio_oe & 1, cc))
+        if drove:
+            release = None
+        elif release is None and c > FIRST_EDGE + 100:
+            release = c
+    d = bmc_decode(trace)
+    assert d["bits"] == wire_bits(msg), "transmitted frame differs from the reference encoder"
+    assert pd_parse(d["bits"]) == msg
+    return await h.read_host_tx(0)
+
+
+@cocotb.test()
+async def test_blind_usb_pd_goodcrc(dut):
+    """GoodCRC reception (lanes 0 and 1): the far end answers each Source_Capabilities with a
+    GoodCRC carrying the MessageID, at 301, 329 and 272 kbit/s, with CC idle low or high
+    between frames. A good reply reports header bits 11..8 = MessageID << 1; a reply with one
+    flipped CRC bit, a reply cut before EOP, and no reply report 0xFF. The transmitted frames are
+    still checked bit for bit."""
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    h = LockstepHarness(dut)
+    try:
+        await h.reset()
+        await h.load_pasm(0, "blind_usb_power_delivery_rx.pasm")
+        await h.load_pasm(1, "blind_usb_power_delivery_sop.pasm")
+        await h.load_pasm(2, "blind_usb_power_delivery_phy.pasm")
+        await h.load_pasm(3, "blind_usb_power_delivery.pasm")
+        for pin in range(4):
+            await h.send_cmd(make_in_xbar_cmd(4 + pin, 8))   # lane 1 inputs <- uio_in[0] (CC)
+        await h.send_cmd(make_stream_en_cmd(True))
+        await h.send_cmd(make_lane_en_cmd(0b1111))
+        caps = [fixed_pdo(5000, 3000)]
+        cases = [
+            # (msg id, far-end UI, idle level, gap, reply bits modifier, expected HOST_TX)
+            (0, 166, 0, 2000, None, 0x00),
+            (1, 152, 1, 500, None, 0x02),
+            (2, 184, 0, 9000, None, 0x04),
+            (3, 166, 0, 2000, "crc", 0xFF),
+            (4, 166, 1, 2000, "cut", 0xFF),
+            (5, 166, 0, 0, "none", 0xFF),
+            (7, 166, 0, 3000, None, 0x0E),
+        ]
+        for mid, ui_far, idle, gap, mod, want in cases:
+            msg = source_caps(caps, mid)
+            bits = wire_bits(goodcrc(mid))
+            if mod == "crc":
+                bits[64 + 20 + 30] ^= 1          # one bit inside the CRC symbols
+            if mod == "cut":
+                bits = bits[:-5]                 # no EOP
+            reply = [] if mod == "none" else bmc_wave(bits, ui_far)
+            wait = 60000 if mod == "none" else 3000
+            got = await frame_with_reply(h, msg, reply, gap, idle, wait)
+            dut._log.info(f"MessageID {mid}, far end UI {ui_far}, {mod or 'good'}: HOST_TX 0x{got:02x}")
+            assert got == want, f"lane 0 reported 0x{got:02x}, expected 0x{want:02x}"
+        dut._log.info(f"PASS test_blind_usb_pd_goodcrc ({h.cycle} cycles in lockstep with Lean)")
     finally:
         h.close()
