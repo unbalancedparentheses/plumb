@@ -219,6 +219,94 @@ theorem frames_step (ws : List (BitVec 32)) (st : ChipState) (hc : st.cfgBitCnt 
     exact ih _ rfl rfl
 
 -- ============================================================================
+-- The 10BASE-T serializer through configuration frames
+-- ============================================================================
+
+theorem specRunEth_append (S : ChipStateEth) (a b : List (BitVec 8 × BitVec 8)) :
+    specRunEth S (a ++ b) = specRunEth (specRunEth S a) b := by
+  induction a generalizing S with
+  | nil => rfl
+  | cons x a ih => obtain ⟨u, v⟩ := x; exact ih _
+
+/-- The serializer at its reset value stays there unless SPI command `0x9` commits. -/
+theorem ethTxStep_zero (run c : Bool) (d : BitVec 18) (sr : Bool) (le v : BitVec 4)
+    (d0 d1 d2 d3 : BitVec 8) (hc : c = false) : ethTxStep 0#83 run c d sr le v d0 d1 d2 d3 = 0#83 := by
+  subst hc
+  simp only [ethTxStep, Bool.false_eq_true, ↓reduceIte, BitVec.reduceExtractLsb', BitVec.reduceBEq,
+    Bool.not_false, Bool.or_true, BitVec.reduceAppend]
+
+/-- One bit of a configuration frame (two cycles) leaves a serializer at reset at reset, unless it
+    is the last bit of a word whose command is `0x9`. -/
+theorem eth_pair (S : ChipStateEth) (m : BitVec 1) (hz : S.eth = 0#83)
+    (h : (S.chip.cfgBitCnt == 31#5 &&
+      BitVec.extractLsb' 28 4 (BitVec.extractLsb' 0 31 S.chip.cfgShift ++ m) == 9#4) = false) :
+    (specRunEth S [(cfgIn false m, 0#8), (cfgIn true m, 0#8)]).eth = 0#83 := by
+  obtain ⟨st, e⟩ := S
+  simp only at hz h
+  subst hz
+  simp only [specRunEth, stepChipEth, Bool.not_true, Bool.false_eq_true, ↓reduceIte, ethTxNext]
+  rw [ethTxStep_zero _ _ _ _ _ _ _ _ _ _ (by simp [cfgIn_mode, cfgIn_sclk])]
+  apply ethTxStep_zero
+  simp only [stepChip, cfgIn_mode, cfgIn_sclk, cfgIn_mosi, Bool.not_true, Bool.false_eq_true,
+    ↓reduceIte, Bool.true_or, Bool.and_false, Bool.false_and, Bool.and_true, Bool.not_false,
+    Bool.true_and]
+  simpa using h
+
+theorem eth_bits (ms : List (BitVec 1)) : ∀ (S : ChipStateEth) (st : ChipState) (p : Bool)
+    (sh : BitVec 32) (c : Nat), S.chip = setCfg st p sh (BitVec.ofNat 5 c) → c + ms.length ≤ 31 →
+    S.eth = 0#83 → (specRunEth S (bitsIns ms)).eth = 0#83 := by
+  induction ms with
+  | nil => intro S _ _ _ _ _ _ hz; exact hz
+  | cons m ms ih =>
+    intro S st p sh c hS hc hz
+    simp only [List.length_cons] at hc
+    rw [bitsIns, show ∀ (x y : BitVec 8 × BitVec 8) l, x :: y :: l = [x, y] ++ l from fun _ _ _ => rfl,
+      specRunEth_append]
+    have hcnt : (S.chip.cfgBitCnt == 31#5) = false := by
+      rw [hS]; exact ofNat5_ne31 c (by omega)
+    refine ih _ st true (BitVec.extractLsb' 0 31 sh ++ m) (c + 1) ?_ (by omega)
+      (eth_pair S m hz (by rw [hcnt, Bool.false_and]))
+    rw [specRunEth_chip, hS, bit_step _ _ (ofNat5_ne31 c (by omega))]
+    simp only [setCfg_setCfg]
+    rw [show (setCfg st p sh (BitVec.ofNat 5 c)).cfgBitCnt = BitVec.ofNat 5 c from rfl, ofNat_succ5]
+    rfl
+
+/-- **One configuration frame.** Between frames, a word whose command is not `0x9` leaves a
+    serializer at its reset value there. -/
+theorem eth_frame (S : ChipStateEth) (w : BitVec 32) (hc : S.chip.cfgBitCnt = 0#5)
+    (hs : S.chip.cfgShift = 0#32) (hz : S.eth = 0#83)
+    (hw : (BitVec.extractLsb' 28 4 w == 9#4) = false) :
+    (specRunEth S (frameIns w)).eth = 0#83 := by
+  have hst : S.chip = setCfg S.chip S.chip.cfgPrevClk 0#32 (BitVec.ofNat 5 0) := by
+    obtain ⟨st, e⟩ := S; cases st; simp_all [setCfg]
+  rw [frameIns, wordBits, bitsIns_append, specRunEth_append]
+  have h1 := eth_bits (hiBits w) S S.chip S.chip.cfgPrevClk 0#32 0 hst (by simp [hiBits]) hz
+  have h2 : (specRunEth S (bitsIns (hiBits w))).chip =
+      setCfg S.chip true (pushBits 0#32 (hiBits w)) (BitVec.ofNat 5 31) := by
+    rw [specRunEth_chip, hst, hiBits, bits_step _ _ _ _ _ 0 (by simp), ← hiBits]
+    rfl
+  refine eth_pair _ _ h1 ?_
+  rw [h2]
+  show ((BitVec.ofNat 5 31 == 31#5) &&
+    BitVec.extractLsb' 28 4 (BitVec.extractLsb' 0 31 (pushBits 0#32 (hiBits w)) ++
+      BitVec.extractLsb' 0 1 w) == 9#4) = false
+  rw [pushBits_hiBits, hw, Bool.and_false]
+
+/-- A sequence of frames, none with command `0x9`, leaves a serializer at reset at reset. -/
+theorem eth_frames (ws : List (BitVec 32)) (S : ChipStateEth) (hc : S.chip.cfgBitCnt = 0#5)
+    (hs : S.chip.cfgShift = 0#32) (hz : S.eth = 0#83)
+    (hw : ∀ w ∈ ws, (BitVec.extractLsb' 28 4 w == 9#4) = false) :
+    (specRunEth S (ws.flatMap frameIns)).eth = 0#83 := by
+  induction ws generalizing S with
+  | nil => exact hz
+  | cons w ws ih =>
+    rw [List.flatMap_cons, specRunEth_append]
+    have hchip : (specRunEth S (frameIns w)).chip = hostCmdEffect S.chip w := by
+      rw [specRunEth_chip, frame_step _ w hc hs]
+    exact ih _ (by rw [hchip]; rfl) (by rw [hchip]; rfl)
+      (eth_frame S w hc hs hz (hw w (by simp))) (fun w' hw' => hw w' (by simp [hw']))
+
+-- ============================================================================
 -- Host command words (`firmware/rp2350_loader.py`, docs/ISA.md "host SPI protocol")
 -- ============================================================================
 
@@ -345,7 +433,9 @@ theorem rtl_load_program (lane : BitVec 2) (prog : List (BitVec 16)) (hlen : pro
     Rel (programLoaded {} lane prog)
       (rtlRun (initDesignState plumbDesign) ((loadProgramWords lane prog).flatMap frameIns)) := by
   rw [← load_program {} lane prog hlen rfl rfl]
-  exact chip_refines _
+  have h := (chip_refines ((loadProgramWords lane prog).flatMap frameIns)).chip
+  rw [specRunEth_chip] at h
+  exact h
 
 /-- **The words the host sends to start `uart_tx` on lane 0 with byte `b` queued**: the program
     (`load_program(0, uart_tx)`), the byte for FIFO 0, then `start_lanes(0b0001)` (soft reset,
@@ -418,6 +508,30 @@ theorem uartTx_load (b : BitVec 8) : specRun {} (uartTxLoadStream b) = uartTxLoa
     load_program_state]
   simp only [List.foldl_cons, List.foldl_nil, hostCmdEffect_hostRx0, hostCmdEffect_softReset,
     hostCmdEffect_laneEn]
+  rfl
+
+/-- The load stream never sends command `0x9`, so the serializer is still at its reset value
+    (disabled) at the end of it. -/
+theorem uartTx_load_eth (b : BitVec 8) : (specRunEth {} (uartTxLoadStream b)).eth = 0#83 := by
+  refine eth_frames _ _ rfl rfl rfl ?_
+  intro w hw
+  simp only [uartTxLoadWords, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hw
+  rcases hw with hw | rfl | rfl | rfl
+  · simp only [loadProgramWords, List.mem_mapIdx] at hw
+    obtain ⟨i, _, rfl⟩ := hw
+    simp only [imemCmd]
+    have : BitVec.extractLsb' 28 4 (0x1#4 ++ 0#2 ++ (0#2 : BitVec 2) ++ 0#2 ++
+        BitVec.ofNat 6 i ++ uartTx[i]) = 0x1#4 := by bv_bits
+    rw [this]; rfl
+  · rw [(hostRxCmd_decode 0#2 b).1]; rfl
+  · rfl
+  · rfl
+
+/-- After the load stream the RTL's serializer register holds its reset value. -/
+theorem rtl_uartTx_load_eth (b : BitVec 8) :
+    ethOffReg (rtlRun (initDesignState plumbDesign) (uartTxLoadStream b)) := by
+  unfold ethOffReg
+  rw [(chip_refines _).eth, uartTx_load_eth]
   rfl
 
 theorem uartTxImem_read (pc : BitVec 6) : readIMem uartTxImem pc = romOf uartTx pc := by
@@ -520,7 +634,10 @@ theorem rtlRunN_prefix (l : List (BitVec 8 × BitVec 8)) (run : Nat → BitVec 8
   | nil => simp [withPrefix, rtlRun]
   | cons x l ih =>
     obtain ⟨u, v⟩ := x
-    rw [List.length_cons, show l.length + 1 + n = (l.length + n) + 1 by omega]
+    have h0 : withPrefix ((u, v) :: l) run 0 = (u, v) := rfl
+    have hs : (fun k => withPrefix ((u, v) :: l) run (k + 1)) = withPrefix l run := rfl
+    rw [List.length_cons, show l.length + 1 + n = (l.length + n) + 1 by omega, rtlRunN.eq_2, h0, hs,
+      rtlRun.eq_2]
     exact ih _
 
 theorem rtlOut_prefix (l : List (BitVec 8 × BitVec 8)) (run : Nat → BitVec 8 × BitVec 8)
@@ -601,12 +718,14 @@ theorem rtl_uartTx_from_reset (b : BitVec 8) (run : Nat → BitVec 8 × BitVec 8
   intro t ht
   obtain ⟨hrom, hen, hsel, hl, hse, hh, hv⟩ := uartTxLoaded_ready b
   obtain ⟨hs, hf, -⟩ := chip_uartTx_boot run hrun _ hrom hen hsel hl hse
-  have hR := chip_refines (uartTxLoadStream b)
-  rw [uartTx_load] at hR
+  have hR := (chip_refines (uartTxLoadStream b)).chip
+  rw [specRunEth_chip] at hR
+  have hoff := rtl_uartTx_load_eth b
+  rw [show ({} : ChipStateEth).chip = {} from rfl, uartTx_load] at hR
   rw [show uartTxFrameStart + t = (uartTxLoadStream b).length + (6 + t) by
     rw [uartTxLoadStream_length]; unfold uartTxFrameStart; omega, rtlOut_prefix, rtlOut_add]
   exact rtl_uartTx_frame b (fun k => run (k + 6)) (fun k => hrun _) _ _ (run_rel_N run _ _ hR 6)
-    hs (by rw [hf]; exact hh) (by rw [hf]; exact hv) t ht
+    (run_eth_off run hrun _ _ hR hoff 6) hs (by rw [hf]; exact hh) (by rw [hf]; exact hv) t ht
 
 /-- **The line while `uart_tx` boots, on the RTL's pin.** Same stream as `rtl_uartTx_from_reset`.
     On the first run-mode cycle (cycle 1088) `uo_out[0]` is 0, lane 0's reset output value, since
@@ -619,10 +738,12 @@ theorem rtl_uartTx_boot_line (b : BitVec 8) (run : Nat → BitVec 8 × BitVec 8)
           (1088 + t)).bvs 8 "uo_out") = if t = 0 then 0#1 else 1#1 := by
   intro t ht
   obtain ⟨hrom, hen, hsel, hl, -, -, -⟩ := uartTxLoaded_ready b
-  have hR := chip_refines (uartTxLoadStream b)
-  rw [uartTx_load] at hR
+  have hR := (chip_refines (uartTxLoadStream b)).chip
+  rw [specRunEth_chip] at hR
+  have hoff := rtl_uartTx_load_eth b
+  rw [show ({} : ChipStateEth).chip = {} from rfl, uartTx_load] at hR
   rw [show 1088 + t = (uartTxLoadStream b).length + t by rw [uartTxLoadStream_length],
-    rtlOut_prefix, rtl_uo_eq run hrun _ _ hR t,
+    rtlOut_prefix, rtl_uo_eq run hrun _ _ hR hoff t,
     chip_uo_eq_runF (romOf uartTx) run hrun _ hen hrom hsel t 0 (by omega), hl]
   exact uartTx_boot_pin _ t ht
 

@@ -26,6 +26,7 @@ module PlumbCore (
   logic cfg_prev_clk;
   logic [30:0] cfg_shift;
   logic [4:0] cfg_bit_cnt;
+  logic [82:0] eth_st;
   logic cfg_mode;
   logic cfg_sclk;
   logic cfg_mosi;
@@ -164,56 +165,180 @@ module PlumbCore (
   logic [15:0] _sl_89;
   logic [15:0] u_out_xbar_out;
   logic [15:0] u_oe_xbar_out;
-  logic [7:0] _sl_90;
-  logic [7:0] _sl_91;
-  logic [7:0] _sl_92;
-  logic [31:0] _sl_93;
-  logic [3:0] _sl_94;
-  logic [3:0] _sl_95;
-  logic [3:0] _sl_96;
-  logic [3:0] _sl_97;
+  logic [82:0] u_eth_next_state;
+  logic [31:0] _sl_90;
+  logic [71:0] _sl_91;
+  logic [71:0] _sl_92;
+  logic [71:0] _sl_93;
+  logic [71:0] _sl_94;
+  logic [71:0] _sl_95;
+  logic [71:0] _sl_96;
+  logic [71:0] _sl_97;
   logic [71:0] _sl_98;
-  logic [71:0] _sl_99;
-  logic [71:0] _sl_100;
-  logic [71:0] _sl_101;
-  logic [71:0] _sl_102;
-  logic [71:0] _sl_103;
-  logic [71:0] _sl_104;
-  logic [71:0] _sl_105;
-  logic [71:0] _sl_106;
-  logic [31:0] _sl_107;
-  logic [31:0] _sl_108;
-  logic [31:0] _sl_109;
-  logic [71:0] _sl_110;
-  logic [31:0] _sl_111;
-  logic [31:0] _sl_112;
-  logic [31:0] _sl_113;
+  logic [7:0] _sl_99;
+  logic [7:0] _sl_100;
+  logic [7:0] _sl_101;
+  logic [31:0] _sl_102;
+  logic [3:0] _sl_103;
+  logic [3:0] _sl_104;
+  logic [3:0] _sl_105;
+  logic [3:0] _sl_106;
+  logic [82:0] _sl_107;
+  logic [82:0] _sl_108;
+  logic [82:0] _sl_109;
+  logic [82:0] _sl_110;
+  logic [71:0] _sl_111;
+  logic [71:0] _sl_112;
+  logic [71:0] _sl_113;
   logic [71:0] _sl_114;
-  logic [31:0] _sl_115;
-  logic [31:0] _sl_116;
-  logic [31:0] _sl_117;
-  logic [71:0] _sl_118;
-  logic [31:0] _sl_119;
-  logic [31:0] _sl_120;
-  logic [31:0] _sl_121;
-  logic [31:0] _sl_122;
-  logic [31:0] _sl_123;
-  logic [31:0] _sl_124;
-  logic [31:0] _sl_125;
-  logic [31:0] _sl_126;
-  logic [31:0] _sl_127;
-  logic [31:0] _sl_128;
-  logic [31:0] _sl_129;
-  logic [31:0] _sl_130;
-  logic [31:0] _sl_131;
-  logic [15:0] _sl_132;
-  logic [71:0] _sl_133;
-  logic [71:0] _sl_134;
-  logic [71:0] _sl_135;
-  logic [71:0] _sl_136;
-  logic [15:0] _sl_137;
-  logic [15:0] _sl_138;
-  logic [15:0] _sl_139;
+  logic [15:0] _sl_115;
+  logic [82:0] _sl_116;
+  logic [82:0] _sl_117;
+  logic [82:0] _sl_118;
+  logic [82:0] _sl_119;
+  logic [82:0] _sl_120;
+  logic [82:0] _sl_121;
+  logic [82:0] _sl_122;
+  logic [82:0] _sl_123;
+  logic [82:0] _sl_124;
+  logic [71:0] _sl_125;
+  logic [71:0] _sl_126;
+  logic [71:0] _sl_127;
+  logic [71:0] _sl_128;
+  logic [15:0] _sl_129;
+  logic [82:0] _sl_130;
+  logic [82:0] _sl_131;
+  logic [82:0] _sl_132;
+  logic [82:0] _sl_133;
+  logic [82:0] _sl_134;
+  logic [82:0] _sl_135;
+  logic [82:0] _sl_136;
+  logic [82:0] _sl_137;
+  logic [71:0] _sl_138;
+  logic [71:0] _sl_139;
+  logic [71:0] _sl_140;
+  logic [71:0] _sl_141;
+  logic [15:0] _sl_142;
+  logic [82:0] _sl_143;
+  logic [71:0] _sl_144;
+  logic [71:0] _sl_145;
+  logic [71:0] _sl_146;
+  logic [71:0] _sl_147;
+  logic [15:0] _sl_148;
+  logic [82:0] _sl_149;
+  logic [82:0] _sl_150;
+  logic [82:0] _sl_151;
+  logic [82:0] _sl_152;
+  logic [82:0] _sl_153;
+  logic [82:0] _sl_154;
+  logic [82:0] _sl_155;
+  logic [82:0] _sl_156;
+  logic [71:0] _sl_157;
+  logic [71:0] _sl_158;
+  logic [71:0] _sl_159;
+  logic [71:0] _sl_160;
+  logic [15:0] _sl_161;
+  logic [71:0] _sl_162;
+  logic [71:0] _sl_163;
+  logic [71:0] _sl_164;
+  logic [71:0] _sl_165;
+  logic [15:0] _sl_166;
+  logic [82:0] _sl_167;
+  logic [82:0] _sl_168;
+  logic [82:0] _sl_169;
+  logic [82:0] _sl_170;
+  logic [82:0] _sl_171;
+  logic [82:0] _sl_172;
+  logic [82:0] _sl_173;
+  logic [82:0] _sl_174;
+  logic [71:0] _sl_175;
+  logic [71:0] _sl_176;
+  logic [71:0] _sl_177;
+  logic [71:0] _sl_178;
+  logic [15:0] _sl_179;
+  logic [71:0] _sl_180;
+  logic [71:0] _sl_181;
+  logic [71:0] _sl_182;
+  logic [71:0] _sl_183;
+  logic [82:0] _sl_184;
+  logic [82:0] _sl_185;
+  logic [82:0] _sl_186;
+  logic [82:0] _sl_187;
+  logic [71:0] _sl_188;
+  logic [71:0] _sl_189;
+  logic [71:0] _sl_190;
+  logic [71:0] _sl_191;
+  logic [15:0] _sl_192;
+  logic [82:0] _sl_193;
+  logic [71:0] _sl_194;
+  logic [71:0] _sl_195;
+  logic [71:0] _sl_196;
+  logic [71:0] _sl_197;
+  logic [15:0] _sl_198;
+  logic [71:0] _sl_199;
+  logic [71:0] _sl_200;
+  logic [71:0] _sl_201;
+  logic [71:0] _sl_202;
+  logic [15:0] _sl_203;
+  logic [82:0] _sl_204;
+  logic [71:0] _sl_205;
+  logic [71:0] _sl_206;
+  logic [71:0] _sl_207;
+  logic [71:0] _sl_208;
+  logic [15:0] _sl_209;
+  logic [71:0] _sl_210;
+  logic [71:0] _sl_211;
+  logic [71:0] _sl_212;
+  logic [71:0] _sl_213;
+  logic [15:0] _sl_214;
+  logic [71:0] _sl_215;
+  logic [71:0] _sl_216;
+  logic [71:0] _sl_217;
+  logic [71:0] _sl_218;
+  logic [15:0] _sl_219;
+  logic [71:0] _sl_220;
+  logic [71:0] _sl_221;
+  logic [71:0] _sl_222;
+  logic [71:0] _sl_223;
+  logic [15:0] _sl_224;
+  logic [71:0] _sl_225;
+  logic [71:0] _sl_226;
+  logic [71:0] _sl_227;
+  logic [71:0] _sl_228;
+  logic [71:0] _sl_229;
+  logic [31:0] _sl_230;
+  logic [31:0] _sl_231;
+  logic [31:0] _sl_232;
+  logic [71:0] _sl_233;
+  logic [31:0] _sl_234;
+  logic [31:0] _sl_235;
+  logic [31:0] _sl_236;
+  logic [71:0] _sl_237;
+  logic [31:0] _sl_238;
+  logic [31:0] _sl_239;
+  logic [31:0] _sl_240;
+  logic [71:0] _sl_241;
+  logic [31:0] _sl_242;
+  logic [31:0] _sl_243;
+  logic [31:0] _sl_244;
+  logic [31:0] _sl_245;
+  logic [31:0] _sl_246;
+  logic [31:0] _sl_247;
+  logic [31:0] _sl_248;
+  logic [31:0] _sl_249;
+  logic [31:0] _sl_250;
+  logic [31:0] _sl_251;
+  logic [31:0] _sl_252;
+  logic [31:0] _sl_253;
+  logic [31:0] _sl_254;
+  logic [15:0] _sl_255;
+  logic [71:0] _sl_256;
+  logic [71:0] _sl_257;
+  logic [71:0] _sl_258;
+  logic [71:0] _sl_259;
+  logic [15:0] _sl_260;
+  logic [15:0] _sl_261;
+  logic [15:0] _sl_262;
   assign _sl_0 = lane0_st;
   assign _sl_1 = lane1_st;
   assign _sl_2 = lane2_st;
@@ -304,81 +429,204 @@ module PlumbCore (
   assign _sl_87 = u_in_xbar_out;
   assign _sl_88 = u_in_xbar_out;
   assign _sl_89 = u_in_xbar_out;
-  assign _sl_90 = ui_in;
-  assign cfg_mode = ((_sl_90[7:7]) == (1'd1));
-  assign _sl_91 = ui_in;
-  assign cfg_sclk = ((_sl_91[6:6]) == (1'd1));
-  assign _sl_92 = ui_in;
-  assign cfg_mosi = _sl_92[5:5];
+  assign _sl_90 = cfg_next_w;
+  assign _sl_91 = lane3_st;
+  assign _sl_92 = lane2_st;
+  assign _sl_93 = lane1_st;
+  assign _sl_94 = lane0_st;
+  assign _sl_95 = lane0_st;
+  assign _sl_96 = lane1_st;
+  assign _sl_97 = lane2_st;
+  assign _sl_98 = lane3_st;
+  assign _sl_99 = ui_in;
+  assign cfg_mode = ((_sl_99[7:7]) == (1'd1));
+  assign _sl_100 = ui_in;
+  assign cfg_sclk = ((_sl_100[6:6]) == (1'd1));
+  assign _sl_101 = ui_in;
+  assign cfg_mosi = _sl_101[5:5];
   assign spi_active = ((cfg_mode) | (stream_en));
   assign cfg_rising = ((((spi_active) & (cfg_sclk))) & ((!(cfg_prev_clk))));
   assign cfg_next_w = {cfg_shift, cfg_mosi};
   assign word_done = ((cfg_rising) & (((cfg_bit_cnt) == (5'd31))));
-  assign _sl_93 = cfg_next_w;
-  assign cfg_opcode = _sl_93[31:28];
+  assign _sl_102 = cfg_next_w;
+  assign cfg_opcode = _sl_102[31:28];
   assign cfg_commit = ((cfg_mode) & (word_done));
   assign push_commit = ((word_done) & (((cfg_opcode) == (4'd5))));
   assign soft_rst = ((cfg_commit) & (((cfg_opcode) == (4'd6))));
-  assign _sl_94 = lane_en;
-  assign en0 = (((!(cfg_mode))) & (((_sl_94[0:0]) == (1'd1))));
-  assign _sl_95 = lane_en;
-  assign en1 = (((!(cfg_mode))) & (((_sl_95[1:1]) == (1'd1))));
-  assign _sl_96 = lane_en;
-  assign en2 = (((!(cfg_mode))) & (((_sl_96[2:2]) == (1'd1))));
-  assign _sl_97 = lane_en;
-  assign en3 = (((!(cfg_mode))) & (((_sl_97[3:3]) == (1'd1))));
+  assign _sl_103 = lane_en;
+  assign en0 = (((!(cfg_mode))) & (((_sl_103[0:0]) == (1'd1))));
+  assign _sl_104 = lane_en;
+  assign en1 = (((!(cfg_mode))) & (((_sl_104[1:1]) == (1'd1))));
+  assign _sl_105 = lane_en;
+  assign en2 = (((!(cfg_mode))) & (((_sl_105[2:2]) == (1'd1))));
+  assign _sl_106 = lane_en;
+  assign en3 = (((!(cfg_mode))) & (((_sl_106[3:3]) == (1'd1))));
   assign phys_in = {uio_in, ui_in};
-  assign _sl_98 = lane3_st;
-  assign _sl_99 = lane2_st;
-  assign _sl_100 = lane1_st;
-  assign _sl_101 = lane0_st;
-  assign all_out = {{_sl_98[41:38], _sl_99[41:38]}, {_sl_100[41:38], _sl_101[41:38]}};
-  assign _sl_102 = lane3_st;
-  assign _sl_103 = lane2_st;
-  assign _sl_104 = lane1_st;
-  assign _sl_105 = lane0_st;
-  assign all_oe = {{_sl_102[45:42], _sl_103[45:42]}, {_sl_104[45:42], _sl_105[45:42]}};
-  assign _sl_106 = lane0_st;
-  assign _sl_107 = cfg_next_w;
-  assign _sl_108 = cfg_next_w;
-  assign _sl_109 = cfg_next_w;
-  assign imem0_rdata = imem0[_sl_106[5:0]];
-  assign _sl_110 = lane1_st;
-  assign _sl_111 = cfg_next_w;
-  assign _sl_112 = cfg_next_w;
-  assign _sl_113 = cfg_next_w;
-  assign imem1_rdata = imem1[_sl_110[5:0]];
-  assign _sl_114 = lane2_st;
-  assign _sl_115 = cfg_next_w;
-  assign _sl_116 = cfg_next_w;
-  assign _sl_117 = cfg_next_w;
-  assign imem2_rdata = imem2[_sl_114[5:0]];
-  assign _sl_118 = lane3_st;
-  assign _sl_119 = cfg_next_w;
-  assign _sl_120 = cfg_next_w;
-  assign _sl_121 = cfg_next_w;
-  assign imem3_rdata = imem3[_sl_118[5:0]];
-  assign _sl_122 = cfg_next_w;
-  assign _sl_123 = cfg_next_w;
-  assign _sl_124 = cfg_next_w;
-  assign _sl_125 = cfg_next_w;
-  assign _sl_126 = cfg_next_w;
-  assign _sl_127 = cfg_next_w;
-  assign _sl_128 = cfg_next_w;
-  assign _sl_129 = cfg_next_w;
-  assign _sl_130 = cfg_next_w;
-  assign _sl_131 = cfg_next_w;
-  assign _sl_132 = u_oe_xbar_out;
-  assign _sl_133 = lane0_st;
-  assign _sl_134 = lane1_st;
-  assign _sl_135 = lane2_st;
-  assign _sl_136 = lane3_st;
-  assign _sl_137 = u_out_xbar_out;
-  assign uo_out = ((cfg_mode) ? (((((rb_lane) == (2'd0))) ? (_sl_133[70:63]) : (((((rb_lane) == (2'd1))) ? (_sl_134[70:63]) : (((((rb_lane) == (2'd2))) ? (_sl_135[70:63]) : (_sl_136[70:63]))))))) : (_sl_137[7:0]));
-  assign _sl_138 = u_out_xbar_out;
-  assign uio_out = _sl_138[15:8];
-  assign _sl_139 = u_oe_xbar_out;
-  assign uio_oe = ((cfg_mode) ? (8'd0) : (_sl_139[15:8]));
+  assign _sl_107 = eth_st;
+  assign _sl_108 = eth_st;
+  assign _sl_109 = eth_st;
+  assign _sl_110 = eth_st;
+  assign _sl_111 = lane3_st;
+  assign _sl_112 = lane2_st;
+  assign _sl_113 = lane1_st;
+  assign _sl_114 = lane0_st;
+  assign _sl_115 = {{_sl_111[41:38], _sl_112[41:38]}, {_sl_113[41:38], _sl_114[41:38]}};
+  assign _sl_116 = eth_st;
+  assign _sl_117 = eth_st;
+  assign _sl_118 = eth_st;
+  assign _sl_119 = eth_st;
+  assign _sl_120 = eth_st;
+  assign _sl_121 = eth_st;
+  assign _sl_122 = eth_st;
+  assign _sl_123 = eth_st;
+  assign _sl_124 = eth_st;
+  assign _sl_125 = lane3_st;
+  assign _sl_126 = lane2_st;
+  assign _sl_127 = lane1_st;
+  assign _sl_128 = lane0_st;
+  assign _sl_129 = {{_sl_125[41:38], _sl_126[41:38]}, {_sl_127[41:38], _sl_128[41:38]}};
+  assign _sl_130 = eth_st;
+  assign _sl_131 = eth_st;
+  assign _sl_132 = eth_st;
+  assign _sl_133 = eth_st;
+  assign _sl_134 = eth_st;
+  assign _sl_135 = eth_st;
+  assign _sl_136 = eth_st;
+  assign _sl_137 = eth_st;
+  assign _sl_138 = lane3_st;
+  assign _sl_139 = lane2_st;
+  assign _sl_140 = lane1_st;
+  assign _sl_141 = lane0_st;
+  assign _sl_142 = {{_sl_138[41:38], _sl_139[41:38]}, {_sl_140[41:38], _sl_141[41:38]}};
+  assign _sl_143 = eth_st;
+  assign _sl_144 = lane3_st;
+  assign _sl_145 = lane2_st;
+  assign _sl_146 = lane1_st;
+  assign _sl_147 = lane0_st;
+  assign _sl_148 = {{_sl_144[41:38], _sl_145[41:38]}, {_sl_146[41:38], _sl_147[41:38]}};
+  assign _sl_149 = eth_st;
+  assign _sl_150 = eth_st;
+  assign _sl_151 = eth_st;
+  assign _sl_152 = eth_st;
+  assign _sl_153 = eth_st;
+  assign _sl_154 = eth_st;
+  assign _sl_155 = eth_st;
+  assign _sl_156 = eth_st;
+  assign _sl_157 = lane3_st;
+  assign _sl_158 = lane2_st;
+  assign _sl_159 = lane1_st;
+  assign _sl_160 = lane0_st;
+  assign _sl_161 = {{_sl_157[41:38], _sl_158[41:38]}, {_sl_159[41:38], _sl_160[41:38]}};
+  assign _sl_162 = lane3_st;
+  assign _sl_163 = lane2_st;
+  assign _sl_164 = lane1_st;
+  assign _sl_165 = lane0_st;
+  assign _sl_166 = {{_sl_162[41:38], _sl_163[41:38]}, {_sl_164[41:38], _sl_165[41:38]}};
+  assign _sl_167 = eth_st;
+  assign _sl_168 = eth_st;
+  assign _sl_169 = eth_st;
+  assign _sl_170 = eth_st;
+  assign _sl_171 = eth_st;
+  assign _sl_172 = eth_st;
+  assign _sl_173 = eth_st;
+  assign _sl_174 = eth_st;
+  assign _sl_175 = lane3_st;
+  assign _sl_176 = lane2_st;
+  assign _sl_177 = lane1_st;
+  assign _sl_178 = lane0_st;
+  assign _sl_179 = {{_sl_175[41:38], _sl_176[41:38]}, {_sl_177[41:38], _sl_178[41:38]}};
+  assign _sl_180 = lane3_st;
+  assign _sl_181 = lane2_st;
+  assign _sl_182 = lane1_st;
+  assign _sl_183 = lane0_st;
+  assign all_out = ((((((((_sl_107[0:0]) == (1'd1))) & ((!(((_sl_108[20:18]) == (3'd0))))))) & ((!(((_sl_109[20:18]) == (3'd5))))))) ? (((((_sl_110[7:6]) == (2'd0))) ? ({_sl_115[15:2], {(~(((((_sl_116[20:18]) == (3'd4))) ? (1'd1) : (((((_sl_117[45:45]) == (1'd0))) ? ((~(_sl_118[30:30]))) : (_sl_119[30:30])))))), ((((_sl_120[20:18]) == (3'd4))) ? (1'd1) : (((((_sl_121[45:45]) == (1'd0))) ? ((~(_sl_122[30:30]))) : (_sl_123[30:30]))))}}) : (((((_sl_124[7:6]) == (2'd1))) ? ({_sl_129[15:6], {{(~(((((_sl_130[20:18]) == (3'd4))) ? (1'd1) : (((((_sl_131[45:45]) == (1'd0))) ? ((~(_sl_132[30:30]))) : (_sl_133[30:30])))))), ((((_sl_134[20:18]) == (3'd4))) ? (1'd1) : (((((_sl_135[45:45]) == (1'd0))) ? ((~(_sl_136[30:30]))) : (_sl_137[30:30]))))}, _sl_142[3:0]}}) : (((((_sl_143[7:6]) == (2'd2))) ? ({_sl_148[15:10], {{(~(((((_sl_149[20:18]) == (3'd4))) ? (1'd1) : (((((_sl_150[45:45]) == (1'd0))) ? ((~(_sl_151[30:30]))) : (_sl_152[30:30])))))), ((((_sl_153[20:18]) == (3'd4))) ? (1'd1) : (((((_sl_154[45:45]) == (1'd0))) ? ((~(_sl_155[30:30]))) : (_sl_156[30:30]))))}, _sl_161[7:0]}}) : ({_sl_166[15:14], {{(~(((((_sl_167[20:18]) == (3'd4))) ? (1'd1) : (((((_sl_168[45:45]) == (1'd0))) ? ((~(_sl_169[30:30]))) : (_sl_170[30:30])))))), ((((_sl_171[20:18]) == (3'd4))) ? (1'd1) : (((((_sl_172[45:45]) == (1'd0))) ? ((~(_sl_173[30:30]))) : (_sl_174[30:30]))))}, _sl_179[11:0]}}))))))) : ({{_sl_180[41:38], _sl_181[41:38]}, {_sl_182[41:38], _sl_183[41:38]}}));
+  assign _sl_184 = eth_st;
+  assign _sl_185 = eth_st;
+  assign _sl_186 = eth_st;
+  assign _sl_187 = eth_st;
+  assign _sl_188 = lane3_st;
+  assign _sl_189 = lane2_st;
+  assign _sl_190 = lane1_st;
+  assign _sl_191 = lane0_st;
+  assign _sl_192 = {{_sl_188[45:42], _sl_189[45:42]}, {_sl_190[45:42], _sl_191[45:42]}};
+  assign _sl_193 = eth_st;
+  assign _sl_194 = lane3_st;
+  assign _sl_195 = lane2_st;
+  assign _sl_196 = lane1_st;
+  assign _sl_197 = lane0_st;
+  assign _sl_198 = {{_sl_194[45:42], _sl_195[45:42]}, {_sl_196[45:42], _sl_197[45:42]}};
+  assign _sl_199 = lane3_st;
+  assign _sl_200 = lane2_st;
+  assign _sl_201 = lane1_st;
+  assign _sl_202 = lane0_st;
+  assign _sl_203 = {{_sl_199[45:42], _sl_200[45:42]}, {_sl_201[45:42], _sl_202[45:42]}};
+  assign _sl_204 = eth_st;
+  assign _sl_205 = lane3_st;
+  assign _sl_206 = lane2_st;
+  assign _sl_207 = lane1_st;
+  assign _sl_208 = lane0_st;
+  assign _sl_209 = {{_sl_205[45:42], _sl_206[45:42]}, {_sl_207[45:42], _sl_208[45:42]}};
+  assign _sl_210 = lane3_st;
+  assign _sl_211 = lane2_st;
+  assign _sl_212 = lane1_st;
+  assign _sl_213 = lane0_st;
+  assign _sl_214 = {{_sl_210[45:42], _sl_211[45:42]}, {_sl_212[45:42], _sl_213[45:42]}};
+  assign _sl_215 = lane3_st;
+  assign _sl_216 = lane2_st;
+  assign _sl_217 = lane1_st;
+  assign _sl_218 = lane0_st;
+  assign _sl_219 = {{_sl_215[45:42], _sl_216[45:42]}, {_sl_217[45:42], _sl_218[45:42]}};
+  assign _sl_220 = lane3_st;
+  assign _sl_221 = lane2_st;
+  assign _sl_222 = lane1_st;
+  assign _sl_223 = lane0_st;
+  assign _sl_224 = {{_sl_220[45:42], _sl_221[45:42]}, {_sl_222[45:42], _sl_223[45:42]}};
+  assign _sl_225 = lane3_st;
+  assign _sl_226 = lane2_st;
+  assign _sl_227 = lane1_st;
+  assign _sl_228 = lane0_st;
+  assign all_oe = ((((((((_sl_184[0:0]) == (1'd1))) & ((!(((_sl_185[20:18]) == (3'd0))))))) & ((!(((_sl_186[20:18]) == (3'd5))))))) ? (((((_sl_187[7:6]) == (2'd0))) ? ({_sl_192[15:2], 2'd3}) : (((((_sl_193[7:6]) == (2'd1))) ? ({_sl_198[15:6], {2'd3, _sl_203[3:0]}}) : (((((_sl_204[7:6]) == (2'd2))) ? ({_sl_209[15:10], {2'd3, _sl_214[7:0]}}) : ({_sl_219[15:14], {2'd3, _sl_224[11:0]}}))))))) : ({{_sl_225[45:42], _sl_226[45:42]}, {_sl_227[45:42], _sl_228[45:42]}}));
+  assign _sl_229 = lane0_st;
+  assign _sl_230 = cfg_next_w;
+  assign _sl_231 = cfg_next_w;
+  assign _sl_232 = cfg_next_w;
+  assign imem0_rdata = imem0[_sl_229[5:0]];
+  assign _sl_233 = lane1_st;
+  assign _sl_234 = cfg_next_w;
+  assign _sl_235 = cfg_next_w;
+  assign _sl_236 = cfg_next_w;
+  assign imem1_rdata = imem1[_sl_233[5:0]];
+  assign _sl_237 = lane2_st;
+  assign _sl_238 = cfg_next_w;
+  assign _sl_239 = cfg_next_w;
+  assign _sl_240 = cfg_next_w;
+  assign imem2_rdata = imem2[_sl_237[5:0]];
+  assign _sl_241 = lane3_st;
+  assign _sl_242 = cfg_next_w;
+  assign _sl_243 = cfg_next_w;
+  assign _sl_244 = cfg_next_w;
+  assign imem3_rdata = imem3[_sl_241[5:0]];
+  assign _sl_245 = cfg_next_w;
+  assign _sl_246 = cfg_next_w;
+  assign _sl_247 = cfg_next_w;
+  assign _sl_248 = cfg_next_w;
+  assign _sl_249 = cfg_next_w;
+  assign _sl_250 = cfg_next_w;
+  assign _sl_251 = cfg_next_w;
+  assign _sl_252 = cfg_next_w;
+  assign _sl_253 = cfg_next_w;
+  assign _sl_254 = cfg_next_w;
+  assign _sl_255 = u_oe_xbar_out;
+  assign _sl_256 = lane0_st;
+  assign _sl_257 = lane1_st;
+  assign _sl_258 = lane2_st;
+  assign _sl_259 = lane3_st;
+  assign _sl_260 = u_out_xbar_out;
+  assign uo_out = ((cfg_mode) ? (((((rb_lane) == (2'd0))) ? (_sl_256[70:63]) : (((((rb_lane) == (2'd1))) ? (_sl_257[70:63]) : (((((rb_lane) == (2'd2))) ? (_sl_258[70:63]) : (_sl_259[70:63]))))))) : (_sl_260[7:0]));
+  assign _sl_261 = u_out_xbar_out;
+  assign uio_out = _sl_261[15:8];
+  assign _sl_262 = u_oe_xbar_out;
+  assign uio_oe = ((cfg_mode) ? (8'd0) : (_sl_262[15:8]));
   PlumbPinXbar u_in_xbar (
     .clock(clock),
     .reset(reset),
@@ -516,32 +764,48 @@ module PlumbCore (
     .sel64(out_sel64),
     .out(u_oe_xbar_out)
   );
+  PlumbEthTxStep u_eth (
+    .clock(clock),
+    .reset(reset),
+    .state_in(eth_st),
+    .run((!(cfg_mode))),
+    .cfg_wr(((cfg_commit) & (((cfg_opcode) == (4'd9))))),
+    .cfg_data(_sl_90[17:0]),
+    .soft_rst(soft_rst),
+    .lane_en(lane_en),
+    .vld({{_sl_91[71:71], _sl_92[71:71]}, {_sl_93[71:71], _sl_94[71:71]}}),
+    .d0(_sl_95[70:63]),
+    .d1(_sl_96[70:63]),
+    .d2(_sl_97[70:63]),
+    .d3(_sl_98[70:63]),
+    .next_state(u_eth_next_state)
+  );
   always_ff @(posedge clock) begin
     if (reset) begin
       for (int _im = 0; _im < 64; _im = _im + 1) imem0[_im] <= 16'd0;
-    end else if (((((cfg_commit) & (((cfg_opcode) == (4'd1))))) & (((_sl_107[25:24]) == (2'd0))))) begin
-      imem0[_sl_108[21:16]] <= _sl_109[15:0];
+    end else if (((((cfg_commit) & (((cfg_opcode) == (4'd1))))) & (((_sl_230[25:24]) == (2'd0))))) begin
+      imem0[_sl_231[21:16]] <= _sl_232[15:0];
     end
   end
   always_ff @(posedge clock) begin
     if (reset) begin
       for (int _im = 0; _im < 64; _im = _im + 1) imem1[_im] <= 16'd0;
-    end else if (((((cfg_commit) & (((cfg_opcode) == (4'd1))))) & (((_sl_111[25:24]) == (2'd1))))) begin
-      imem1[_sl_112[21:16]] <= _sl_113[15:0];
+    end else if (((((cfg_commit) & (((cfg_opcode) == (4'd1))))) & (((_sl_234[25:24]) == (2'd1))))) begin
+      imem1[_sl_235[21:16]] <= _sl_236[15:0];
     end
   end
   always_ff @(posedge clock) begin
     if (reset) begin
       for (int _im = 0; _im < 64; _im = _im + 1) imem2[_im] <= 16'd0;
-    end else if (((((cfg_commit) & (((cfg_opcode) == (4'd1))))) & (((_sl_115[25:24]) == (2'd2))))) begin
-      imem2[_sl_116[21:16]] <= _sl_117[15:0];
+    end else if (((((cfg_commit) & (((cfg_opcode) == (4'd1))))) & (((_sl_238[25:24]) == (2'd2))))) begin
+      imem2[_sl_239[21:16]] <= _sl_240[15:0];
     end
   end
   always_ff @(posedge clock) begin
     if (reset) begin
       for (int _im = 0; _im < 64; _im = _im + 1) imem3[_im] <= 16'd0;
-    end else if (((((cfg_commit) & (((cfg_opcode) == (4'd1))))) & (((_sl_119[25:24]) == (2'd3))))) begin
-      imem3[_sl_120[21:16]] <= _sl_121[15:0];
+    end else if (((((cfg_commit) & (((cfg_opcode) == (4'd1))))) & (((_sl_242[25:24]) == (2'd3))))) begin
+      imem3[_sl_243[21:16]] <= _sl_244[15:0];
     end
   end
   always_ff @(posedge clock) begin
@@ -563,6 +827,7 @@ module PlumbCore (
       cfg_prev_clk <= 1'b0;
       cfg_shift <= 31'd0;
       cfg_bit_cnt <= 5'd0;
+      eth_st <= 83'd0;
     end else begin
       // rule: rule_fifo_step
       fifo0_st <= u_fifo0_next_state;
@@ -581,7 +846,7 @@ module PlumbCore (
       end
       // rule: rule_cfg_shift
       if (((cfg_rising) & ((!(((cfg_bit_cnt) == (5'd31))))))) begin
-        cfg_shift <= _sl_122[30:0];
+        cfg_shift <= _sl_245[30:0];
         cfg_bit_cnt <= ((cfg_bit_cnt) + (5'd1));
       end
       // rule: rule_word_done_clear
@@ -591,15 +856,15 @@ module PlumbCore (
       end
       // rule: rule_cfg_lane_en
       if (((cfg_commit) & (((cfg_opcode) == (4'd2))))) begin
-        lane_en <= _sl_123[3:0];
+        lane_en <= _sl_246[3:0];
       end
       // rule: rule_cfg_out_xbar
       if (((cfg_commit) & (((cfg_opcode) == (4'd3))))) begin
-        out_sel64 <= ((((out_sel64) & ((~(((64'd15) << ({_sl_124[19:16], 2'd0}))))))) | ((({60'd0, _sl_125[3:0]}) << ({_sl_126[19:16], 2'd0}))));
+        out_sel64 <= ((((out_sel64) & ((~(((64'd15) << ({_sl_247[19:16], 2'd0}))))))) | ((({60'd0, _sl_248[3:0]}) << ({_sl_249[19:16], 2'd0}))));
       end
       // rule: rule_cfg_in_xbar
       if (((cfg_commit) & (((cfg_opcode) == (4'd4))))) begin
-        in_sel64 <= ((((in_sel64) & ((~(((64'd15) << ({_sl_127[19:16], 2'd0}))))))) | ((({60'd0, _sl_128[3:0]}) << ({_sl_129[19:16], 2'd0}))));
+        in_sel64 <= ((((in_sel64) & ((~(((64'd15) << ({_sl_250[19:16], 2'd0}))))))) | ((({60'd0, _sl_251[3:0]}) << ({_sl_252[19:16], 2'd0}))));
       end
       // rule: rule_cfg_soft_rst
       if (soft_rst) begin
@@ -611,11 +876,11 @@ module PlumbCore (
       end
       // rule: rule_cfg_rb_lane
       if (((cfg_commit) & (((cfg_opcode) == (4'd7))))) begin
-        rb_lane <= _sl_130[1:0];
+        rb_lane <= _sl_253[1:0];
       end
       // rule: rule_cfg_stream_en
       if (((cfg_commit) & (((cfg_opcode) == (4'd8))))) begin
-        stream_en <= ((_sl_131[0:0]) == (1'd1));
+        stream_en <= ((_sl_254[0:0]) == (1'd1));
       end
       // rule: rule_run_mode
       if ((!(cfg_mode))) begin
@@ -625,13 +890,15 @@ module PlumbCore (
         lane3_st <= u_lane3_next_state;
         codec_st <= u_codec_step_next_state;
       end
+      // rule: rule_eth_step
+      eth_st <= u_eth_next_state;
     end
   end
   `ifndef SYNTHESIS
 `ifndef FORMAL
   always @(posedge clock) begin
     if (!reset) begin
-      if (!((((!(cfg_mode))) | (((((cfg_mode) ? (8'd0) : (_sl_132[15:8]))) == (8'd0)))))) begin
+      if (!((((!(cfg_mode))) | (((((cfg_mode) ? (8'd0) : (_sl_255[15:8]))) == (8'd0)))))) begin
         $fatal(1, "[LambdaHDL ASSERT FAIL] PlumbCore.cfg_mode_hiz: Bidirectional pads must be Hi-Z (uio_oe == 0) in configuration mode!");
       end
     end

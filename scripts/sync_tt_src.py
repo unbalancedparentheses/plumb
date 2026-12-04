@@ -37,6 +37,7 @@ COMB_MODULES = {
     "PlumbEventXbar",
     "PlumbCodecStep",
     "PlumbRxFifo",
+    "PlumbEthTxStep",
     "PlumbLaneStep",
 }
 
@@ -45,6 +46,7 @@ EXPECTED_MODULES = [
     "PlumbEventXbar",
     "PlumbCodecStep",
     "PlumbRxFifo",
+    "PlumbEthTxStep",
     "PlumbLaneStep",
     "PlumbCore",
 ]

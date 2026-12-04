@@ -3,12 +3,15 @@ import Plumb.Spec.Codec
 import Plumb.Spec.Crossbar
 import Plumb.Spec.Fifo
 import Plumb.Spec.System
+import Plumb.Spec.EthTx
+import Plumb.Spec.SystemEth
 import Plumb.Asm
 import Plumb.Concrete
 import Plumb.RTL.Crossbar
 import Plumb.RTL.Codec
 import Plumb.RTL.Fifo
 import Plumb.RTL.Lane
+import Plumb.RTL.EthTx
 import Plumb.RTL.System
 import Plumb.Proofs.CrossbarProofs
 import Plumb.Proofs.CodecProofs
@@ -21,6 +24,7 @@ import Plumb.Proofs.ShippedFirmware
 import Plumb.Proofs.SwdHost
 import Plumb.Proofs.ChipFirmware
 import Plumb.Proofs.SystemProofs
+import Plumb.Proofs.EthTxProofs
 import Plumb.Proofs.ChipRefinement
 import Plumb.Proofs.RtlFirmware
 import Plumb.Proofs.BootToPins

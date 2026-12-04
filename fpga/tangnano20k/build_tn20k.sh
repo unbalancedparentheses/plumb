@@ -8,7 +8,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 OUT=build/tangnano20k
 mkdir -p "$OUT"
-SRCS="src/PlumbPinXbar.sv src/PlumbEventXbar.sv src/PlumbCodecStep.sv src/PlumbRxFifo.sv src/PlumbLaneStep.sv src/PlumbCore.sv src/tt_um_plumb.sv fpga/tangnano20k/tn20k_plumb_top.sv"
+SRCS="src/PlumbPinXbar.sv src/PlumbEventXbar.sv src/PlumbCodecStep.sv src/PlumbRxFifo.sv src/PlumbEthTxStep.sv src/PlumbLaneStep.sv src/PlumbCore.sv src/tt_um_plumb.sv fpga/tangnano20k/tn20k_plumb_top.sv"
 
 echo "=== Synthesizing Plumb for Tang Nano 20K (GW2AR-18) ==="
 yosys -q -l "$OUT/yosys.log" -p "read_verilog -sv $SRCS; synth_gowin -family gw2a -top tn20k_plumb_top -json $OUT/plumb.json"

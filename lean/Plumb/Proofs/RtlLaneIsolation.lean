@@ -41,25 +41,42 @@ noncomputable abbrev specAfter (pre : List (BitVec 8 × BitVec 8)) : ChipState :
 noncomputable abbrev rtlAfter (pre : List (BitVec 8 × BitVec 8)) : ModState :=
   rtlRun (initDesignState plumbDesign) pre
 
+/-- The prefix leaves the RTL related to the spec chip (`chip_refines`, chip part). -/
+theorem refines_chip (pre : List (BitVec 8 × BitVec 8)) : Rel (specAfter pre) (rtlAfter pre) := by
+  have h := (chip_refines pre).chip
+  rw [specRunEth_chip] at h
+  exact h
+
+/-- The 10BASE-T serializer is disabled after the prefix (it is at reset; only SPI command `0x9`
+    enables it). With it enabled, the lane named by its configuration does not own its TX pins
+    during a frame, and the frame carries bytes from the lanes its source mask selects. -/
+abbrev ethOffAfter (pre : List (BitVec 8 × BitVec 8)) : Prop := EthTx.en (specRunEth {} pre).eth = false
+
 /-- The RTL's lane `i` register, `n` cycles after the prefix, is the packed spec lane. -/
 theorem rtl_lane_reg (pre : List (BitVec 8 × BitVec 8)) (ins : Nat → BitVec 8 × BitVec 8)
     (i : Fin 4) (n : Nat) :
     (rtlRunN ins (rtlAfter pre) n).regs.bvs 72 (laneReg i) =
       packLane (laneOf (chipRun ins (specAfter pre) n) i) :=
-  rel_lane (run_rel_N ins _ _ (chip_refines pre) n) i
+  rel_lane (run_rel_N ins _ _ (refines_chip pre) n) i
 
 /-- The RTL's 16 output pins `{uio_out, uo_out}` and `uio_oe` on run-mode cycle `n` after the
     prefix are those of the spec chip. -/
 theorem rtl_pins (pre : List (BitVec 8 × BitVec 8)) (ins : Nat → BitVec 8 × BitVec 8)
-    (hrun : ∀ k, runMode (ins k).1) (n : Nat) :
+    (hrun : ∀ k, runMode (ins k).1) (hoff : ethOffAfter pre) (n : Nat) :
     (rtlOut ins (rtlAfter pre) n).bvs 8 "uio_out" ++ (rtlOut ins (rtlAfter pre) n).bvs 8 "uo_out" =
       pinsOut (chipRun ins (specAfter pre) n) ∧
     (rtlOut ins (rtlAfter pre) n).bvs 8 "uio_oe" =
       (chipOutputs (chipRun ins (specAfter pre) n) false).uioOe := by
-  have h := chip_step_outputs (run_rel_N ins _ _ (chip_refines pre) n) (ins n).1 (ins n).2
+  have hoffR : ethOffReg (rtlAfter pre) := by
+    unfold ethOffReg; rw [(chip_refines pre).eth]; exact hoff
+  have h := chip_step_outputs
+    (S := ⟨chipRun ins (specAfter pre) n, (rtlRunN ins (rtlAfter pre) n).regs.bvs 83 "eth_st"⟩)
+    ⟨run_rel_N ins _ _ (refines_chip pre) n, rfl⟩ (ins n).1 (ins n).2
   have hc : Sig.cfgMode (ins n).1 = false := by
     have := hrun n; unfold runMode at this; simp [Sig.cfgMode, this]
-  rw [hc] at h
+  rw [hc, Plumb.Proofs.EthTx.chipOutputsEth_off
+    ⟨chipRun ins (specAfter pre) n, (rtlRunN ins (rtlAfter pre) n).regs.bvs 83 "eth_st"⟩ _
+    (run_eth_off ins hrun _ _ (refines_chip pre) hoffR n)] at h
   obtain ⟨h1, h2, h3⟩ := h
   unfold rtlOut
   rw [h1, h2, h3]
@@ -75,9 +92,10 @@ theorem rtl_pins (pre : List (BitVec 8 × BitVec 8)) (ins : Nat → BitVec 8 × 
     * the RTL register `lane{i}_st` is identical in the two runs, and
     * every physical output pin the output crossbar routes from lane `i` (and, for `uio` pins, its
       output enable) has the same value in the two runs, provided both runs have the same output
-      crossbar. -/
+      crossbar and the 10BASE-T serializer is disabled in both (`ethOffAfter`). -/
 theorem rtl_lane_noninterference (i : Fin 4) (preA preB : List (BitVec 8 × BitVec 8))
     (ins : Nat → BitVec 8 × BitVec 8) (hrun : ∀ k, runMode (ins k).1)
+    (hoffA : ethOffAfter preA) (hoffB : ethOffAfter preB)
     (h0 : localOf (specAfter preA) i = localOf (specAfter preB) i)
     (hh : HostAgree (specAfter preA) (specAfter preB))
     (hevt : ∀ k, readsEvt (localOf (chipRun ins (specAfter preA) k) i) = true →
@@ -101,8 +119,8 @@ theorem rtl_lane_noninterference (i : Fin 4) (preA preB : List (BitVec 8 × BitV
   refine ⟨by rw [rtl_lane_reg, rtl_lane_reg, hlane], fun hsel p hp hsrc => ?_⟩
   have sA := (chipRun_cfg ins hrun (specAfter preA) n).2.2.2
   have sB := (chipRun_cfg ins hrun (specAfter preB) n).2.2.2
-  obtain ⟨oA, eA⟩ := rtl_pins preA ins hrun n
-  obtain ⟨oB, eB⟩ := rtl_pins preB ins hrun n
+  obtain ⟨oA, eA⟩ := rtl_pins preA ins hrun hoffA n
+  obtain ⟨oB, eB⟩ := rtl_pins preB ins hrun hoffB n
   rw [oA, oB, eA, eB]
   exact pin_from_lane _ _ i p hp (by rw [sA, sB, hsel]) (by rw [sA]; exact hsrc) hlane
 
@@ -114,6 +132,7 @@ theorem rtl_lane_noninterference (i : Fin 4) (preA preB : List (BitVec 8 × BitV
     other lanes, the codec or the event bus. -/
 theorem rtl_lane_isolated_without_shared (i : Fin 4) (preA preB : List (BitVec 8 × BitVec 8))
     (ins : Nat → BitVec 8 × BitVec 8) (hrun : ∀ k, runMode (ins k).1)
+    (hoffA : ethOffAfter preA) (hoffB : ethOffAfter preB)
     (h0 : localOf (specAfter preA) i = localOf (specAfter preB) i)
     (hh : HostAgree (specAfter preA) (specAfter preB))
     (hprog : NoSharedOps (imemOf (specAfter preA) i)) (n : Nat) :
@@ -127,7 +146,7 @@ theorem rtl_lane_isolated_without_shared (i : Fin 4) (preA preB : List (BitVec 8
           (rtlOut ins (rtlAfter preB) n).bvs 8 "uo_out") ∧
       (8 ≤ p → BitVec.extractLsb' (p - 8) 1 ((rtlOut ins (rtlAfter preA) n).bvs 8 "uio_oe") =
         BitVec.extractLsb' (p - 8) 1 ((rtlOut ins (rtlAfter preB) n).bvs 8 "uio_oe"))) := by
-  apply rtl_lane_noninterference i preA preB ins hrun h0 hh
+  apply rtl_lane_noninterference i preA preB ins hrun hoffA hoffB h0 hh
   · intro k hk
     have him := (chipRun_imem i ins hrun (specAfter preA) k).1
     simp only [readsEvt, localOf, him, Bool.and_eq_true, beq_iff_eq] at hk
@@ -150,7 +169,7 @@ theorem rtl_codec_winner (pre : List (BitVec 8 × BitVec 8)) (ins : Nat → BitV
       packCodec (stepCodec true st.codec (codecReq st j).2.1 (codecReq st j).2.2.1
         (codecReq st j).2.2.2).1 := by
   intro st
-  rw [(run_rel_N ins _ _ (chip_refines pre) (n + 1)).codec, chipRun_succ',
+  rw [(run_rel_N ins _ _ (refines_chip pre) (n + 1)).codec, chipRun_succ',
     stepChip_codec _ _ _ (hrun n), sharedCodec_winner _ j hj hlow]
 
 /-- **Exact timing of every straight-line block, on the RTL.** After any prefix from reset, if in

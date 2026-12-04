@@ -14,6 +14,7 @@ PROJECT_SOURCES = \
 	PlumbEventXbar.sv \
 	PlumbCodecStep.sv \
 	PlumbRxFifo.sv \
+	PlumbEthTxStep.sv \
 	PlumbLaneStep.sv \
 	PlumbCore.sv \
 	tt_um_plumb.sv

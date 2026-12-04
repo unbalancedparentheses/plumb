@@ -36,6 +36,16 @@ def make_readback_lane_cmd(lane: int) -> int:
 def make_stream_en_cmd(enable: bool) -> int:
     return (0x8 << 28) | (1 if enable else 0)
 
+def make_eth_tx_cmd(enable: bool, fcs: bool = True, src_mask: int = 0b0001, ov_lane: int = 0,
+                    h1: int = 3, h2: int = 2) -> int:
+    """`0x9`: configure the 10BASE-T transmit serializer. Bytes from the `HOST_TX` of the lanes in
+    `src_mask` are framed (preamble/SFD, FCS if `fcs`) and Manchester-coded onto logical outputs
+    0 (TX+) and 1 (TX-) of lane `ov_lane`; half-bits last `h1` then `h2` cycles (3/2 at 50 MHz is
+    10 Mbit/s, 2/2 at 40 MHz). Takes effect in configuration mode; resets the frame state."""
+    cfg = (int(enable) | (int(fcs) << 1) | ((src_mask & 0xF) << 2) | ((ov_lane & 3) << 6)
+           | ((h1 & 0x1F) << 8) | ((h2 & 0x1F) << 13))
+    return (0x9 << 28) | cfg
+
 
 def encode_spi_word_cycles(word: int) -> List[int]:
     """
