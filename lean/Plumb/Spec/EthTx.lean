@@ -123,8 +123,8 @@ def stepEthTx (e : EthTxState) (run cfgWr : Bool) (cfgData : BitVec 18) (softRst
     let phase' :=
       if start then 1#3
       else if consume then 2#3
-      else if dataEnd then (if EthTx.fcsEn e then 3#3 else 4#3)
-      else if fcsEnd then 4#3
+      else if dataEnd && EthTx.fcsEn e then 3#3
+      else if dataEnd || fcsEnd then 4#3
       else if idleDone then 0#3
       else e.phase
     let sh' :=

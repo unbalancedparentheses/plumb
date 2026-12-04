@@ -84,8 +84,8 @@ def ethTxStepExpr (st : HExpr (.bv 83)) (run cfgWr : HExpr .bit) (cfgData : HExp
   let loadFcs := (dataEnd &&& fcsEn) ||| (endByte &&& fcsNext)
   let phase' := priorityMux
     [ (start, litBV 1#3), (consume, litBV 2#3)
-    , (dataEnd, HExpr.mux fcsEn (litBV 3#3) (litBV 4#3))
-    , (fcsEnd, litBV 4#3), (idleDone, litBV 0#3) ] phase
+    , (dataEnd &&& fcsEn, litBV 3#3)
+    , (dataEnd ||| fcsEnd, litBV 4#3), (idleDone, litBV 0#3) ] phase
   let sh' := priorityMux
     [ (start, litBV 0x55#8)
     , (endByte, priorityMux
