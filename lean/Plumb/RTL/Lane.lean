@@ -40,8 +40,37 @@ def setBit4Expr (v : HExpr (.bv 4)) (idx : HExpr (.bv 2)) (b : HExpr (.bv 1)) : 
 def getBit4Expr (v : HExpr (.bv 4)) (idx : HExpr (.bv 2)) : HExpr (.bv 1) :=
   mux4 idx (.bvSlice v 0 1) (.bvSlice v 1 1) (.bvSlice v 2 1) (.bvSlice v 3 1)
 
-/-- Combinational 72-bit lane next-state expression in `LambdaHDL` `HExpr`. -/
-def laneStepExpr
+/-- Reference opcode select: a first-match comparison chain over the 16 per-opcode next states
+    (the original `PlumbLaneStep` select; `opTree` is proved equal to it). -/
+def opChain (op : HExpr (.bv 4)) : List (HExpr (.bv 72)) → HExpr (.bv 72)
+  | [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15] =>
+    priorityMux
+      [ (op === .litBV Op.NOP,     x0)
+      , (op === .litBV Op.LDI,     x1)
+      , (op === .litBV Op.ALU,     x2)
+      , (op === .litBV Op.ADDI,    x3)
+      , (op === .litBV Op.SETPIN,  x4)
+      , (op === .litBV Op.SETOE,   x5)
+      , (op === .litBV Op.OUTBIT,  x6)
+      , (op === .litBV Op.INBIT,   x7)
+      , (op === .litBV Op.WAITPIN, x8)
+      , (op === .litBV Op.JMP,     x9)
+      , (op === .litBV Op.DJNZ,    x10)
+      , (op === .litBV Op.WAITR,   x11)
+      , (op === .litBV Op.EVTOUT,  x12)
+      , (op === .litBV Op.WAITEVT, x13)
+      , (op === .litBV Op.CODEC,   x14)
+      ] x15
+  | _ => .litBV 0#72
+
+/-- Opcode select as a balanced tree of binary muxes on the four opcode bits
+    (`HExpr.indexedMux`): entry `i` is the next state of opcode `i`. -/
+def opTree (op : HExpr (.bv 4)) (xs : List (HExpr (.bv 72))) : HExpr (.bv 72) :=
+  indexedMux op fun i => xs.getD i.toNat (.litBV 0#72)
+
+/-- Combinational 72-bit lane next-state expression, parameterized by the opcode select. -/
+def laneStepExprWith
+    (opSel : HExpr (.bv 4) → List (HExpr (.bv 72)) → HExpr (.bv 72))
     (en        : HExpr .bit)
     (stateBits : HExpr (.bv 72))
     (inst      : HExpr (.bv 16))
@@ -223,27 +252,19 @@ def laneStepExpr
       (packWriteRd pc1 (bvCat (litBV 0#4) inPin) outPin outOe delay carry)
       (packLaneExpr pc1 r0 r1 r2 r3 (bvSlice vrd 0 4) (bvSlice vrd 4 4) delay (litBV 0#4) inPin carry hostTx (litBV 0#1))
 
-  let execState :=
-    priorityMux
-      [ (op === .litBV Op.NOP,     stNop)
-      , (op === .litBV Op.LDI,     stLdi)
-      , (op === .litBV Op.ALU,     stAlu)
-      , (op === .litBV Op.ADDI,    stAddi)
-      , (op === .litBV Op.SETPIN,  stSetPin)
-      , (op === .litBV Op.SETOE,   stSetOe)
-      , (op === .litBV Op.OUTBIT,  stOutBit)
-      , (op === .litBV Op.INBIT,   stInBit)
-      , (op === .litBV Op.WAITPIN, stWaitPin)
-      , (op === .litBV Op.JMP,     stJmp)
-      , (op === .litBV Op.DJNZ,    stDjnz)
-      , (op === .litBV Op.WAITR,   stWaitR)
-      , (op === .litBV Op.EVTOUT,  stEvtOut)
-      , (op === .litBV Op.WAITEVT, stWaitEvt)
-      , (op === .litBV Op.CODEC,   stCodec)
-      ] stHost
+  let execState := opSel op
+    [stNop, stLdi, stAlu, stAddi, stSetPin, stSetOe, stOutBit, stInBit,
+     stWaitPin, stJmp, stDjnz, stWaitR, stEvtOut, stWaitEvt, stCodec, stHost]
 
   let activeState := HExpr.mux (delay === .litBV 0#8) execState delayStall
   HExpr.mux en activeState stateBits
+
+/-- Combinational 72-bit lane next-state expression in `LambdaHDL` `HExpr` (tree opcode select;
+    equal to `laneStepExprChain`, see `laneStepExpr_eq_chain`). -/
+def laneStepExpr := laneStepExprWith opTree
+
+/-- The original lane next-state expression, with the comparison-chain opcode select. -/
+def laneStepExprChain := laneStepExprWith opChain
 
 /-- Hierarchical combinational lane stepper (`PlumbLaneStep`, instantiated 4× in `PlumbCore`). -/
 def plumbLaneStepMod : HModule :=
