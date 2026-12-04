@@ -663,59 +663,59 @@ end Inst
 theorem unpackLane_packLane (l : LaneState) : unpackLane (packLane l) = l := by
   cases l
   simp only [unpackLane, packLane, LaneState.mk.injEq]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> bv_decide
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> bv_bits_all
 
 theorem unpackCodec_packCodec (c : CodecState) : unpackCodec (packCodec c) = c := by
   cases c
   simp only [unpackCodec, packCodec, CodecState.mk.injEq]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> bv_decide
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> bv_bits_all
 
 theorem unpackRxFifo_packRxFifo (f : RxFifoState) : unpackRxFifo (packRxFifo f) = f := by
   cases f
   simp only [unpackRxFifo, packRxFifo, RxFifoState.mk.injEq]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> bv_decide
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> bv_bits_all
 
 theorem unpackCodecResp_packCodecResp (r : CodecResp) : unpackCodecResp (packCodecResp r) = r := by
   cases r
   simp only [unpackCodecResp, packCodecResp, CodecResp.mk.injEq]
-  refine ⟨?_, ?_, ?_, ?_⟩ <;> bv_decide
+  refine ⟨?_, ?_, ?_, ?_⟩ <;> bv_bits_all
 
 theorem lane_pc (l : LaneState) : BitVec.extractLsb' 0 6 (packLane l) = l.pc := by
-  cases l; simp only [packLane]; bv_decide
+  cases l; simp only [packLane]; bv_bits_all
 theorem lane_r0 (l : LaneState) : BitVec.extractLsb' 6 8 (packLane l) = l.r0 := by
-  cases l; simp only [packLane]; bv_decide
+  cases l; simp only [packLane]; bv_bits_all
 theorem lane_r1 (l : LaneState) : BitVec.extractLsb' 14 8 (packLane l) = l.r1 := by
-  cases l; simp only [packLane]; bv_decide
+  cases l; simp only [packLane]; bv_bits_all
 theorem lane_r2 (l : LaneState) : BitVec.extractLsb' 22 8 (packLane l) = l.r2 := by
-  cases l; simp only [packLane]; bv_decide
+  cases l; simp only [packLane]; bv_bits_all
 theorem lane_r3 (l : LaneState) : BitVec.extractLsb' 30 8 (packLane l) = l.r3 := by
-  cases l; simp only [packLane]; bv_decide
+  cases l; simp only [packLane]; bv_bits_all
 theorem lane_outPin (l : LaneState) : BitVec.extractLsb' 38 4 (packLane l) = l.outPin := by
-  cases l; simp only [packLane]; bv_decide
+  cases l; simp only [packLane]; bv_bits_all
 theorem lane_outOe (l : LaneState) : BitVec.extractLsb' 42 4 (packLane l) = l.outOe := by
-  cases l; simp only [packLane]; bv_decide
+  cases l; simp only [packLane]; bv_bits_all
 theorem lane_delay (l : LaneState) : BitVec.extractLsb' 46 8 (packLane l) = l.delay := by
-  cases l; simp only [packLane]; bv_decide
+  cases l; simp only [packLane]; bv_bits_all
 theorem lane_evtOut (l : LaneState) : BitVec.extractLsb' 54 4 (packLane l) = l.evtOut := by
-  cases l; simp only [packLane]; bv_decide
+  cases l; simp only [packLane]; bv_bits_all
 theorem lane_carry (l : LaneState) : BitVec.extractLsb' 62 1 (packLane l) = l.carry := by
-  cases l; simp only [packLane]; bv_decide
+  cases l; simp only [packLane]; bv_bits_all
 theorem lane_hostTx (l : LaneState) : BitVec.extractLsb' 63 8 (packLane l) = l.hostTx := by
-  cases l; simp only [packLane]; bv_decide
+  cases l; simp only [packLane]; bv_bits_all
 
 theorem regSel_packLane (l : LaneState) (rd : BitVec 2) : regSel (packLane l) rd = getReg l rd := by
   simp only [regSel, getReg, lane_r0, lane_r1, lane_r2, lane_r3]
 
 theorem slice_resp (r : BitVec 18) (c : BitVec 80) : BitVec.extractLsb' 80 18 (r ++ c) = r := by
-  bv_decide
+  bv_bits_all
 theorem slice_next80 (r : BitVec 18) (c : BitVec 80) : BitVec.extractLsb' 0 80 (r ++ c) = c := by
-  bv_decide
+  bv_bits_all
 theorem slice_fifo_next (v : BitVec 1) (h : BitVec 8) (n : BitVec 39) :
-    BitVec.extractLsb' 0 39 (v ++ h ++ n) = n := by bv_decide
+    BitVec.extractLsb' 0 39 (v ++ h ++ n) = n := by bv_bits_all
 theorem slice_fifo_head (v : BitVec 1) (h : BitVec 8) (n : BitVec 39) :
-    BitVec.extractLsb' 39 8 (v ++ h ++ n) = h := by bv_decide
+    BitVec.extractLsb' 39 8 (v ++ h ++ n) = h := by bv_bits_all
 theorem slice_fifo_valid (v : BitVec 1) (h : BitVec 8) (n : BitVec 39) :
-    BitVec.extractLsb' 47 1 (v ++ h ++ n) = v := by bv_decide
+    BitVec.extractLsb' 47 1 (v ++ h ++ n) = v := by bv_bits_all
 
 theorem stepCodecBits_pack (v : Bool) (c : CodecState) (cmd : BitVec 4) (d : BitVec 8) (b : BitVec 1) :
     stepCodecBits v (packCodec c) cmd d b =
@@ -1044,7 +1044,7 @@ theorem R_lane3_next : (RR m ui uio).bvs 72 "u_lane3_next_state" =
   try rfl
 
 omit hR in
-theorem app4 (a b c d : BitVec 4) : a ++ b ++ (c ++ d) = a ++ b ++ c ++ d := by bv_decide
+theorem app4 (a b c d : BitVec 4) : a ++ b ++ (c ++ d) = a ++ b ++ c ++ d := by bv_bits
 
 theorem R_out : (RR m ui uio).bvs 16 "u_out_xbar_out" =
     route16 (s.lane3.outPin ++ s.lane2.outPin ++ s.lane1.outPin ++ s.lane0.outPin) s.outSel64 := by

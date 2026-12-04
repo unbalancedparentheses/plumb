@@ -2,6 +2,7 @@ import Std.Tactic.BVDecide
 import LambdaHDL
 import Plumb.Spec.Fifo
 import Plumb.RTL.Fifo
+import Plumb.Proofs.BitLemmas
 
 /-!
 # Formal Streaming Host RX FIFO Proofs (`Plumb.Proofs.FifoProofs`)
@@ -42,9 +43,11 @@ theorem stepRxFifo_cnt_le_4
     (f : RxFifoState) (push : Bool) (d : BitVec 8) (pop : Bool)
     (hle : f.cnt ≤ 4#3) :
     (stepRxFifo f push d pop).cnt ≤ 4#3 := by
-  cases f
-  dsimp only [stepRxFifo] at *
-  bv_decide
+  rcases f with ⟨b0, b1, b2, b3, rp, wp, cnt⟩
+  simp only at hle
+  simp only [stepRxFifo]
+  by_cases h0 : cnt = 0#3 <;> by_cases h4 : cnt = 4#3 <;> cases push <;> cases pop <;>
+    simp [h0, h4] <;> bv_omega
 
 /-- **Universal FIFO Ordering Theorem (`stepRxFifo_fifo_ordering`):**
     Pushing any two bytes `a, b : BitVec 8` into an empty FIFO and popping them
@@ -59,6 +62,6 @@ theorem stepRxFifo_fifo_ordering (a b : BitVec 8) :
     rxFifoValid f3 = 1#1 ∧ rxFifoHead f3 = b ∧
     rxFifoValid f4 = 0#1 := by
   dsimp only [stepRxFifo, rxFifoValid, rxFifoHead]
-  bv_decide
+  bv_bits_all
 
 end Plumb.Proofs

@@ -21,7 +21,7 @@ conventional tools.
 
 Status, stated plainly:
 
-- **Proved in Lean** (no `sorry`; proofs that use `bv_decide` also trust Lean's compiled SAT-certificate checker, see *Trusted base* in §4.1): the whole `PlumbCore` RTL matches the
+- **Proved in Lean** (no `sorry`; the whole-chip refinement and the RTL theorems built on it are kernel-checked from Lean's three standard axioms only; some other proofs use `bv_decide` and also trust Lean's compiled SAT-certificate checker, see *Trusted base* in §4.1): the whole `PlumbCore` RTL matches the
   chip model on every cycle, from reset, for any inputs; each block refines the ISA model;
   properties of the CRC and line codecs; safety properties of the top level; and cycle-exact
   waveforms for the shipped UART, SPI, I2C and WS2812B programs. For UART TX the proof reaches
@@ -265,9 +265,19 @@ the way firmware is written today.
   lift needs lane 2 or 3.
 - **Verilog emission.** LambdaHDL's Verilog backend is not proved correct. Its output is checked
   against the gate netlist by SAT, and against the Lean model by simulation.
-- **Trusted base.** Many proofs use `bv_decide`, so besides Lean's standard axioms
-  they trust the compiled SAT-proof checker (`Lean.ofReduceBool`). The audit file prints the full
-  axiom footprint of each theorem.
+- **Trusted base.** The whole-chip refinement `chip_refines` / `chip_outputs_refine`, and with it
+  every RTL theorem built on it except the three boot-path ones below, depends only on `propext`,
+  `Classical.choice` and `Quot.sound`: the bit-vector steps on that path are kernel-checked
+  (`bv_bits` / `bv_bits_all` in `Plumb.Proofs.BitLemmas`, `bv_omega`, `decide`), not `bv_decide`.
+  `make check-sorry` prints how many headline theorems still trust Lean's compiled SAT-proof
+  checker (`Lean.ofReduceBool`, via `bv_decide`): 22 of 153. They are
+  `rtl_load_program`, `rtl_uartTx_from_reset`, `rtl_uartTx_boot_line` and the chip-level boot
+  theorems under them (`frame_step`, `load_program`, `uartTx_load`, `chip_uartTx_from_reset`), through two
+  `bv_decide` calls in `BootToPins.lean` (`pushBits_hiBits`, reassembling a 32-bit word from the
+  SPI shift register, and the 4-way split of a 2-bit lane index in `loadProgram_fold`); the
+  universal USB CRC16 and Ethernet CRC-32 residue theorems; the reference-program waveform
+  theorems in `FirmwareProofs.lean` (`*_waveform_exact`); the SWD host theorems; and
+  `asm_encode_decode`. `AxiomAudit.lean` prints the full axiom footprint of each theorem.
 
 ### 4.2 What is checked by tools
 

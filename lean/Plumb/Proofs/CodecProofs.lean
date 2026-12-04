@@ -2,11 +2,14 @@ import Std.Tactic.BVDecide
 import LambdaHDL
 import Plumb.Spec.Codec
 import Plumb.RTL.Codec
+import Plumb.Proofs.BitLemmas
 
 /-!
 # Machine-Checked LambdaHDL Proofs for Shared 32-Bit CRC / LFSR / Line-Codec (`Plumb.Proofs.CodecProofs`)
 
-Zero `sorry`s, pure Lean kernel axioms only. Proves:
+Zero `sorry`s. Everything on the refinement path (`codecStepExpr_eq_spec`, `plumbCodecMod_eq_spec`,
+the pack/unpack lemmas) is kernel-checked: no `bv_decide`. The two universal CRC residue theorems
+(4, 5) still close with `bv_decide` and so also trust `Lean.ofReduceBool`. Proves:
 1. `packCodec` / `unpackCodec` exact 80-bit bijection.
 2. `nrzi_decode_encode`: NRZI decode is the exact left inverse of NRZI encode.
 3. `usb_crc5_zero_token`: USB 1.1 CRC5 exact token checksum & residue.
@@ -32,20 +35,22 @@ theorem unpackCodec_packCodec (c : CodecState) :
     unpackCodec (packCodec c) = c := by
   cases c
   simp only [unpackCodec, packCodec, CodecState.mk.injEq]
-  refine ⟨by bv_decide, by bv_decide, by bv_decide, by bv_decide, by bv_decide,
-          by bv_decide, by bv_decide, by bv_decide, by bv_decide, by bv_decide⟩
+  refine ⟨by bv_bits_all, by bv_bits_all, by bv_bits_all, by bv_bits_all, by bv_bits_all,
+          by bv_bits_all, by bv_bits_all, by bv_bits_all, by bv_bits_all, by bv_bits_all⟩
 
 /-- Unpacking then packing any 80-bit vector is the identity. -/
 theorem packCodec_unpackCodec (v : BitVec 80) :
     packCodec (unpackCodec v) = v := by
   unfold packCodec unpackCodec
-  bv_decide
+  bv_bits_all
 
 /-- NRZI decode is the exact left inverse of NRZI encode for all previous states and bits. -/
 theorem nrzi_decode_encode (prev bit : BitVec 1) :
     nrziDecodeBit prev (nrziEncodeBit prev bit) = bit := by
   unfold nrziDecodeBit nrziEncodeBit
-  bv_decide
+  have hp : prev = 0#1 ∨ prev = 1#1 := by bv_omega
+  have hb : bit = 0#1 ∨ bit = 1#1 := by bv_omega
+  rcases hp with rfl | rfl <;> rcases hb with rfl | rfl <;> decide
 
 /-- Feed `n` LSB-first bits of `val` into `crcStep1`. -/
 def crcFeedBits (crc poly : BitVec 16) : (n : Nat) → BitVec n → BitVec 16
@@ -207,7 +212,7 @@ theorem manchester_codec_two_step (b : BitVec 1) :
     let (c1, r1) := stepCodec true c0 CodecCmd.FEED 0#8 b
     let (c2, r2) := stepCodec true c1 CodecCmd.FEED 0#8 b
     r1.outBit = ~~~b ∧ r2.outBit = b ∧ c2.nrziState = 1#1 := by
-  have hb : b = 0#1 ∨ b = 1#1 := by bv_decide
+  have hb : b = 0#1 ∨ b = 1#1 := by bv_bits_all
   rcases hb with rfl | rfl <;> decide
 
 /-- **10BASE-T Ethernet Manchester + Hardware CRC-32 Single-Step Theorem:**
@@ -219,11 +224,11 @@ theorem manchester_crc32_single_step (crc poly : BitVec 32) (b : BitVec 1) :
     let (c1, r1) := stepCodec true c0 CodecCmd.FEED 0#8 b
     let (c2, r2) := stepCodec true c1 CodecCmd.FEED 0#8 b
     r1.outBit = ~~~b ∧ r2.outBit = b ∧ c2.nrziState = 1#1 ∧ c2.crc = crcStep32 crc poly b := by
-  have hb : b = 0#1 ∨ b = 1#1 := by bv_decide
+  have hb : b = 0#1 ∨ b = 1#1 := by bv_bits_all
   rcases hb with rfl | rfl <;>
     (simp only [stepCodec, crcStepMode, crcStep32, CodecCmd.FEED, CodecCmd.RESET, CodecCmd.RESET_32,
                 CodecCmd.POLY_LO, CodecCmd.POLY_HI, CodecCmd.POLY_B2, CodecCmd.POLY_B3, CodecCmd.MODE]
-     refine ⟨by bv_decide, by bv_decide, by bv_decide, by bv_decide⟩)
+     refine ⟨by bv_bits_all, by bv_bits_all, by bv_bits_all, by bv_bits_all⟩)
 
 /-- Pure-BitVec mirror of `codecStepExpr.eval` (definitionally equal by `rfl`!). -/
 private def codecStepPure (v : Bool) (sb : BitVec 80) (cm : BitVec 4) (d : BitVec 8) (bi : BitVec 1) : BitVec 98 :=
@@ -309,7 +314,7 @@ private theorem codecStepPure_eq_spec (v : Bool) (sb : BitVec 80) (cm : BitVec 4
   · have hcm : cm = 0x0#4 ∨ cm = 0x1#4 ∨ cm = 0x2#4 ∨ cm = 0x3#4 ∨
                cm = 0x4#4 ∨ cm = 0x5#4 ∨ cm = 0x6#4 ∨ cm = 0x7#4 ∨
                cm = 0x8#4 ∨ cm = 0x9#4 ∨ cm = 0xA#4 ∨ cm = 0xB#4 ∨
-               cm = 0xC#4 ∨ cm = 0xD#4 ∨ cm = 0xE#4 ∨ cm = 0xF#4 := by bv_decide
+               cm = 0xC#4 ∨ cm = 0xD#4 ∨ cm = 0xE#4 ∨ cm = 0xF#4 := BitLemmas.bv4_cases cm
     rcases hcm with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
                     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
       (dsimp only [codecStepPure, stepCodecBits, stepCodec, crcStepMode, nrziEncodeBit, nrziDecodeBit,
