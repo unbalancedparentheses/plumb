@@ -359,56 +359,191 @@ async def test_03_spi_master_full_duplex(dut):
         h.close()
 
 
+class I2CSlave:
+    """Independent I2C slave on an open-drain bus (SDA = uio[0], SCL = uio[1], pull-ups).
+
+    Answers one 7-bit address (write): after the eighth SCL falling edge of an address byte it
+    pulls SDA low for the ACK, after the ninth it lets go, each 15 cycles (300 ns) after SCL
+    falls, like a real device's data hold time. It records the bus levels for timing checks."""
+
+    HOLD = 15
+
+    def __init__(self, addr7: int, sda_bit: int = 0, scl_bit: int = 1):
+        self.addr7 = addr7
+        self.sda_bit, self.scl_bit = sda_bit, scl_bit
+        self.pull = False
+        self.pending: List[Tuple[int, bool]] = []
+        self.state = "IDLE"
+        self.bits: List[int] = []
+        self.frames: List[Tuple[int, bool]] = []  # (byte, acked)
+        self.prev = (1, 1)
+        self.sda: List[int] = []
+        self.scl: List[int] = []
+        self.t = 0
+
+    def uio_in(self, master_sda_low: bool, master_scl_low: bool) -> int:
+        """The bus levels this cycle, as the chip's input pads see them."""
+        sda = 0 if (master_sda_low or self.pull) else 1
+        scl = 0 if master_scl_low else 1
+        return (sda << self.sda_bit) | (scl << self.scl_bit)
+
+    def observe(self, uio_out: int, uio_oe: int) -> Tuple[bool, bool]:
+        """Feed one cycle of the chip's pads; returns the master's (SDA, SCL) pull-downs."""
+        m_sda = bool((uio_oe >> self.sda_bit) & 1) and not ((uio_out >> self.sda_bit) & 1)
+        m_scl = bool((uio_oe >> self.scl_bit) & 1) and not ((uio_out >> self.scl_bit) & 1)
+        for due, val in list(self.pending):
+            if due <= self.t:
+                self.pull = val
+                self.pending.remove((due, val))
+        sda = 0 if (m_sda or self.pull) else 1
+        scl = 0 if m_scl else 1
+        psda, pscl = self.prev
+        if pscl == 1 and scl == 1 and psda == 1 and sda == 0:
+            self.state, self.bits = "ADDR", []
+        elif pscl == 1 and scl == 1 and psda == 0 and sda == 1:
+            self.state = "IDLE"
+        elif self.state == "ADDR" and pscl == 0 and scl == 1:
+            self.bits.append(sda)
+        elif self.state == "ADDR" and pscl == 1 and scl == 0 and len(self.bits) == 8:
+            byte = sum(b << (7 - k) for k, b in enumerate(self.bits))
+            ack = (byte >> 1) == self.addr7 and (byte & 1) == 0
+            self.frames.append((byte, ack))
+            if ack:
+                self.pending.append((self.t + self.HOLD, True))
+            self.state = "ACK"
+        elif self.state == "ACK" and pscl == 1 and scl == 0:
+            self.pending.append((self.t + self.HOLD, False))
+            self.state = "DONE"
+        self.prev = (sda, scl)
+        self.sda.append(sda)
+        self.scl.append(scl)
+        self.t += 1
+        return m_sda, m_scl
+
+
+def i2c_bus_timing(sda: List[int], scl: List[int]) -> dict:
+    """Measure the I2C bus timing parameters (minimums, in cycles) from the wire levels."""
+    n = len(sda)
+    starts, stops = [], []
+    for t in range(1, n):
+        if scl[t] and scl[t - 1] and sda[t - 1] == 1 and sda[t] == 0:
+            starts.append(t)
+        if scl[t] and scl[t - 1] and sda[t - 1] == 0 and sda[t] == 1:
+            stops.append(t)
+    lows, highs, su_dat, hd_dat, hd_sta, su_sto, periods = [], [], [], [], [], [], []
+    for st in starts:
+        sp = next(x for x in stops if x > st)
+        fall = [t for t in range(st, sp) if scl[t - 1] == 1 and scl[t] == 0]
+        rise = [t for t in range(st, sp) if scl[t - 1] == 0 and scl[t] == 1]
+        hd_sta.append(fall[0] - st)
+        for f in fall:
+            r = next((x for x in rise if x > f), None)
+            if r is not None:
+                lows.append(r - f)
+        for r in rise:
+            f = next((x for x in fall if x > r), None)
+            if f is not None:
+                highs.append(f - r)
+        periods += [b - a for a, b in zip(rise, rise[1:])]
+        sda_edges = [t for t in range(st + 1, sp) if sda[t] != sda[t - 1]]
+        for r in rise:
+            last = max((e for e in sda_edges if e <= r), default=None)
+            if last is not None and last > fall[0]:
+                su_dat.append(r - last)
+        for f in fall:
+            nxt = min((e for e in sda_edges if e > f), default=None)
+            if nxt is not None:
+                hd_dat.append(nxt - f)
+        su_sto.append(sp - rise[-1])
+    bufs = [b - a for a, b in zip(stops, starts[1:])]
+    return {
+        "starts": len(starts), "stops": len(stops),
+        "tLOW": min(lows), "tHIGH": min(highs), "tHD_STA": min(hd_sta), "tSU_DAT": min(su_dat),
+        "tHD_DAT": min(hd_dat), "tSU_STO": min(su_sto), "tBUF": min(bufs) if bufs else None,
+        "period": min(periods),
+    }
+
+
+# I2C minimums in 20 ns cycles of the 50 MHz design clock (NXP UM10204, table 10).
+# Standard mode 100 kHz: tLOW 4.7 us, tHIGH 4.0 us, tHD;STA 4.0 us, tSU;DAT 250 ns,
+# tSU;STO 4.0 us, tBUF 4.7 us, SCL period >= 10 us. Fast mode 400 kHz: 1.3 / 0.6 / 0.6 us,
+# 100 ns, 0.6 us, 1.3 us, period >= 2.5 us.
+I2C_SM_MIN = {"tLOW": 235, "tHIGH": 200, "tHD_STA": 200, "tSU_DAT": 13, "tSU_STO": 200, "tBUF": 235, "period": 500}
+I2C_FM_MIN = {"tLOW": 65, "tHIGH": 30, "tHD_STA": 30, "tSU_DAT": 5, "tSU_STO": 30, "tBUF": 65, "period": 125}
+
+
+def i2c_fast_mode_words() -> List[int]:
+    """`i2c_master.pasm` with its rate words 2 and 3 set for fast mode (400 kHz)."""
+    words = plumb_asm.assemble((PROG_DIR / "i2c_master.pasm").read_text())
+    words[2] = plumb_asm.assemble("LDI r2, 60")[0]
+    words[3] = plumb_asm.assemble("LDI r3, 43")[0]
+    return words
+
+
 @cocotb.test()
 async def test_04_i2c_open_drain_master(dut):
-    """Test Open-Drain I2C Master on Lane 2 (`uio[0]`=SDA, `uio[1]`=SCL) with independent I2C slave."""
+    """I2C master at 100 kHz (standard mode) on lane 2 (`uio[0]` = SDA, `uio[1]` = SCL), open
+    drain, against an independent slave at address 0x53: a write to 0x53 is ACKed, a write to
+    0x2D is not. Every bus timing parameter is measured on the wire and checked against the
+    standard-mode minimums."""
     cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
         await h.load_pasm(2, "i2c_master.pasm")
-        i2c_byte = 0xA6
-        await h.send_cmd(make_host_rx_cmd(2, i2c_byte))
+        slave = I2CSlave(0x53)
+        results = []
+        m_sda = m_scl = False
+        for byte in (0xA6, 0x5A):
+            await h.send_cmd(make_host_rx_cmd(2, byte))
+            await h.send_cmd(make_lane_en_cmd(0b0100))
+            for _ in range(5800):
+                _, uio_out, uio_oe = await h.step(1, 0x00, slave.uio_in(m_sda, m_scl))
+                assert (uio_out & 0x3) == 0, "I2C open-drain violation: a line was driven high"
+                m_sda, m_scl = slave.observe(uio_out, uio_oe)
+            results.append(await h.read_host_tx(2))
+
+        tm = i2c_bus_timing(slave.sda, slave.scl)
+        assert slave.frames == [(0xA6, True), (0x5A, False)], f"I2C slave saw {slave.frames}"
+        assert results == [0, 1], f"master read ACK/NACK {results}, expected [0, 1]"
+        assert tm["starts"] == 2 and tm["stops"] == 2, f"START/STOP count {tm}"
+        for k, v in I2C_SM_MIN.items():
+            if k != "tBUF":  # the two transfers are separated by host commands here; see test_04b
+                assert tm[k] >= v, f"I2C standard mode {k} = {tm[k]} cycles < {v}: {tm}"
+        assert tm["period"] <= 510, f"SCL period {tm['period']} cycles, expected about 500 (100 kHz)"
+        dut._log.info(f"PASS test_04_i2c_open_drain_master: 100 kHz, ACK then NACK, timing {tm} ({h.cycle} cycles)")
+    finally:
+        h.close()
+
+
+@cocotb.test()
+async def test_04b_i2c_fast_mode_400khz(dut):
+    """The same I2C master with its rate words set for fast mode (400 kHz): two back-to-back
+    writes to an independent slave, every bus timing parameter, including the bus free time
+    between STOP and the next START, checked against the fast-mode minimums."""
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    h = LockstepHarness(dut)
+    try:
+        await h.reset()
+        for addr, inst in enumerate(i2c_fast_mode_words()):
+            await h.send_cmd(make_imem_cmd(2, addr, inst))
+        slave = I2CSlave(0x53)
+        await h.send_cmd(make_host_rx_cmd(2, 0xA6))
+        await h.send_cmd(make_host_rx_cmd(2, 0xA6))
         await h.send_cmd(make_lane_en_cmd(0b0100))
-
-        saw_start = False
-        saw_stop = False
-        rx_bits: List[int] = []
-        ack_clk_seen = False
-        ack_done = False
-        prev_sda = 1
-        prev_scl = 1
-
-        for _ in range(140):
-            # Pull-up bus model: slave pulls SDA low for ACK after 8th bit's SCL falls, until 9th SCL falls
-            slave_ack_low = (len(rx_bits) == 8) and not ack_done
-            uio_in = 0x00 if slave_ack_low else 0x03
-            _, uio_out, uio_oe = await h.step(1, 0x00, uio_in)
-            sda = 0 if ((uio_oe & 1) and ((uio_out & 1) == 0)) else (0 if slave_ack_low else 1)
-            scl = 0 if ((uio_oe & 2) and ((uio_out & 2) == 0)) else 1
-
-            if prev_scl == 1 and scl == 1 and prev_sda == 1 and sda == 0:
-                saw_start = True
-            if prev_scl == 1 and scl == 1 and prev_sda == 0 and sda == 1 and ack_done:
-                saw_stop = True
-            if saw_start and prev_scl == 0 and scl == 1:
-                if len(rx_bits) < 8:
-                    rx_bits.append(sda)
-                else:
-                    ack_clk_seen = True
-            if ack_clk_seen and prev_scl == 1 and scl == 0:
-                ack_done = True
-            prev_sda, prev_scl = sda, scl
-
-        ack_val = await h.read_host_tx(2)
-        got_byte = 0
-        for b in rx_bits:
-            got_byte = (got_byte << 1) | b
-        assert saw_start, "I2C START condition not detected!"
-        assert saw_stop, "I2C STOP condition not detected!"
-        assert got_byte == i2c_byte, f"I2C byte mismatch: got 0x{got_byte:02x}, expected 0x{i2c_byte:02x}"
-        assert ack_val == 0, f"Expected I2C ACK=0, got {ack_val}"
-        dut._log.info(f"PASS test_04_i2c_open_drain_master: byte=0x{got_byte:02x} ACK=0 ({h.cycle} cycles)")
+        m_sda = m_scl = False
+        for _ in range(3200):
+            _, uio_out, uio_oe = await h.step(1, 0x00, slave.uio_in(m_sda, m_scl))
+            assert (uio_out & 0x3) == 0, "I2C open-drain violation: a line was driven high"
+            m_sda, m_scl = slave.observe(uio_out, uio_oe)
+        ack = await h.read_host_tx(2)
+        tm = i2c_bus_timing(slave.sda, slave.scl)
+        assert slave.frames == [(0xA6, True), (0xA6, True)], f"I2C slave saw {slave.frames}"
+        assert ack == 0, f"master read {ack}, expected ACK (0)"
+        for k, v in I2C_FM_MIN.items():
+            assert tm[k] is not None and tm[k] >= v, f"I2C fast mode {k} = {tm[k]} cycles < {v}: {tm}"
+        assert tm["period"] <= 130, f"fast mode SCL period {tm['period']} cycles, expected about 125"
+        dut._log.info(f"PASS test_04b_i2c_fast_mode_400khz: timing {tm} ({h.cycle} cycles)")
     finally:
         h.close()
 
@@ -992,7 +1127,9 @@ async def test_09_concrete_compiled_firmware(dut):
 
 
 def decode_ws2812b(wave: List[int]) -> Tuple[List[int], List[int]]:
-    """Independent WS2812B pulse-width decoder: measures exact HIGH durations (T0H=5, T1H=11)."""
+    """Pulse-width decoder for the Concrete reference WS2812 program (`ws2812_tx.con`, test_09),
+    which uses cycle-scaled widths (T0H = 5, T1H = 11 cycles). The shipped `ws2812_tx.pasm`
+    uses datasheet timing and is checked by `decode_ws2812b_datasheet`."""
     high_widths: List[int] = []
     bits: List[int] = []
     i = 0
@@ -1017,121 +1154,214 @@ def decode_ws2812b(wave: List[int]) -> Tuple[List[int], List[int]]:
     return out_bytes, high_widths
 
 
+CYCLE_NS = 20  # the 50 MHz design clock
+
+
+def decode_ws2812b_datasheet(wave: List[int]) -> dict:
+    """Independent WS2812B decoder against the datasheet (WS2812B v5): a 0 is high 0.4 us and low
+    0.85 us, a 1 high 0.8 us and low 0.45 us, each +/- 150 ns; a low of 50 us or more is a
+    reset (latch) and ends a frame. `wave` has one sample per 20 ns cycle. Returns the frames
+    (lists of (G, R, B) per LED), every high and low time in ns, and the reset gaps in us."""
+    runs: List[Tuple[int, int]] = []
+    i = 0
+    while i < len(wave):
+        j = i
+        while j < len(wave) and wave[j] == wave[i]:
+            j += 1
+        runs.append((wave[i], (j - i) * CYCLE_NS))
+        i = j
+    frames: List[List[Tuple[int, int, int]]] = []
+    bits: List[int] = []
+    highs: List[int] = []
+    lows: List[int] = []
+    gaps: List[float] = []
+
+    def close_frame() -> None:
+        assert len(bits) % 24 == 0, f"WS2812B frame of {len(bits)} bits is not whole 24-bit GRB words"
+        leds = []
+        for k in range(0, len(bits), 24):
+            v = sum(b << (23 - n) for n, b in enumerate(bits[k:k + 24]))
+            leds.append(((v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF))
+        frames.append(leds)
+        bits.clear()
+
+    for k, (lvl, ns) in enumerate(runs):
+        if lvl == 1:
+            if abs(ns - 400) <= 150:
+                bit = 0
+            elif abs(ns - 800) <= 150:
+                bit = 1
+            else:
+                raise AssertionError(f"WS2812B high time {ns} ns is neither T0H nor T1H")
+            highs.append(ns)
+            bits.append(bit)
+            nxt = runs[k + 1][1] if k + 1 < len(runs) else None
+            if nxt is not None and nxt < 50_000:
+                want = 850 if bit == 0 else 450
+                assert abs(nxt - want) <= 150, f"WS2812B T{bit}L = {nxt} ns, datasheet {want} +/- 150"
+                lows.append(nxt)
+        elif ns >= 50_000:
+            if bits:
+                close_frame()
+                gaps.append(ns / 1000)
+    if bits:
+        close_frame()
+    return {"frames": frames, "highs": highs, "lows": lows, "gaps_us": gaps}
+
+
 @cocotb.test()
 async def test_10_ws2812b_neopixel(dut):
-    """Test WS2812B asymmetric pulse-width LED protocol (T0H=5 cyc, T1H=11 cyc exact)."""
+    """WS2812B with datasheet timing: two frames, the first for two LEDs (6 bytes, GRB), the second
+    for one. Bytes are streamed into the FIFO while the frame goes out. Every high and low time is
+    checked against the datasheet (+/- 150 ns), the frames must be whole 24-bit words, and the
+    line must stay low for more than 280 us (the reset time of current WS2812B parts) after each
+    frame, also when the host already has the next frame queued."""
     cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
         await h.load_pasm(0, "ws2812_tx.pasm")
-        # Send RGB/GRB color byte 0xA6 (1010_0110)
-        color_byte = 0xA6
-        await h.send_cmd(make_host_rx_cmd(0, color_byte))
+        leds = [(0xA6, 0x13, 0xF0), (0x5A, 0xC3, 0x0F)]
+        frame1 = [c for led in leds for c in led]
+        frame2 = [0x81, 0x7E, 0x00]
+        for b in frame1[:4]:
+            await h.send_cmd(make_host_rx_cmd(0, b))
+        await h.send_cmd(make_stream_en_cmd(True))
         await h.send_cmd(make_lane_en_cmd(0b0001))
 
+        # byte i is taken 496 i - 17 cycles into the frame; the FIFO holds 4
+        pushes = {600: frame1[4], 1100: frame1[5], 6000: frame2[0], 6200: frame2[1], 6400: frame2[2]}
+        total = 3 + 6 * 496 + 15100 + 3 * 496 + 15100
+        ui = [0] * total
+        for at, b in pushes.items():
+            for k, v in enumerate(encode_stream_spi_word_cycles(make_host_rx_cmd(0, b), 0)):
+                ui[at + k] = v
         wave: List[int] = []
-        for _ in range(160):
-            uo, _, _ = await h.step(1, 0x00, 0x00)
+        for c in range(total):
+            uo, _, _ = await h.step(1, ui[c], 0x00)
             wave.append(uo & 1)
 
-        decoded, widths = decode_ws2812b(wave)
-        assert decoded == [color_byte], f"WS2812B decoded {[hex(x) for x in decoded]}, expected [0x{color_byte:02x}]"
-        assert widths == [11, 5, 11, 5, 5, 11, 11, 5], f"Unexpected WS2812B pulse widths: {widths}"
+        dec = decode_ws2812b_datasheet(wave)
+        assert dec["frames"] == [leds, [tuple(frame2)]], f"WS2812B decoded {dec['frames']}"
+        assert sorted(set(dec["highs"])) == [400, 800], f"high times {sorted(set(dec['highs']))} ns"
+        assert sorted(set(dec["lows"])) == [440, 840], f"low times {sorted(set(dec['lows']))} ns"
+        assert len(dec["gaps_us"]) == 2 and min(dec["gaps_us"]) > 280, f"reset gaps {dec['gaps_us']} us"
         dut._log.info(
-            f"PASS test_10_ws2812b_neopixel: byte=0x{color_byte:02x}, widths={widths} ({h.cycle} cycles bit-exact vs Lean 4!)"
+            f"PASS test_10_ws2812b_neopixel: frames {dec['frames']}, T0H/T1H 400/800 ns, "
+            f"T0L/T1L 840/440 ns, reset gaps {dec['gaps_us']} us ({h.cycle} cycles)"
         )
     finally:
         h.close()
 
 
+class OneWireSlave:
+    """Independent 1-Wire slave (a DS18B20-like device) at standard speed, timed in microseconds
+    (50 cycles per us). A low of 480 us or more is a reset: 30 us after DQ rises the slave pulls it
+    low for 120 us (presence). Then each falling edge starts a time slot. The first 8 slots are
+    writes, sampled 30 us after the edge (datasheet window 15..60 us); the next 8 are reads: for a
+    0 the slave holds DQ low until 16 us after the edge (the master must sample within 15 us)."""
+
+    US = 50
+
+    def __init__(self, resp: int):
+        self.resp = resp
+        self.pull = False
+        self.prev = 1
+        self.t = 0
+        self.fall = 0
+        self.rise = 0
+        self.pull_from = self.pull_until = self.sample_at = -1
+        self.slot = -1  # slots seen since the last reset; -1 before any reset
+        self.written: List[int] = []
+        self.resets: List[float] = []
+        self.slot_starts: List[int] = []
+        self.slot_lows: List[float] = []  # bus low time of each slot, us
+        self.recover_us: List[float] = []
+        self.reset_rise = 0
+
+    def step(self, master_low: bool) -> int:
+        """One cycle: returns the bus level the chip reads on its pad next cycle."""
+        t, us = self.t, self.US
+        if t == self.pull_from:
+            self.pull = True
+        if t == self.pull_until:
+            self.pull = False
+        bus = 0 if (master_low or self.pull) else 1
+        if self.prev == 1 and bus == 0:
+            if self.slot >= 0 and not self.pull:  # the master starts a time slot
+                if self.slot_starts:
+                    self.recover_us.append((t - self.rise) / us)
+                self.slot_starts.append(t)
+                if self.slot < 8:
+                    self.sample_at = t + 30 * us
+                elif self.slot < 16 and not (self.resp >> (self.slot - 8)) & 1:
+                    self.pull_from, self.pull_until = t + 1, t + 16 * us
+                self.slot += 1
+            self.fall = t
+        if self.prev == 0 and bus == 1:
+            low = (t - self.fall) / us
+            if low >= 480:
+                self.resets.append(low)
+                self.reset_rise = t
+                self.pull_from, self.pull_until = t + 30 * us, t + 150 * us
+                self.slot, self.slot_starts, self.slot_lows = 0, [], []
+            elif self.slot_starts and self.fall == self.slot_starts[-1]:
+                self.slot_lows.append(low)
+            self.rise = t
+        if t == self.sample_at:
+            self.written.append(bus)
+        self.prev = bus
+        self.t += 1
+        return bus
+
+
 @cocotb.test()
 async def test_11_onewire_single_pin_master(dut):
-    """
-    Test Dallas 1-Wire (DS18B20) single-pin bidirectional open-drain Master on uio[0]:
-    Verifies Reset pulse (>=30 cyc low), slave Presence pulse, 8-bit command write (0xCC),
-    and 8-bit slave scratchpad readback (0x5B) on ONE single open-drain pad!
-    """
+    """1-Wire master at standard speed on open-drain `uio[0]` against an independent slave timed in
+    microseconds: reset pulse (480..960 us), presence pulse, the command 0xCC (Skip ROM) written LSB
+    first, then 8 read slots in which the slave answers 0x5B. Checks the datasheet timing: slots
+    60..120 us, write-0 low 60..120 us, write-1 low 1..15 us, recovery >= 1 us, and the master
+    sampling the read slots before the slave's 15 us data-valid time runs out."""
     cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
         await h.load_pasm(2, "onewire_master.pasm")
-        cmd_byte = 0xCC  # Dallas 1-Wire SKIP ROM command!
-        slave_resp = 0x5B
+        cmd_byte, slave_resp = 0xCC, 0x5B
         await h.send_cmd(make_host_rx_cmd(2, cmd_byte))
         await h.send_cmd(make_lane_en_cmd(0b0100))
-
-        # Independent behavioral Dallas 1-Wire Slave model on uio[0]
-        low_run = 0
-        state = "IDLE"
-        timer = 0
-        wr_bits: List[int] = []
-        rd_idx = 0
-        slave_pull_low = False
-        saw_reset = False
-
-        for _ in range(360):
-            uio_in = 0x00 if slave_pull_low else 0x01
-            _, uio_out, uio_oe = await h.step(1, 0x00, uio_in)
-            assert (uio_out & 1) == 0, "1-Wire open-drain violation: outPin[0] drove HIGH!"
-            master_low = (uio_oe & 1) == 1
-
-            if state == "IDLE":
-                if master_low:
-                    low_run += 1
-                else:
-                    if low_run >= 25:
-                        saw_reset = True
-                        state = "PRES_WAIT"
-                        timer = 4
-                    low_run = 0
-            elif state == "PRES_WAIT":
-                timer -= 1
-                if timer <= 0:
-                    slave_pull_low = True
-                    state = "PRES_HOLD"
-                    timer = 12
-            elif state == "PRES_HOLD":
-                timer -= 1
-                if timer <= 0:
-                    slave_pull_low = False
-                    state = "WR_WAIT"
-                    low_run = 0
-            elif state == "WR_WAIT":
-                if master_low:
-                    low_run += 1
-                elif low_run > 0:
-                    # Short low (<7 cyc) = Write-1, long low (>=7 cyc) = Write-0
-                    wr_bits.append(1 if low_run < 7 else 0)
-                    low_run = 0
-                    if len(wr_bits) == 8:
-                        state = "RD_WAIT"
-                        rd_idx = 0
-            elif state == "RD_WAIT":
-                if master_low:
-                    low_run += 1
-                elif low_run > 0:
-                    # Master initiated read slot: drive bit `rd_idx` (0 pulls low, 1 releases)
-                    low_run = 0
-                    bit_val = (slave_resp >> rd_idx) & 1
-                    slave_pull_low = (bit_val == 0)
-                    state = "RD_HOLD"
-                    timer = 8
-            elif state == "RD_HOLD":
-                timer -= 1
-                if timer <= 0:
-                    slave_pull_low = False
-                    rd_idx += 1
-                    state = "RD_WAIT" if rd_idx < 8 else "DONE"
-
-        got_wr = sum((b << k) for k, b in enumerate(wr_bits))
+        slave = OneWireSlave(slave_resp)
+        bus = 1
+        evt = 0
+        for _ in range(25_100 + 24_100 + 16 * 3500 + 200):
+            uo, uio_out, uio_oe = await h.step(1, 0x00, bus)
+            assert (uio_out & 1) == 0, "1-Wire open-drain violation: the pad drove DQ high"
+            bus = slave.step(bool(uio_oe & 1))
         got_rd = await h.read_host_tx(2)
-        assert saw_reset, "1-Wire master never emitted Reset pulse!"
-        assert len(wr_bits) == 8 and got_wr == cmd_byte, f"1-Wire write mismatch: got 0x{got_wr:02x}, expected 0x{cmd_byte:02x}"
-        assert got_rd == slave_resp, f"1-Wire read mismatch: got 0x{got_rd:02x}, expected 0x{slave_resp:02x}"
+
+        got_wr = sum(b << k for k, b in enumerate(slave.written))
+        lows = slave.slot_lows[:8]
+        slots = [(b - a) / OneWireSlave.US for a, b in zip(slave.slot_starts, slave.slot_starts[1:])]
+        assert len(slave.resets) == 1 and 480 <= slave.resets[0] <= 960, f"reset low {slave.resets} us"
+        assert len(slave.written) == 8 and got_wr == cmd_byte, f"slave read 0x{got_wr:02x}, expected 0x{cmd_byte:02x}"
+        assert got_rd == slave_resp, f"master read 0x{got_rd:02x}, expected 0x{slave_resp:02x}"
+        assert len(slave.slot_starts) == 16 and len(slave.slot_lows) == 16, f"{len(slave.slot_starts)} slots"
+        for k, lo in enumerate(lows):
+            bit = (cmd_byte >> k) & 1
+            if bit:
+                assert 1 <= lo <= 15, f"write-1 low {lo} us"
+            else:
+                assert 60 <= lo <= 120, f"write-0 low {lo} us"
+        for k, lo in enumerate(slave.slot_lows[8:]):  # read slots: master low 6 us, a 0 is the slave's 16 us
+            assert abs(lo - (6.0 if (slave_resp >> k) & 1 else 16.0)) <= 0.1, f"read slot {k} low {lo} us"
+        assert all(60 <= s <= 120 for s in slots), f"slot lengths {slots} us"
+        assert all(r >= 1 for r in slave.recover_us), f"recovery times {slave.recover_us} us"
+        rsth = (slave.slot_starts[0] - slave.reset_rise) / OneWireSlave.US
+        assert 480 <= rsth, f"DQ released only {rsth} us after the reset pulse (tRSTH >= 480 us)"
         dut._log.info(
-            f"PASS test_11_onewire_single_pin_master: Reset+Presence, WR=0x{got_wr:02x}, RD=0x{got_rd:02x} ({h.cycle} cycles bit-exact vs Lean 4!)"
+            f"PASS test_11_onewire_single_pin_master: reset {slave.resets[0]} us, presence, tRSTH {rsth} us, "
+            f"WR=0x{got_wr:02x} (lows {sorted(set(lows))} us), RD=0x{got_rd:02x}, "
+            f"slots {sorted(set(slots))} us ({h.cycle} cycles)"
         )
     finally:
         h.close()
@@ -1238,12 +1468,11 @@ async def test_13_usb_ls_8byte_hid_keyboard_report(dut):
 @cocotb.test()
 async def test_14_4lane_simultaneous_kitchen_sink(dut):
     """
-    4-Lane Simultaneous Concurrency Showcase:
-    ALL 4 LANES running 4 completely different hardware protocols at the EXACT same clock cycles!
+    All four lanes at once, each with its own protocol, on the same clock cycles:
       - Lane 0: UART TX (8N1, 0x55) on uo_out[0]
-      - Lane 1: WS2812B NeoPixel (0xC9) on uo_out[4]
-      - Lane 2: Open-Drain I2C Master (0x7E) on uio[0..1]
-      - Lane 3: Full-Duplex SPI Master Mode 0 (MOSI=0xB4, MISO=0x2D) on uio[4..6]
+      - Lane 1: WS2812B, one LED (G, R, B) = (0xC9, 0x3A, 0x5E), datasheet timing, on uo_out[4]
+      - Lane 2: open-drain I2C master at 100 kHz, write to address 0x3F (0x7E), on uio[0..1]
+      - Lane 3: full-duplex SPI master, mode 0 (MOSI 0xB4, MISO 0x2D) on uio[4..6]
     """
     cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
     h = LockstepHarness(dut)
@@ -1254,48 +1483,33 @@ async def test_14_4lane_simultaneous_kitchen_sink(dut):
         await h.load_pasm(2, "i2c_master.pasm")
         await h.load_pasm(3, "spi_master.pasm")
 
+        led = (0xC9, 0x3A, 0x5E)
         await h.send_cmd(make_host_rx_cmd(0, 0x55))
-        await h.send_cmd(make_host_rx_cmd(1, 0xC9))
+        for b in led:
+            await h.send_cmd(make_host_rx_cmd(1, b))
         await h.send_cmd(make_host_rx_cmd(2, 0x7E))
         await h.send_cmd(make_host_rx_cmd(3, 0xB4))
-        await h.send_cmd(make_lane_en_cmd(0b1111))  # ALL 4 LANES SIMULTANEOUSLY!
+        await h.send_cmd(make_lane_en_cmd(0b1111))  # all four lanes
 
         uart_wave: List[int] = []
         ws_wave: List[int] = []
-        i2c_bits: List[int] = []
-        i2c_start = i2c_stop = i2c_ack_clk = i2c_ack_done = False
-        prev_sda = prev_scl = 1
+        i2c = I2CSlave(0x3F)
+        m_sda = m_scl = False
         spi_mosi = 0
         spi_edges = 0
         prev_sclk = 0
         miso_byte = 0x2D
         miso_idx = 7
 
-        for _ in range(170):
-            slave_ack_low = (len(i2c_bits) == 8) and not i2c_ack_done
-            i2c_in = 0x00 if slave_ack_low else 0x03
+        for _ in range(5800):
             miso_bit = (miso_byte >> miso_idx) & 1 if miso_idx >= 0 else 0
-            uio_in = i2c_in | (miso_bit << 4)  # Lane 3 MISO = uio_in[4]
+            uio_in = i2c.uio_in(m_sda, m_scl) | (miso_bit << 4)  # lane 3 MISO = uio_in[4]
 
             uo, uio_out, uio_oe = await h.step(1, 0x00, uio_in)
             uart_wave.append((uo >> 0) & 1)
             ws_wave.append((uo >> 4) & 1)
-
-            # I2C monitor on uio[1:0]
-            sda = 0 if ((uio_oe & 1) and ((uio_out & 1) == 0)) else (0 if slave_ack_low else 1)
-            scl = 0 if ((uio_oe & 2) and ((uio_out & 2) == 0)) else 1
-            if prev_scl == 1 and scl == 1 and prev_sda == 1 and sda == 0:
-                i2c_start = True
-            if prev_scl == 1 and scl == 1 and prev_sda == 0 and sda == 1 and i2c_ack_done:
-                i2c_stop = True
-            if i2c_start and prev_scl == 0 and scl == 1:
-                if len(i2c_bits) < 8:
-                    i2c_bits.append(sda)
-                else:
-                    i2c_ack_clk = True
-            if i2c_ack_clk and prev_scl == 1 and scl == 0:
-                i2c_ack_done = True
-            prev_sda, prev_scl = sda, scl
+            assert (uio_out & 0x3) == 0, "I2C open-drain violation"
+            m_sda, m_scl = i2c.observe(uio_out & 0x3, uio_oe & 0x3)
 
             # SPI monitor on uio[6:4]
             mosi = (uio_out >> 4) & 1
@@ -1309,16 +1523,17 @@ async def test_14_4lane_simultaneous_kitchen_sink(dut):
             prev_sclk = sclk
 
         assert decode_uart_8n1(uart_wave, bit_period=8) == [0x55], "Kitchen-sink UART TX failed!"
-        ws_dec, _ = decode_ws2812b(ws_wave)
-        assert ws_dec == [0xC9], f"Kitchen-sink WS2812B failed: {ws_dec}"
-        i2c_val = 0
-        for b in i2c_bits:
-            i2c_val = (i2c_val << 1) | b
-        assert i2c_start and i2c_stop and i2c_val == 0x7E, f"Kitchen-sink I2C failed: 0x{i2c_val:02x}"
+        ws = decode_ws2812b_datasheet(ws_wave)
+        assert ws["frames"] == [[led]], f"Kitchen-sink WS2812B decoded {ws['frames']}"
+        tm = i2c_bus_timing(i2c.sda, i2c.scl)
+        assert i2c.frames == [(0x7E, True)], f"Kitchen-sink I2C slave saw {i2c.frames}"
+        assert tm["tLOW"] >= I2C_SM_MIN["tLOW"] and tm["tHIGH"] >= I2C_SM_MIN["tHIGH"], f"I2C timing {tm}"
         assert spi_edges == 8 and spi_mosi == 0xB4, f"Kitchen-sink SPI MOSI failed: 0x{spi_mosi:02x}"
         assert await h.read_host_tx(3) == miso_byte, "Kitchen-sink SPI MISO failed!"
+        assert await h.read_host_tx(2) == 0, "Kitchen-sink I2C master did not see the ACK"
         dut._log.info(
-            f"PASS test_14_4lane_simultaneous_kitchen_sink: UART=0x55 + WS2812B=0xC9 + I2C=0x7E + SPI=0xB4/0x2D ({h.cycle} cycles bit-exact vs Lean 4!)"
+            f"PASS test_14_4lane_simultaneous_kitchen_sink: UART=0x55 + WS2812B={led} + I2C=0x7E/ACK + "
+            f"SPI=0xB4/0x2D ({h.cycle} cycles bit-exact vs Lean 4!)"
         )
     finally:
         h.close()
@@ -1535,101 +1750,161 @@ def can_crc15(bits: List[int]) -> int:
     return crc
 
 
+CAN_BIT = 100  # cycles per bit: 500 kbit/s at 50 MHz
+
+
+def can_frame_bits(can_id: int, data: List[int]) -> List[int]:
+    """CAN 2.0A data frame from SOF to the last CRC bit, before stuffing."""
+    bits = [0] + [(can_id >> k) & 1 for k in range(10, -1, -1)] + [0, 0, 0]
+    bits += [(len(data) >> k) & 1 for k in range(3, -1, -1)]
+    for d in data:
+        bits += [(d >> k) & 1 for k in range(7, -1, -1)]
+    crc = can_crc15(bits)
+    return bits + [(crc >> k) & 1 for k in range(14, -1, -1)]
+
+
+def can_host_bytes(frame_bits: List[int]) -> List[int]:
+    """What `can_20_tx.pasm` takes from the host: N, then the N bits MSB first, zero padded."""
+    padded = frame_bits + [0] * (-len(frame_bits) % 8)
+    return [len(frame_bits)] + [sum(padded[i + k] << (7 - k) for k in range(8)) for i in range(0, len(padded), 8)]
+
+
+class CanReceiver:
+    """Independent CAN 2.0A receiver on a wired-AND bus, 100 cycles per bit. It hard-syncs on the
+    SOF edge, samples each bit at 70 %, removes stuff bits (and checks them), reads the DLC to know
+    the frame length, checks the CRC-15 and, if `online` and the CRC is right, drives the ACK slot
+    dominant for one bit time. It records the recessive bits after the ACK slot."""
+
+    def __init__(self, online: bool = True):
+        self.online = online
+        self.t = 0
+        self.prev = 1
+        self.sof = None
+        self.raw: List[int] = []
+        self.bits: List[int] = []
+        self.run_val, self.run_len = None, 0
+        self.stuff_bits: List[int] = []
+        self.need = None
+        self.crc_ok = None
+        self.crc_end = None  # raw index of the last bit of the stuffed region
+        self.drive = (-1, -1)
+        self.tail: List[int] = []
+        self.frames: List[dict] = []
+
+    def dominant(self) -> bool:
+        return self.drive[0] <= self.t < self.drive[1]
+
+    def step(self, bus: int) -> None:
+        t = self.t
+        if self.sof is None:
+            if self.prev == 1 and bus == 0:
+                self.sof = t
+        elif (t - self.sof) % CAN_BIT == 70:
+            k = (t - self.sof) // CAN_BIT
+            self.raw.append(bus)
+            if self.crc_end is None:
+                if self.run_len == 5:  # stuff bit
+                    assert bus != self.run_val, f"CAN stuff error at wire bit {k}"
+                    self.stuff_bits.append(bus)
+                    self.run_val, self.run_len = bus, 1
+                    if self.need is not None and len(self.bits) == self.need:
+                        self.crc_end = k
+                else:
+                    self.bits.append(bus)
+                    if bus == self.run_val:
+                        self.run_len += 1
+                    else:
+                        self.run_val, self.run_len = bus, 1
+                    if len(self.bits) == 19:
+                        dlc = sum(b << (3 - n) for n, b in enumerate(self.bits[15:19]))
+                        self.need = 34 + 8 * min(dlc, 8)
+                    if self.need is not None and len(self.bits) == self.need and self.run_len < 5:
+                        self.crc_end = k
+                if self.crc_end is not None:
+                    body = self.bits[:-15]
+                    crc = sum(b << (14 - n) for n, b in enumerate(self.bits[-15:]))
+                    self.crc_ok = crc == can_crc15(body)
+                    if self.online and self.crc_ok:
+                        ack_start = self.sof + CAN_BIT * (self.crc_end + 2)
+                        self.drive = (ack_start, ack_start + CAN_BIT)
+            else:
+                rel = k - self.crc_end
+                if rel >= 1:
+                    self.tail.append(bus)
+                if rel == 12:  # CRC delimiter, ACK slot, ACK delimiter, 7 EOF, 2 of intermission
+                    b = self.bits
+                    dlc = sum(x << (3 - n) for n, x in enumerate(b[15:19]))
+                    self.frames.append({
+                        "id": sum(x << (10 - n) for n, x in enumerate(b[1:12])),
+                        "data": [sum(x << (7 - n) for n, x in enumerate(b[19 + 8 * i:27 + 8 * i])) for i in range(dlc)],
+                        "crc_ok": self.crc_ok, "stuff": list(self.stuff_bits), "tail": list(self.tail),
+                        "wire_bits": len(self.raw),
+                    })
+                    frames = self.frames
+                    self.__init__(self.online)
+                    self.frames, self.t = frames, t
+        self.prev = bus
+        self.t += 1
+
+
+async def can_send(h, frame_bits: List[int], rx: CanReceiver, cycles: int) -> List[int]:
+    """Queue a frame for `can_20_tx.pasm` on lane 2 (the first 4 host bytes into the FIFO, the
+    rest streamed while it sends) and run the bus: chip and receiver wired-AND on `uio[0]`.
+    Returns the per-cycle bus level."""
+    q = can_host_bytes(frame_bits)
+    for b in q[:4]:
+        await h.send_cmd(make_host_rx_cmd(2, b))
+    ui = [0x00] * cycles
+    for i, b in enumerate(q[4:]):
+        at = 200 + i * 900  # one push per 900 cycles; a byte lasts at least 800
+        for k, v in enumerate(encode_stream_spi_word_cycles(make_host_rx_cmd(2, b), 0)):
+            ui[at + k] = v
+    wave: List[int] = []
+    bus = 1
+    for c in range(cycles):
+        _, uio_o, uio_oe = await h.step(1, ui[c], bus)
+        assert (uio_o & 1) == 0, "CAN open-drain violation: the pad drove the bus high"
+        bus = 0 if ((uio_oe & 1) or rx.dominant()) else 1
+        rx.step(bus)
+        wave.append(bus)
+    return wave
+
+
 @cocotb.test()
 async def test_17_can20_open_drain_frame(dut):
-    """ISO 11898 CAN 2.0A Open-Drain Frame Transmitter with 5-Bit Bit-Stuffing & CRC-15!
-
-    Streams a real CAN 2.0A frame (ID=0x1F8, DLC=1, payload=0x00 -> exercises BOTH
-    5-consecutive-1s AND 5-consecutive-0s bit-stuffing!) into `can_20_tx.pasm` on open-drain `uio[0]`,
-    independently destuffs the wire waveform at 20 cycles/bit, and verifies ID, payload, and CRC-15!
-    """
+    """CAN 2.0A at 500 kbit/s (100 cycles per bit) on open-drain `uio[0]`, wired-AND with an
+    independent receiver. Frame 1, ID 0x7C1 with data 00 FF 55 (both kinds of stuff bit), is ACKed
+    by the receiver and the firmware reads the ACK back (HOST_TX = 0). Frame 2, ID 0x123 with
+    data 0xFF, goes out with the receiver offline: no ACK (HOST_TX = 1). Checks every bus edge is on
+    the 100-cycle bit grid, the stuffing (through the CRC, not after it), the CRC-15, and that the
+    CRC delimiter, ACK delimiter and 7 EOF bits are recessive."""
     cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
     h = LockstepHarness(dut)
     try:
         await h.reset()
         await h.load_pasm(2, "can_20_tx.pasm")
-
-        # Build CAN 2.0A Standard Frame: SOF(0) + 11b ID(0x7C1 -> has five 1s!) + RTR(0) + IDE(0) + r0(0) + DLC(1) + Data(0x00 -> has eight 0s!)
-        can_id = 0x7C1  # 11111_000001 -> triggers BOTH 11111->0 and 00000->1 bit-stuffing!
-        payload = 0x00
-        hdr_data_bits = (
-            [0]  # SOF
-            + [(can_id >> k) & 1 for k in range(10, -1, -1)]
-            + [0, 0, 0]  # RTR=0, IDE=0, r0=0
-            + [0, 0, 0, 1]  # DLC=1 byte
-            + [(payload >> k) & 1 for k in range(7, -1, -1)]
-        )
-        crc15 = can_crc15(hdr_data_bits)
-        # 27 + 15 = 42 bits -> pad 6 trailing bits? Better: transmit exact 40 bits (5 bytes) or 48 bits (6 bytes):
-        # 42 bits + 6 trailing recessive '1's? No, trailing 1s inside stuffed region would stuff!
-        # Use DLC=2 bytes (35 + 15 = 50 bits) or DLC=0? Wait: 1+11+3+4+8*DLC+15 = 34 + 8*DLC!
-        # For DLC=3 bytes? 34+24=58. Let's check exact multiple of 8:
-        # CAN 2.0B Extended (29-bit ID): 1(SOF)+11(IDa)+1(SRR)+1(IDE=1)+18(IDb)+1(RTR)+2(r1r0)+4(DLC=1)+8(Data)+15(CRC) = 62.
-        # Standard CAN 2.0A with 42 stuffed bits + 6 unstuffed? No, our byte stream has 48 bits (6 bytes):
-        # Put 42 frame bits + 6 alternating bits (1,0,1,0,1,0) OR simply verify the exact first 42 destuffed bits!
-        frame_bits = hdr_data_bits + [(crc15 >> k) & 1 for k in range(14, -1, -1)]
-        assert len(frame_bits) == 42
-        padded_bits = frame_bits + [1, 0, 1, 0, 1, 0]  # 48 bits = 6 bytes
-        frame_bytes = [
-            sum(padded_bits[i * 8 + k] << (7 - k) for k in range(8)) for i in range(6)
-        ]
-
-        # Pre-load first 4 bytes into Lane 2's 4-deep FIFO, enable live streaming for bytes 4..5!
-        for b in frame_bytes[:4]:
-            await h.send_cmd(make_host_rx_cmd(2, b))
         await h.send_cmd(make_stream_en_cmd(True))
         await h.send_cmd(make_lane_en_cmd(0b0100))
-
-        # Stream bytes 4 and 5 live over ui_in[6:5] while Lane 2 transmits CAN!
-        stream_ui = [0x00] * 1600
-        for idx, b in enumerate(frame_bytes[4:]):
-            start_c = 250 + idx * 160
-            for k, ui_val in enumerate(encode_stream_spi_word_cycles(make_host_rx_cmd(2, b), 0)):
-                stream_ui[start_c + k] = ui_val
-
-        bus_wave = []
-        for c in range(1600):
-            _, uio_o, uio_oe = await h.step(1, stream_ui[c], 0x00)
-            assert (uio_o & 1) == 0, "CAN open-drain violation: outPin[0] drove HIGH!"
-            bus_wave.append(0 if (uio_oe & 1) else 1)  # Dominant=0 (OE=1), Recessive=1 (OE=0)
-
-        # Independent ISO 11898 CAN Bit-Destuffer @ exact 20 cycles/bit
-        sof_idx = bus_wave.index(0)
-        raw_bits = [bus_wave[sof_idx + k * 20 + 10] for k in range(60)]
-        destuffed = []
-        prev = None
-        run = 0
-        stuffed_zeros = 0
-        stuffed_ones = 0
-        i = 0
-        while len(destuffed) < 42 and i < len(raw_bits):
-            b = raw_bits[i]
-            i += 1
-            if run == 5:
-                assert b != prev, f"CAN bit-stuffing violation at wire bit {i-1}!"
-                if b == 0:
-                    stuffed_zeros += 1
-                else:
-                    stuffed_ones += 1
-                prev = b
-                run = 1
-                continue
-            destuffed.append(b)
-            if b == prev:
-                run += 1
-            else:
-                prev = b
-                run = 1
-
-        assert destuffed == frame_bits, f"CAN destuffed frame mismatch!"
-        assert stuffed_zeros >= 1 and stuffed_ones >= 1, (
-            f"Expected BOTH 11111->0 and 00000->1 bit-stuffing (got 0s={stuffed_zeros}, 1s={stuffed_ones})"
-        )
-        rx_crc = sum(destuffed[27 + k] << (14 - k) for k in range(15))
-        assert rx_crc == can_crc15(destuffed[:27]), "CAN CRC-15 mismatch!"
+        results = []
+        for can_id, data, online in ((0x7C1, [0x00, 0xFF, 0x55], True), (0x123, [0xFF], False)):
+            fb = can_frame_bits(can_id, data)
+            rx = CanReceiver(online)
+            wave = await can_send(h, fb, rx, CAN_BIT * (len(fb) + len(fb) // 4 + 13) + 1500)
+            sof = wave.index(0)
+            edges = [t for t in range(sof + 1, len(wave)) if wave[t] != wave[t - 1]]
+            assert all((t - sof) % CAN_BIT == 0 for t in edges), "CAN edge off the 100-cycle bit grid"
+            assert len(rx.frames) == 1, f"receiver decoded {len(rx.frames)} frames"
+            f = rx.frames[0]
+            assert f["id"] == can_id and f["data"] == data and f["crc_ok"], f"CAN receiver got {f}"
+            ack = 0 if online else 1
+            assert f["tail"][:2] == [1, ack] and f["tail"][2:] == [1] * 10, f"CAN delimiters/EOF {f['tail']}"
+            results.append((await h.read_host_tx(2), f))
+        assert [r for r, _ in results] == [0, 1], f"firmware ACK readback {[r for r, _ in results]}, expected [0, 1]"
+        f1 = results[0][1]
+        assert 0 in f1["stuff"] and 1 in f1["stuff"], f"frame 1 stuff bits {f1['stuff']}"
         dut._log.info(
-            f"PASS test_17_can20_open_drain_frame: CAN 2.0A ID=0x{can_id:03x}, payload=0x{payload:02x}, "
-            f"CRC15=0x{rx_crc:04x}, stuff(1->0:{stuffed_zeros}, 0->1:{stuffed_ones}) ({h.cycle} cycles bit-exact vs Lean 4!)"
+            f"PASS test_17_can20_open_drain_frame: 500 kbit/s, ID 0x7C1 data 00 FF 55 ACKed "
+            f"({len(f1['stuff'])} stuff bits), ID 0x123 NACK ({h.cycle} cycles)"
         )
     finally:
         h.close()

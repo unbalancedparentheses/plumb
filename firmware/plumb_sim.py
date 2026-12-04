@@ -7,7 +7,7 @@ the resulting 16-bit machine words, runs the full `tt_um_plumb` chip on the comp
 Lean 4 golden model (`plumb-golden`), and prints a crisp ASCII waveform!
 
 Usage:
-  python3 firmware/plumb_sim.py firmware/programs/ws2812_tx.pasm --rx 0xA6 --cycles 150
+  python3 firmware/plumb_sim.py firmware/programs/ws2812_tx.pasm --rx 0xA6 --cycles 520
   python3 firmware/plumb_sim.py firmware/concrete/uart_tx.con --rx 0x5C --cycles 110
 """
 

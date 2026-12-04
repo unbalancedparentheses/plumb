@@ -390,113 +390,578 @@ theorem spiMaster_boot (inp : Nat → LaneIn) :
 -- I2C master (`i2c_master.pasm`)
 -- ============================================================================
 
-/-- The loop head `i2c_wait`: both lines released (enables 0) and both pin values 0, so the
-    lane can only ever pull a line low. -/
-def i2cReady (s : LaneState) : Prop :=
-  s.pc = 2#6 ∧ s.delay = 0#8 ∧
+/-! The I2C master's SCL rate is a parameter: words 2 and 3 (`lo`, `hi`) are loaded into `r2`
+and `r3` at boot and every SCL low and high phase is a `WAITR` on them. The theorems below hold
+for every `lo`, `hi`, on the program `i2cMasterAt lo hi`; the shipped `i2c_master.pasm` is
+`i2cMasterAt 235 243` (100 kHz at 50 MHz). Waits are crossed with `runF_wait`, and each frame
+theorem is assembled from short pieces with `trace_append`. -/
+
+/-- Lane state inside the I2C program: `pc`, pending `delay`, the four registers, both pin
+    values 0, and the enables `sda`, `scl` (`1` pulls the line low). -/
+def i2cAt (pc : BitVec 6) (dl r0 r1 r2 r3 : BitVec 8) (sda scl : BitVec 1) (s : LaneState) : Prop :=
+  s.pc = pc ∧ s.delay = dl ∧ s.r0 = r0 ∧ s.r1 = r1 ∧ s.r2 = r2 ∧ s.r3 = r3 ∧
+  pinOut s 0 = 0#1 ∧ pinOut s 1 = 0#1 ∧ oeOut s 0 = sda ∧ oeOut s 1 = scl
+
+/-- The loop head `i2c_wait`: both lines released, both pin values 0, rate registers `lo`, `hi`. -/
+def i2cReady (lo hi : BitVec 8) (s : LaneState) : Prop :=
+  s.pc = 4#6 ∧ s.delay = 0#8 ∧ s.r2 = lo ∧ s.r3 = hi ∧
   pinOut s 0 = 0#1 ∧ pinOut s 1 = 0#1 ∧ oeOut s 0 = 0#1 ∧ oeOut s 1 = 0#1
 
-/-- SDA enable during one byte write (`1` pulls SDA low): released until START pulls it low on
-    cycle 5; data bit `7 - k` from cycle `13 + 9k` (driven as the inverted bit, so the line
-    carries the bit); released for the ACK slot from cycle 85; pulled low on cycle 94 and released
-    on cycle 101 for STOP. -/
-def i2cSdaOeWave (b : BitVec 8) (t : Nat) : BitVec 1 :=
-  if t < 5 then 0#1
-  else if t < 13 then 1#1
-  else if t < 85 then ~~~(BitVec.extractLsb' (7 - (t - 13) / 9) 1 b)
-  else if t < 94 then 0#1
-  else if t < 101 then 1#1
-  else 0#1
+/-- What the I2C theorems observe on a cycle: SDA and SCL pin values, then their enables. -/
+def i2cObs (s : LaneState) : BitVec 1 × BitVec 1 × BitVec 1 × BitVec 1 :=
+  (pinOut s 0, pinOut s 1, oeOut s 0, oeOut s 1)
 
-/-- SCL enable during one byte write (`1` pulls SCL low): released until cycle 9; for bit `k`
-    released (high) on cycles `15 + 9k .. 19 + 9k`; ACK clock high on `88 .. 92`; released for
-    STOP from cycle 97. -/
-def i2cSclOeWave (t : Nat) : BitVec 1 :=
-  if t < 9 then 0#1
-  else if t < 15 then 1#1
-  else if t < 83 then (if (t - 15) % 9 < 5 then 0#1 else 1#1)
-  else if t < 88 then 1#1
-  else if t < 93 then 0#1
-  else if t < 97 then 1#1
-  else 0#1
+theorem i2c_wait_at (rom : BitVec 6 → BitVec 16) (inp : Nat → LaneIn) (s : LaneState)
+    {pc : BitVec 6} {dl r0 r1 r2 r3 : BitVec 8} {sda scl : BitVec 1}
+    (hs : i2cAt pc dl r0 r1 r2 r3 sda scl s) :
+    (∀ t, t ≤ dl.toNat → i2cObs (runF rom inp s t) = (0#1, 0#1, sda, scl)) ∧
+    i2cAt pc 0#8 r0 r1 r2 r3 sda scl (runF rom inp s dl.toNat) := by
+  obtain ⟨hpc, hd, h0, h1, h2, h3, hp0, hp1, ho0, ho1⟩ := hs
+  constructor
+  · intro t ht
+    obtain ⟨hp, ho⟩ := runF_wait_out rom inp s t (by rw [hd]; exact ht)
+    simp only [i2cObs, pinOut, oeOut] at *
+    rw [hp, ho]; simp [hp0, hp1, ho0, ho1]
+  · obtain ⟨e, p, v, h⟩ := runF_wait_done rom inp s dl.toNat (by rw [hd])
+    rw [h]
+    exact ⟨hpc, rfl, h0, h1, h2, h3, hp0, hp1, ho0, ho1⟩
+
+/-- The `SHL` the program applies to `r0` once per bit (`OUTBIT` with `msb = 1`). -/
+def shl1 (x : BitVec 8) : BitVec 8 := BitVec.extractLsb' 0 7 x ++ 0#1
 
 set_option maxRecDepth 20000 in
 set_option maxHeartbeats 4000000 in
-/-- **I2C master, one byte write of the shipped program.** At the loop head with byte `b` in
-    the host FIFO, for 103 cycles: the pin values stay 0 (open drain: the lane never drives a
-    line high), SDA's enable follows `i2cSdaOeWave b` and SCL's follows `i2cSclOeWave`. So
-    START is SDA falling while SCL is high, each data bit is set while SCL is low and held while
-    it is high, and STOP is SDA rising while SCL is high. SDA is sampled for the ACK on cycle 91,
-    while SCL is high, and published (`0` = ACK) on cycle 102. Back at the loop head on 103. -/
-theorem i2cMaster_frame (b : BitVec 8) (inp : Nat → LaneIn) (s : LaneState) (hs : i2cReady s)
-    (hrx : (inp 0).hostRx = b) (hvld : (inp 0).hostRxVld = 1#1) :
-    (∀ t, t ≤ 103 →
-      pinOut (runF (romOf i2cMaster) inp s t) 0 = 0#1 ∧
-      pinOut (runF (romOf i2cMaster) inp s t) 1 = 0#1 ∧
-      oeOut (runF (romOf i2cMaster) inp s t) 0 = i2cSdaOeWave b t ∧
-      oeOut (runF (romOf i2cMaster) inp s t) 1 = i2cSclOeWave t) ∧
-    (runF (romOf i2cMaster) inp s 102).hostTx = 0#7 ++ pinIn (inp 91) 0 ∧
-    (runF (romOf i2cMaster) inp s 102).hostTxVld = 1#1 ∧
-    i2cReady (runF (romOf i2cMaster) inp s 103) := by
+theorem i2c_cellA (lo hi x k : BitVec 8) (d : BitVec 1) (inp : Nat → LaneIn) (s : LaneState)
+    (hs : i2cAt 12#6 0#8 x k lo hi d 1#1 s) :
+    (∀ j, j ≤ 18 → i2cObs (runF (romOf (i2cMasterAt lo hi)) inp s j) =
+      (0#1, 0#1, if j ≤ 16 then d else BitVec.extractLsb' 7 1 x, 1#1)) ∧
+    i2cAt 15#6 lo (shl1 x) k lo hi (BitVec.extractLsb' 7 1 x) 1#1
+      (runF (romOf (i2cMasterAt lo hi)) inp s 18) := by
   obtain ⟨pc, r0, r1, r2, r3, op, oe, dl, ev, pi, cy, htx, hv⟩ := s
-  obtain ⟨hpc, hd, hp0, hp1, ho0, ho1⟩ := hs
-  simp only [pinOut, oeOut] at hpc hd hp0 hp1 ho0 ho1
-  subst hpc hd
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · intro t ht
-    iterate 104 (
-      rcases t with _ | t
-      · simp [runF_zero, pinOut, oeOut, i2cSdaOeWave, i2cSclOeWave, hp0, hp1, ho0, ho1,
-          setBit4] <;> bv_decide
-      lane_step [i2cMaster_words, hrx, hvld])
+  obtain ⟨hpc, hd, h0, h1, h2, h3, hp0, hp1, ho0, ho1⟩ := hs
+  simp only [pinOut, oeOut] at hpc hd h0 h1 h2 h3 hp0 hp1 ho0 ho1
+  subst hpc hd h0 h1 h2 h3
+  constructor
+  · intro j hj
+    iterate 19 (
+      rcases j with _ | j
+      · simp [runF_zero, i2cObs, pinOut, oeOut, hp0, hp1, ho0, ho1, setBit4] <;> bv_decide
+      lane_step [i2cMasterAt_words])
     omega
-  · iterate 102 (lane_step [i2cMaster_words, hrx, hvld])
-    simp [runF_zero, pinIn]
-  · iterate 102 (lane_step [i2cMaster_words, hrx, hvld])
+  · iterate 18 (lane_step [i2cMasterAt_words])
+    simp [runF_zero, i2cAt, shl1, pinOut, oeOut, hp0, hp1, ho0, ho1, setBit4] <;> bv_decide
+
+
+-- `n` instruction cycles of the I2C program from an `i2cAt` state, with every cycle's outputs:
+-- the tactic shared by the short pieces below.
+set_option hygiene false in
+macro "i2c_piece" n:num m:num "[" xs:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic| (
+  constructor
+  · intro j hj
+    iterate $m (
+      rcases j with _ | j
+      · simp [runF_zero, i2cObs, pinOut, oeOut, *, setBit4] <;> bv_decide
+      lane_step [i2cMasterAt_words, $xs,*])
+    omega
+  · iterate $n (lane_step [i2cMasterAt_words, $xs,*])
+    simp [runF_zero, i2cAt, i2cReady, shl1, pinOut, oeOut, *, setBit4] <;> bv_decide))
+
+set_option hygiene false in
+macro "i2c_intro" : tactic => `(tactic| (
+  obtain ⟨pc, r0, r1, r2, r3, op, oe, dl, ev, pi, cy, htx, hv⟩ := s
+  obtain ⟨hpc, hd, h0, h1, h2, h3, hp0, hp1, ho0, ho1⟩ := hs
+  simp only [pinOut, oeOut] at hpc hd h0 h1 h2 h3 hp0 hp1 ho0 ho1
+  subst hpc hd h0 h1 h2 h3))
+
+
+set_option maxRecDepth 20000 in
+set_option maxHeartbeats 4000000 in
+theorem i2c_cellB (lo hi x k : BitVec 8) (d : BitVec 1) (inp : Nat → LaneIn) (s : LaneState)
+    (hs : i2cAt 15#6 0#8 x k lo hi d 1#1 s) :
+    (∀ j, j ≤ 2 → i2cObs (runF (romOf (i2cMasterAt lo hi)) inp s j) = (0#1, 0#1, d, if j = 0 then 1#1 else 0#1)) ∧
+    i2cAt 17#6 hi x k lo hi d 0#1 (runF (romOf (i2cMasterAt lo hi)) inp s 2) := by
+  i2c_intro; i2c_piece 2 3 []
+
+set_option maxRecDepth 20000 in
+set_option maxHeartbeats 4000000 in
+theorem i2c_cellC (lo hi x k : BitVec 8) (d : BitVec 1) (inp : Nat → LaneIn) (s : LaneState)
+    (hk : (k - 1#8 != 0#8) = true) (hs : i2cAt 17#6 0#8 x k lo hi d 0#1 s) :
+    (∀ j, j ≤ 2 → i2cObs (runF (romOf (i2cMasterAt lo hi)) inp s j) = (0#1, 0#1, d, if j = 0 then 0#1 else 1#1)) ∧
+    i2cAt 12#6 0#8 x (k - 1#8) lo hi d 1#1 (runF (romOf (i2cMasterAt lo hi)) inp s 2) := by
+  i2c_intro; i2c_piece 2 3 [hk]
+
+set_option maxRecDepth 20000 in
+set_option maxHeartbeats 4000000 in
+theorem i2c_cellC_last (lo hi x : BitVec 8) (d : BitVec 1) (inp : Nat → LaneIn) (s : LaneState)
+    (hs : i2cAt 17#6 0#8 x 1#8 lo hi d 0#1 s) :
+    (∀ j, j ≤ 2 → i2cObs (runF (romOf (i2cMasterAt lo hi)) inp s j) = (0#1, 0#1, d, if j = 0 then 0#1 else 1#1)) ∧
+    i2cAt 19#6 0#8 x 0#8 lo hi d 1#1 (runF (romOf (i2cMasterAt lo hi)) inp s 2) := by
+  i2c_intro; i2c_piece 2 3 []
+
+
+set_option maxRecDepth 20000 in
+set_option maxHeartbeats 4000000 in
+theorem i2c_startA (lo hi b : BitVec 8) (inp : Nat → LaneIn) (s : LaneState) (hs : i2cReady lo hi s)
+    (hrx : (inp 0).hostRx = b) (hvld : (inp 0).hostRxVld = 1#1) :
+    (∀ j, j ≤ 6 → i2cObs (runF (romOf (i2cMasterAt lo hi)) inp s j) =
+      (0#1, 0#1, if j ≤ 4 then 0#1 else 1#1, 0#1)) ∧
+    i2cAt 11#6 hi (~~~b) 8#8 lo hi 1#1 0#1 (runF (romOf (i2cMasterAt lo hi)) inp s 6) := by
+  obtain ⟨pc, r0, r1, r2, r3, op, oe, dl, ev, pi, cy, htx, hv⟩ := s
+  obtain ⟨hpc, hd, h2, h3, hp0, hp1, ho0, ho1⟩ := hs
+  simp only [pinOut, oeOut] at hpc hd h2 h3 hp0 hp1 ho0 ho1
+  subst hpc hd h2 h3
+  i2c_piece 6 7 [hrx, hvld]
+
+set_option maxRecDepth 20000 in
+set_option maxHeartbeats 4000000 in
+theorem i2c_startB (lo hi x : BitVec 8) (inp : Nat → LaneIn) (s : LaneState)
+    (hs : i2cAt 11#6 0#8 x 8#8 lo hi 1#1 0#1 s) :
+    (∀ j, j ≤ 1 → i2cObs (runF (romOf (i2cMasterAt lo hi)) inp s j) =
+      (0#1, 0#1, 1#1, if j = 0 then 0#1 else 1#1)) ∧
+    i2cAt 12#6 0#8 x 8#8 lo hi 1#1 1#1 (runF (romOf (i2cMasterAt lo hi)) inp s 1) := by
+  i2c_intro; i2c_piece 1 2 []
+
+set_option maxRecDepth 20000 in
+set_option maxHeartbeats 4000000 in
+theorem i2c_ackA (lo hi x : BitVec 8) (d : BitVec 1) (inp : Nat → LaneIn) (s : LaneState)
+    (hs : i2cAt 19#6 0#8 x 0#8 lo hi d 1#1 s) :
+    (∀ j, j ≤ 18 → i2cObs (runF (romOf (i2cMasterAt lo hi)) inp s j) =
+      (0#1, 0#1, if j ≤ 16 then d else 0#1, 1#1)) ∧
+    i2cAt 22#6 lo x 0#8 lo hi 0#1 1#1 (runF (romOf (i2cMasterAt lo hi)) inp s 18) := by
+  i2c_intro; i2c_piece 18 19 []
+
+set_option maxRecDepth 20000 in
+set_option maxHeartbeats 4000000 in
+theorem i2c_ackB (lo hi x : BitVec 8) (inp : Nat → LaneIn) (s : LaneState)
+    (hs : i2cAt 22#6 0#8 x 0#8 lo hi 0#1 1#1 s) :
+    (∀ j, j ≤ 2 → i2cObs (runF (romOf (i2cMasterAt lo hi)) inp s j) =
+      (0#1, 0#1, 0#1, if j = 0 then 1#1 else 0#1)) ∧
+    i2cAt 24#6 hi x 0#8 lo hi 0#1 0#1 (runF (romOf (i2cMasterAt lo hi)) inp s 2) := by
+  i2c_intro; i2c_piece 2 3 []
+
+set_option maxRecDepth 20000 in
+set_option maxHeartbeats 4000000 in
+theorem i2c_ackC (lo hi x : BitVec 8) (inp : Nat → LaneIn) (s : LaneState)
+    (hs : i2cAt 24#6 0#8 x 0#8 lo hi 0#1 0#1 s) :
+    (∀ j, j ≤ 20 → i2cObs (runF (romOf (i2cMasterAt lo hi)) inp s j) =
+      (0#1, 0#1, if j ≤ 18 then 0#1 else 1#1, if j ≤ 1 then 0#1 else 1#1)) ∧
+    i2cAt 29#6 lo (BitVec.extractLsb' 0 7 x ++ pinIn (inp 0) 0) 0#8 lo hi 1#1 1#1
+      (runF (romOf (i2cMasterAt lo hi)) inp s 20) := by
+  i2c_intro; i2c_piece 20 21 [pinIn]
+
+set_option maxRecDepth 20000 in
+set_option maxHeartbeats 4000000 in
+theorem i2c_stopA (lo hi y : BitVec 8) (inp : Nat → LaneIn) (s : LaneState)
+    (hs : i2cAt 29#6 0#8 y 0#8 lo hi 1#1 1#1 s) :
+    (∀ j, j ≤ 2 → i2cObs (runF (romOf (i2cMasterAt lo hi)) inp s j) =
+      (0#1, 0#1, 1#1, if j = 0 then 1#1 else 0#1)) ∧
+    i2cAt 31#6 hi y 0#8 lo hi 1#1 0#1 (runF (romOf (i2cMasterAt lo hi)) inp s 2) := by
+  i2c_intro; i2c_piece 2 3 []
+
+set_option maxRecDepth 20000 in
+set_option maxHeartbeats 4000000 in
+theorem i2c_stopB (lo hi y : BitVec 8) (inp : Nat → LaneIn) (s : LaneState)
+    (hs : i2cAt 31#6 0#8 y 0#8 lo hi 1#1 0#1 s) :
+    (∀ j, j ≤ 2 → i2cObs (runF (romOf (i2cMasterAt lo hi)) inp s j) =
+      (0#1, 0#1, if j = 0 then 1#1 else 0#1, 0#1)) ∧
+    i2cAt 33#6 lo y 0#8 lo hi 0#1 0#1 (runF (romOf (i2cMasterAt lo hi)) inp s 2) := by
+  i2c_intro; i2c_piece 2 3 []
+
+set_option maxRecDepth 20000 in
+set_option maxHeartbeats 4000000 in
+theorem i2c_stopC (lo hi y : BitVec 8) (inp : Nat → LaneIn) (s : LaneState)
+    (hs : i2cAt 33#6 0#8 y 0#8 lo hi 0#1 0#1 s) :
+    (∀ j, j ≤ 2 → i2cObs (runF (romOf (i2cMasterAt lo hi)) inp s j) = (0#1, 0#1, 0#1, 0#1)) ∧
+    (runF (romOf (i2cMasterAt lo hi)) inp s 1).hostTx = y ∧
+    (runF (romOf (i2cMasterAt lo hi)) inp s 1).hostTxVld = 1#1 ∧
+    i2cReady lo hi (runF (romOf (i2cMasterAt lo hi)) inp s 2) := by
+  i2c_intro
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro j hj
+    iterate 3 (
+      rcases j with _ | j
+      · simp [runF_zero, i2cObs, pinOut, oeOut, *, setBit4] <;> bv_decide
+      lane_step [i2cMasterAt_words])
+    omega
+  · iterate 1 (lane_step [i2cMasterAt_words])
     simp [runF_zero]
-  · iterate 103 (lane_step [i2cMaster_words, hrx, hvld])
-    simp [runF_zero, i2cReady, pinOut, oeOut, hp0, hp1, ho0, ho1, setBit4] <;> bv_decide
+  · iterate 1 (lane_step [i2cMasterAt_words])
+    simp [runF_zero]
+  · iterate 2 (lane_step [i2cMasterAt_words])
+    simp [runF_zero, i2cReady, pinOut, oeOut, *]
+
+
+/-- SDA and SCL during one data bit cell of the I2C master, `j` cycles after it starts (SCL just
+    pulled low): pins 0; SDA's enable keeps the previous value `d` for 16 cycles (data hold) and
+    is `bit` from cycle 17; SCL is released (enable 0) on cycles `19 + L .. 20 + L + H`. -/
+def i2cCellWave (L H : Nat) (d bit : BitVec 1) (j : Nat) : BitVec 1 × BitVec 1 × BitVec 1 × BitVec 1 :=
+  (0#1, 0#1, if j ≤ 16 then d else bit, if 19 + L ≤ j ∧ j ≤ 20 + L + H then 0#1 else 1#1)
+
+/-- SDA and SCL from the end of the eighth bit to the loop head, `j` cycles in: SDA released for
+    the ACK from cycle 17, ACK clock released on `19 + L .. 21 + L + H`, SDA pulled low from
+    `39 + L + H`, SCL released for STOP from `41 + 2L + H`, SDA released (STOP) from
+    `43 + 2L + 2H`. -/
+def i2cTailWave (L H : Nat) (d : BitVec 1) (j : Nat) : BitVec 1 × BitVec 1 × BitVec 1 × BitVec 1 :=
+  (0#1, 0#1,
+   if j ≤ 16 then d else if j ≤ 38 + L + H then 0#1 else if j ≤ 42 + 2 * L + 2 * H then 1#1 else 0#1,
+   if j ≤ 18 + L then 1#1 else if j ≤ 21 + L + H then 0#1 else if j ≤ 40 + 2 * L + H then 1#1 else 0#1)
+
+macro "wave_tac" : tactic => `(tactic| (
+  simp only [i2cCellWave, i2cTailWave, Prod.mk.injEq] <;>
+  (repeat' constructor) <;> (repeat' split) <;> first | rfl | omega))
+
+theorem i2c_cell_core (lo hi x k : BitVec 8) (d : BitVec 1) (inp : Nat → LaneIn) (s : LaneState)
+    (hs : i2cAt 12#6 0#8 x k lo hi d 1#1 s) :
+    (∀ j, j ≤ 20 + lo.toNat + hi.toNat →
+      i2cObs (runF (romOf (i2cMasterAt lo hi)) inp s j) =
+        i2cCellWave lo.toNat hi.toNat d (BitVec.extractLsb' 7 1 x) j) ∧
+    i2cAt 17#6 0#8 (shl1 x) k lo hi (BitVec.extractLsb' 7 1 x) 0#1
+      (runF (romOf (i2cMasterAt lo hi)) inp s (20 + lo.toNat + hi.toNat)) := by
+  obtain ⟨wA, sA⟩ := i2c_cellA lo hi x k d inp s hs
+  obtain ⟨wW, sW⟩ := i2c_wait_at _ (fun t => inp (t + 18)) _ sA
+  rw [← runF_add] at sW
+  obtain ⟨wB, sB⟩ := i2c_cellB lo hi _ k _ (fun t => inp (t + (18 + lo.toNat))) _ sW
+  rw [← runF_add] at sB
+  obtain ⟨wW2, sW2⟩ := i2c_wait_at _ (fun t => inp (t + (18 + lo.toNat + 2))) _ sB
+  rw [← runF_add] at sW2
+  have e : 20 + lo.toNat + hi.toNat = 18 + lo.toNat + 2 + hi.toNat := by omega
+  refine ⟨?_, by rw [e]; exact sW2⟩
+  rw [e]
+  refine trace_append _ _ _ _ _ _ _ ?_ (fun t ht => by rw [wW2 t ht]; wave_tac)
+  refine trace_append _ _ _ _ _ _ _ ?_ (fun t ht => by rw [wB t ht]; wave_tac)
+  refine trace_append _ _ _ _ _ _ _ ?_ (fun t ht => by rw [wW t ht]; wave_tac)
+  intro t ht; rw [wA t ht]; wave_tac
+
+
+/-- **One data bit, not the last.** From the start of a bit cell (`r0 = x`, `k` bits left, SCL
+    low, SDA enable `d`), the outputs follow `i2cCellWave` for `22 + L + H` cycles, sending the MSB
+    of `x` as SDA's enable, and the next cell starts with `shl1 x` and `k - 1` bits left. -/
+theorem i2c_cell (lo hi x k : BitVec 8) (d : BitVec 1) (inp : Nat → LaneIn) (s : LaneState)
+    (hk : (k - 1#8 != 0#8) = true) (hs : i2cAt 12#6 0#8 x k lo hi d 1#1 s) :
+    (∀ j, j ≤ 22 + lo.toNat + hi.toNat →
+      i2cObs (runF (romOf (i2cMasterAt lo hi)) inp s j) =
+        i2cCellWave lo.toNat hi.toNat d (BitVec.extractLsb' 7 1 x) j) ∧
+    i2cAt 12#6 0#8 (shl1 x) (k - 1#8) lo hi (BitVec.extractLsb' 7 1 x) 1#1
+      (runF (romOf (i2cMasterAt lo hi)) inp s (22 + lo.toNat + hi.toNat)) := by
+  obtain ⟨w1, s1⟩ := i2c_cell_core lo hi x k d inp s hs
+  obtain ⟨w2, s2⟩ := i2c_cellC lo hi _ k _ (fun t => inp (t + (20 + lo.toNat + hi.toNat))) _ hk s1
+  rw [← runF_add] at s2
+  have e : 22 + lo.toNat + hi.toNat = 20 + lo.toNat + hi.toNat + 2 := by omega
+  refine ⟨?_, by rw [e]; exact s2⟩
+  rw [e]
+  exact trace_append _ _ _ _ _ _ _ w1 (fun t ht => by rw [w2 t ht]; wave_tac)
+
+/-- **The eighth data bit**: as `i2c_cell`, ending at the ACK code (`pc = 19`). -/
+theorem i2c_cell_last (lo hi x : BitVec 8) (d : BitVec 1) (inp : Nat → LaneIn) (s : LaneState)
+    (hs : i2cAt 12#6 0#8 x 1#8 lo hi d 1#1 s) :
+    (∀ j, j ≤ 22 + lo.toNat + hi.toNat →
+      i2cObs (runF (romOf (i2cMasterAt lo hi)) inp s j) =
+        i2cCellWave lo.toNat hi.toNat d (BitVec.extractLsb' 7 1 x) j) ∧
+    i2cAt 19#6 0#8 (shl1 x) 0#8 lo hi (BitVec.extractLsb' 7 1 x) 1#1
+      (runF (romOf (i2cMasterAt lo hi)) inp s (22 + lo.toNat + hi.toNat)) := by
+  obtain ⟨w1, s1⟩ := i2c_cell_core lo hi x 1#8 d inp s hs
+  obtain ⟨w2, s2⟩ := i2c_cellC_last lo hi _ _ (fun t => inp (t + (20 + lo.toNat + hi.toNat))) _ s1
+  rw [← runF_add] at s2
+  have e : 22 + lo.toNat + hi.toNat = 20 + lo.toNat + hi.toNat + 2 := by omega
+  refine ⟨?_, by rw [e]; exact s2⟩
+  rw [e]
+  exact trace_append _ _ _ _ _ _ _ w1 (fun t ht => by rw [w2 t ht]; wave_tac)
+
+/-- **ACK and STOP.** From the end of the eighth bit (`r0 = 0`), the outputs follow
+    `i2cTailWave` for `46 + 3L + 2H` cycles; SDA is sampled on cycle `20 + L + H` (SCL released)
+    and published on cycle `45 + 3L + 2H`; then the lane is back at the loop head. -/
+theorem i2c_tail (lo hi : BitVec 8) (d : BitVec 1) (inp : Nat → LaneIn) (s : LaneState)
+    (hs : i2cAt 19#6 0#8 0#8 0#8 lo hi d 1#1 s) :
+    (∀ j, j ≤ 46 + 3 * lo.toNat + 2 * hi.toNat →
+      i2cObs (runF (romOf (i2cMasterAt lo hi)) inp s j) = i2cTailWave lo.toNat hi.toNat d j) ∧
+    (runF (romOf (i2cMasterAt lo hi)) inp s (45 + 3 * lo.toNat + 2 * hi.toNat)).hostTx =
+      0#7 ++ pinIn (inp (20 + lo.toNat + hi.toNat)) 0 ∧
+    (runF (romOf (i2cMasterAt lo hi)) inp s (45 + 3 * lo.toNat + 2 * hi.toNat)).hostTxVld = 1#1 ∧
+    i2cReady lo hi (runF (romOf (i2cMasterAt lo hi)) inp s (46 + 3 * lo.toNat + 2 * hi.toNat)) := by
+  obtain ⟨w1, s1⟩ := i2c_ackA lo hi _ d inp s hs
+  obtain ⟨w2, s2⟩ := i2c_wait_at _ (fun t => inp (t + 18)) _ s1
+  rw [← runF_add] at s2
+  obtain ⟨w3, s3⟩ := i2c_ackB lo hi _ (fun t => inp (t + (18 + lo.toNat))) _ s2
+  rw [← runF_add] at s3
+  obtain ⟨w4, s4⟩ := i2c_wait_at _ (fun t => inp (t + (18 + lo.toNat + 2))) _ s3
+  rw [← runF_add] at s4
+  obtain ⟨w5, s5⟩ := i2c_ackC lo hi _ (fun t => inp (t + (18 + lo.toNat + 2 + hi.toNat))) _ s4
+  rw [← runF_add] at s5
+  obtain ⟨w6, s6⟩ := i2c_wait_at _ (fun t => inp (t + (18 + lo.toNat + 2 + hi.toNat + 20))) _ s5
+  rw [← runF_add] at s6
+  obtain ⟨w7, s7⟩ := i2c_stopA lo hi _
+    (fun t => inp (t + (18 + lo.toNat + 2 + hi.toNat + 20 + lo.toNat))) _ s6
+  rw [← runF_add] at s7
+  obtain ⟨w8, s8⟩ := i2c_wait_at _
+    (fun t => inp (t + (18 + lo.toNat + 2 + hi.toNat + 20 + lo.toNat + 2))) _ s7
+  rw [← runF_add] at s8
+  obtain ⟨w9, s9⟩ := i2c_stopB lo hi _
+    (fun t => inp (t + (18 + lo.toNat + 2 + hi.toNat + 20 + lo.toNat + 2 + hi.toNat))) _ s8
+  rw [← runF_add] at s9
+  obtain ⟨w10, s10⟩ := i2c_wait_at _
+    (fun t => inp (t + (18 + lo.toNat + 2 + hi.toNat + 20 + lo.toNat + 2 + hi.toNat + 2))) _ s9
+  rw [← runF_add] at s10
+  obtain ⟨w11, htx, hvl, s11⟩ := i2c_stopC lo hi _
+    (fun t => inp (t + (18 + lo.toNat + 2 + hi.toNat + 20 + lo.toNat + 2 + hi.toNat + 2 +
+      lo.toNat))) _ s10
+  rw [← runF_add] at htx hvl s11
+  have e : 46 + 3 * lo.toNat + 2 * hi.toNat =
+      18 + lo.toNat + 2 + hi.toNat + 20 + lo.toNat + 2 + hi.toNat + 2 + lo.toNat + 2 := by omega
+  have e' : 45 + 3 * lo.toNat + 2 * hi.toNat =
+      18 + lo.toNat + 2 + hi.toNat + 20 + lo.toNat + 2 + hi.toNat + 2 + lo.toNat + 1 := by omega
+  have hx : BitVec.extractLsb' 0 7 (0#8) = 0#7 := by decide
+  refine ⟨?_, ?_, by rw [e']; exact hvl, by rw [e]; exact s11⟩
+  · rw [e]
+    refine trace_append _ _ _ _ _ _ _ ?_ (fun t ht => by rw [w11 t ht]; wave_tac)
+    refine trace_append _ _ _ _ _ _ _ ?_ (fun t ht => by rw [w10 t ht]; wave_tac)
+    refine trace_append _ _ _ _ _ _ _ ?_ (fun t ht => by rw [w9 t ht]; wave_tac)
+    refine trace_append _ _ _ _ _ _ _ ?_ (fun t ht => by rw [w8 t ht]; wave_tac)
+    refine trace_append _ _ _ _ _ _ _ ?_ (fun t ht => by rw [w7 t ht]; wave_tac)
+    refine trace_append _ _ _ _ _ _ _ ?_ (fun t ht => by rw [w6 t ht]; wave_tac)
+    refine trace_append _ _ _ _ _ _ _ ?_ (fun t ht => by rw [w5 t ht]; wave_tac)
+    refine trace_append _ _ _ _ _ _ _ ?_ (fun t ht => by rw [w4 t ht]; wave_tac)
+    refine trace_append _ _ _ _ _ _ _ ?_ (fun t ht => by rw [w3 t ht]; wave_tac)
+    refine trace_append _ _ _ _ _ _ _ ?_ (fun t ht => by rw [w2 t ht]; wave_tac)
+    intro t ht; rw [w1 t ht]; wave_tac
+  · rw [e', htx, hx, show 0 + (18 + lo.toNat + 2 + hi.toNat) = 20 + lo.toNat + hi.toNat by omega]
+
+
+/-- SDA's enable for data bit `k` (MSB first) of the byte `b`: the inverted bit, so the line
+    carries the bit (enable 1 pulls SDA low). -/
+def i2cSdaBit (b : BitVec 8) (k : Nat) : BitVec 1 := ~~~(BitVec.extractLsb' (7 - k) 1 b)
+
+/-- SDA's enable when bit cell `k` starts: low from START for the first cell, else the
+    previous bit. -/
+def i2cSdaPrev (b : BitVec 8) (k : Nat) : BitVec 1 := if k = 0 then 1#1 else i2cSdaBit b (k - 1)
+
+private theorem i2c_next {lo hi x k : BitVec 8} {d : BitVec 1} {inp : Nat → LaneIn} {s : LaneState}
+    {n : Nat} (hk : (k - 1#8 != 0#8) = true)
+    (h : i2cAt 12#6 0#8 x k lo hi d 1#1 (runF (romOf (i2cMasterAt lo hi)) inp s n)) :
+    i2cAt 12#6 0#8 (shl1 x) (k - 1#8) lo hi (BitVec.extractLsb' 7 1 x) 1#1
+      (runF (romOf (i2cMasterAt lo hi)) inp s (n + (22 + lo.toNat + hi.toNat))) := by
+  rw [runF_add]; exact (i2c_cell lo hi x k d _ _ hk h).2
+
+private theorem i2c_bits {lo hi x k : BitVec 8} {d : BitVec 1} {inp : Nat → LaneIn} {s : LaneState}
+    {n : Nat} (hk : (k - 1#8 != 0#8) = true)
+    (h : i2cAt 12#6 0#8 x k lo hi d 1#1 (runF (romOf (i2cMasterAt lo hi)) inp s n)) :
+    ∀ j, j ≤ 22 + lo.toNat + hi.toNat →
+      i2cObs (runF (romOf (i2cMasterAt lo hi)) inp s (n + j)) =
+        i2cCellWave lo.toNat hi.toNat d (BitVec.extractLsb' 7 1 x) j := by
+  intro j hj; rw [runF_add]; exact (i2c_cell lo hi x k d _ _ hk h).1 j hj
+
+/-- **I2C master, one byte write of the shipped program, at any SCL rate.** At the loop head
+    with rate registers `lo`, `hi` (`L`, `H` cycles) and byte `b` in the host FIFO, on every
+    cycle up to the loop head again:
+    - START: SDA pulled low on cycle 5 while SCL is released; SCL pulled low on `7 + H`;
+    - data bit `k` (MSB first) in the cell of `P = 22 + L + H` cycles starting at `7 + H + P k`,
+      following `i2cCellWave`: SDA changes only 17 cycles after SCL falls and SCL is released
+      on cycles `19 + L .. 20 + L + H` of the cell;
+    - ACK clock and STOP in the `46 + 3L + 2H` cycles after the eighth cell, following
+      `i2cTailWave`;
+    - pin values 0 throughout (open drain: the lane only ever pulls a line low).
+    SDA is sampled while SCL is released, `20 + L + H` cycles after the last cell, and published
+    (`0` = ACK) one cycle before the lane is back at the loop head. Inputs are arbitrary except
+    the host FIFO on cycle 0. -/
+theorem i2cMaster_frame (lo hi b : BitVec 8) (inp : Nat → LaneIn) (s : LaneState)
+    (hs : i2cReady lo hi s) (hrx : (inp 0).hostRx = b) (hvld : (inp 0).hostRxVld = 1#1) :
+    (∀ t, t ≤ 7 + hi.toNat → i2cObs (runF (romOf (i2cMasterAt lo hi)) inp s t) =
+      (0#1, 0#1, if t ≤ 4 then 0#1 else 1#1, if t ≤ 6 + hi.toNat then 0#1 else 1#1)) ∧
+    (∀ k, k < 8 → ∀ j, j ≤ 22 + lo.toNat + hi.toNat →
+      i2cObs (runF (romOf (i2cMasterAt lo hi)) inp s
+          (7 + hi.toNat + (22 + lo.toNat + hi.toNat) * k + j)) =
+        i2cCellWave lo.toNat hi.toNat (i2cSdaPrev b k) (i2cSdaBit b k) j) ∧
+    (∀ j, j ≤ 46 + 3 * lo.toNat + 2 * hi.toNat →
+      i2cObs (runF (romOf (i2cMasterAt lo hi)) inp s
+          (7 + hi.toNat + (22 + lo.toNat + hi.toNat) * 8 + j)) =
+        i2cTailWave lo.toNat hi.toNat (i2cSdaBit b 7) j) ∧
+    (runF (romOf (i2cMasterAt lo hi)) inp s
+        (7 + hi.toNat + (22 + lo.toNat + hi.toNat) * 8 + 45 + 3 * lo.toNat + 2 * hi.toNat)).hostTx =
+      0#7 ++ pinIn (inp (7 + hi.toNat + (22 + lo.toNat + hi.toNat) * 8 + 20 + lo.toNat + hi.toNat)) 0 ∧
+    (runF (romOf (i2cMasterAt lo hi)) inp s
+        (7 + hi.toNat + (22 + lo.toNat + hi.toNat) * 8 + 45 + 3 * lo.toNat + 2 * hi.toNat)).hostTxVld =
+      1#1 ∧
+    i2cReady lo hi (runF (romOf (i2cMasterAt lo hi)) inp s
+        (7 + hi.toNat + (22 + lo.toNat + hi.toNat) * 8 + 46 + 3 * lo.toNat + 2 * hi.toNat)) := by
+  -- START
+  obtain ⟨wA, sA⟩ := i2c_startA lo hi b inp s hs hrx hvld
+  obtain ⟨wW, sW⟩ := i2c_wait_at _ (fun t => inp (t + 6)) _ sA
+  rw [← runF_add] at sW
+  obtain ⟨wB, c0⟩ := i2c_startB lo hi _ (fun t => inp (t + (6 + hi.toNat))) _ sW
+  rw [← runF_add, show 6 + hi.toNat + 1 = 7 + hi.toNat by omega] at c0
+  -- the eight bit cells
+  have c1 := i2c_next (by decide) c0
+  have c2 := i2c_next (by decide) c1
+  have c3 := i2c_next (by decide) c2
+  have c4 := i2c_next (by decide) c3
+  have c5 := i2c_next (by decide) c4
+  have c6 := i2c_next (by decide) c5
+  have c7 := i2c_next (by decide) c6
+  simp only [BitVec.reduceSub] at c1 c2 c3 c4 c5 c6 c7
+  have hlast := i2c_cell_last lo hi _ _ (fun t => inp (t + (7 + hi.toNat + (22 + lo.toNat + hi.toNat) +
+    (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) +
+    (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat)))) _ c7
+  have c8 := hlast.2
+  rw [← runF_add] at c8
+  have hz : shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (~~~b)))))))) = 0#8 := by
+    simp only [shl1]; bv_decide
+  rw [hz] at c8
+  have hT := i2c_tail lo hi _ (fun t => inp (t + (7 + hi.toNat + (22 + lo.toNat + hi.toNat) +
+    (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) +
+    (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) +
+    (22 + lo.toNat + hi.toNat)))) _ c8
+  obtain ⟨wT, htx, hvl, hready⟩ := hT
+  rw [← runF_add] at htx hvl hready
+  have e8 : 7 + hi.toNat + (22 + lo.toNat + hi.toNat) * 8 =
+      7 + hi.toNat + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) +
+      (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) +
+      (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) := by
+    omega
+  have hb7 : BitVec.extractLsb' 7 1
+      (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (~~~b)))))))) = i2cSdaBit b 7 := by
+    simp only [shl1, i2cSdaBit]; bv_decide
+  rw [hb7] at wT
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [show 7 + hi.toNat = 6 + hi.toNat + 1 by omega]
+    refine trace_append _ _ _ _ _ _ _ ?_ (fun t ht => by
+      rw [wB t ht]; simp only [Prod.mk.injEq]; (repeat' constructor) <;> (repeat' split) <;>
+        first | rfl | omega)
+    refine trace_append _ _ _ _ _ _ _ ?_ (fun t ht => by
+      rw [wW t ht]; simp only [Prod.mk.injEq]; (repeat' constructor) <;> (repeat' split) <;>
+        first | rfl | omega)
+    intro t ht; rw [wA t ht]; simp only [Prod.mk.injEq]
+    (repeat' constructor) <;> (repeat' split) <;> first | rfl | omega
+  · intro k hk j hj
+    rcases k with _|_|_|_|_|_|_|_|k
+    · have hw := i2c_bits (by decide) c0 j hj
+      have hb : BitVec.extractLsb' 7 1 (~~~b) = i2cSdaBit b 0 := by simp only [i2cSdaBit]; bv_decide
+      rw [hb] at hw
+      simpa [i2cSdaPrev] using hw
+    · have hw := i2c_bits (by decide) c1 j hj
+      have hb : BitVec.extractLsb' 7 1 (shl1 (~~~b)) = i2cSdaBit b 1 := by
+        simp only [shl1, i2cSdaBit]; bv_decide
+      have hd : BitVec.extractLsb' 7 1 (~~~b) = i2cSdaPrev b 1 := by
+        simp only [i2cSdaPrev, i2cSdaBit]; bv_decide
+      rw [hb, hd] at hw
+      rw [show 7 + hi.toNat + (22 + lo.toNat + hi.toNat) * (0 + 1) + j =
+        7 + hi.toNat + (22 + lo.toNat + hi.toNat) + j by omega]
+      exact hw
+    · have hw := i2c_bits (by decide) c2 j hj
+      have hb : BitVec.extractLsb' 7 1 (shl1 (shl1 (~~~b))) = i2cSdaBit b 2 := by
+        simp only [shl1, i2cSdaBit]; bv_decide
+      have hd : BitVec.extractLsb' 7 1 (shl1 (~~~b)) = i2cSdaPrev b 2 := by
+        simp only [shl1, i2cSdaPrev, i2cSdaBit]; bv_decide
+      rw [hb, hd] at hw
+      rw [show 7 + hi.toNat + (22 + lo.toNat + hi.toNat) * (0 + 1 + 1) + j = 7 + hi.toNat + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + j by omega]
+      exact hw
+    · have hw := i2c_bits (by decide) c3 j hj
+      have hb : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (~~~b)))) = i2cSdaBit b 3 := by
+        simp only [shl1, i2cSdaBit]; bv_decide
+      have hd : BitVec.extractLsb' 7 1 (shl1 (shl1 (~~~b))) = i2cSdaPrev b 3 := by
+        simp only [shl1, i2cSdaPrev, i2cSdaBit]; bv_decide
+      rw [hb, hd] at hw
+      rw [show 7 + hi.toNat + (22 + lo.toNat + hi.toNat) * (0 + 1 + 1 + 1) + j = 7 + hi.toNat + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + j by omega]
+      exact hw
+    · have hw := i2c_bits (by decide) c4 j hj
+      have hb : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (~~~b))))) = i2cSdaBit b 4 := by
+        simp only [shl1, i2cSdaBit]; bv_decide
+      have hd : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (~~~b)))) = i2cSdaPrev b 4 := by
+        simp only [shl1, i2cSdaPrev, i2cSdaBit]; bv_decide
+      rw [hb, hd] at hw
+      rw [show 7 + hi.toNat + (22 + lo.toNat + hi.toNat) * (0 + 1 + 1 + 1 + 1) + j = 7 + hi.toNat + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + j by omega]
+      exact hw
+    · have hw := i2c_bits (by decide) c5 j hj
+      have hb : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (shl1 (~~~b)))))) = i2cSdaBit b 5 := by
+        simp only [shl1, i2cSdaBit]; bv_decide
+      have hd : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (~~~b))))) = i2cSdaPrev b 5 := by
+        simp only [shl1, i2cSdaPrev, i2cSdaBit]; bv_decide
+      rw [hb, hd] at hw
+      rw [show 7 + hi.toNat + (22 + lo.toNat + hi.toNat) * (0 + 1 + 1 + 1 + 1 + 1) + j = 7 + hi.toNat + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + j by omega]
+      exact hw
+    · have hw := i2c_bits (by decide) c6 j hj
+      have hb : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (~~~b))))))) = i2cSdaBit b 6 := by
+        simp only [shl1, i2cSdaBit]; bv_decide
+      have hd : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (shl1 (~~~b)))))) = i2cSdaPrev b 6 := by
+        simp only [shl1, i2cSdaPrev, i2cSdaBit]; bv_decide
+      rw [hb, hd] at hw
+      rw [show 7 + hi.toNat + (22 + lo.toNat + hi.toNat) * (0 + 1 + 1 + 1 + 1 + 1 + 1) + j = 7 + hi.toNat + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + j by omega]
+      exact hw
+    · have hw : i2cObs (runF (romOf (i2cMasterAt lo hi)) inp s (7 + hi.toNat + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + j)) =
+          i2cCellWave lo.toNat hi.toNat (BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (~~~b))))))))
+            (BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (~~~b))))))))) j := by
+        rw [runF_add]; exact hlast.1 j hj
+      have hb : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (~~~b)))))))) = i2cSdaBit b 7 := by
+        simp only [shl1, i2cSdaBit]; bv_decide
+      have hd : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (~~~b))))))) = i2cSdaPrev b 7 := by
+        simp only [shl1, i2cSdaPrev, i2cSdaBit]; bv_decide
+      rw [hb, hd] at hw
+      rw [show 7 + hi.toNat + (22 + lo.toNat + hi.toNat) * (0 + 1 + 1 + 1 + 1 + 1 + 1 + 1) + j = 7 + hi.toNat + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + j by omega]
+      exact hw
+    · omega
+  · intro j hj
+    rw [e8, runF_add]; exact wT j hj
+  · rw [show 7 + hi.toNat + (22 + lo.toNat + hi.toNat) * 8 + 45 + 3 * lo.toNat + 2 * hi.toNat =
+      7 + hi.toNat + (22 + lo.toNat + hi.toNat) * 8 + (45 + 3 * lo.toNat + 2 * hi.toNat) by omega,
+      e8, htx]
+    congr 3; omega
+  · rw [show 7 + hi.toNat + (22 + lo.toNat + hi.toNat) * 8 + 45 + 3 * lo.toNat + 2 * hi.toNat =
+      7 + hi.toNat + (22 + lo.toNat + hi.toNat) * 8 + (45 + 3 * lo.toNat + 2 * hi.toNat) by omega,
+      e8]; exact hvl
+  · rw [show 7 + hi.toNat + (22 + lo.toNat + hi.toNat) * 8 + 46 + 3 * lo.toNat + 2 * hi.toNat =
+      7 + hi.toNat + (22 + lo.toNat + hi.toNat) * 8 + (46 + 3 * lo.toNat + 2 * hi.toNat) by omega,
+      e8]; exact hready
+
 
 set_option maxRecDepth 20000 in
 set_option maxHeartbeats 4000000 in
 /-- **I2C master, idle.** With nothing in the host FIFO the program polls for 3 cycles and
     returns to the loop head with both lines released. -/
-theorem i2cMaster_idle (inp : Nat → LaneIn) (s : LaneState) (hs : i2cReady s)
-    (hvld : (inp 0).hostRxVld = 0#1) :
-    (∀ t, t ≤ 3 → (runF (romOf i2cMaster) inp s t).outPin = s.outPin ∧
-                  (runF (romOf i2cMaster) inp s t).outOe = s.outOe) ∧
-    i2cReady (runF (romOf i2cMaster) inp s 3) := by
+theorem i2cMaster_idle (lo hi : BitVec 8) (inp : Nat → LaneIn) (s : LaneState)
+    (hs : i2cReady lo hi s) (hvld : (inp 0).hostRxVld = 0#1) :
+    (∀ t, t ≤ 3 → (runF (romOf (i2cMasterAt lo hi)) inp s t).outPin = s.outPin ∧
+                  (runF (romOf (i2cMasterAt lo hi)) inp s t).outOe = s.outOe) ∧
+    i2cReady lo hi (runF (romOf (i2cMasterAt lo hi)) inp s 3) := by
   obtain ⟨pc, r0, r1, r2, r3, op, oe, dl, ev, pi, cy, htx, hv⟩ := s
-  obtain ⟨hpc, hd, hp0, hp1, ho0, ho1⟩ := hs
-  simp only [pinOut, oeOut] at hpc hd hp0 hp1 ho0 ho1
-  subst hpc hd
+  obtain ⟨hpc, hd, h2, h3, hp0, hp1, ho0, ho1⟩ := hs
+  simp only [pinOut, oeOut] at hpc hd h2 h3 hp0 hp1 ho0 ho1
+  subst hpc hd h2 h3
   constructor
   · intro t ht
     iterate 4 (
       rcases t with _ | t
       · simp [runF_zero]
-      lane_step [i2cMaster_words, hvld])
+      lane_step [i2cMasterAt_words, hvld])
     omega
-  · iterate 3 (lane_step [i2cMaster_words, hvld])
+  · iterate 3 (lane_step [i2cMasterAt_words, hvld])
     simp [runF_zero, i2cReady, pinOut, oeOut, hp0, hp1, ho0, ho1]
+
+private theorem ldi_fields (rd : BitVec 2) (imm : BitVec 8) :
+    BitVec.extractLsb' 12 4 (Encode.ldi rd imm) = Op.LDI ∧
+    BitVec.extractLsb' 10 2 (Encode.ldi rd imm) = rd ∧
+    BitVec.extractLsb' 0 8 (Encode.ldi rd imm) = imm := by
+  simp only [Encode.ldi, Encode.mk, Op.LDI]; refine ⟨?_, ?_, ?_⟩ <;> bv_decide
 
 set_option maxRecDepth 20000 in
 set_option maxHeartbeats 4000000 in
-/-- **I2C master, boot.** From reset both lines are released and the pin values are 0 on every
-    cycle, and the program is at the loop head after 2 cycles. -/
-theorem i2cMaster_boot (inp : Nat → LaneIn) :
-    (∀ t, t ≤ 2 →
-      BitVec.extractLsb' 0 2 (runF (romOf i2cMaster) inp {} t).outPin = 0#2 ∧
-      BitVec.extractLsb' 0 2 (runF (romOf i2cMaster) inp {} t).outOe = 0#2) ∧
-    i2cReady (runF (romOf i2cMaster) inp {} 2) := by
+/-- **I2C master, boot, at any rate.** From reset both lines are released and the pin values are
+    0 on every cycle, and after 4 cycles the program is at the loop head with the rate words
+    `lo`, `hi` in `r2`, `r3`. -/
+theorem i2cMaster_boot (lo hi : BitVec 8) (inp : Nat → LaneIn) :
+    (∀ t, t ≤ 4 →
+      BitVec.extractLsb' 0 2 (runF (romOf (i2cMasterAt lo hi)) inp {} t).outPin = 0#2 ∧
+      BitVec.extractLsb' 0 2 (runF (romOf (i2cMasterAt lo hi)) inp {} t).outOe = 0#2) ∧
+    i2cReady lo hi (runF (romOf (i2cMasterAt lo hi)) inp {} 4) := by
+  have h2 := ldi_fields 2#2 lo
+  have h3 := ldi_fields 3#2 hi
+  obtain ⟨a2, b2, c2⟩ := h2
+  obtain ⟨a3, b3, c3⟩ := h3
   constructor
   · intro t ht
-    iterate 3 (
+    iterate 5 (
       rcases t with _ | t
       · simp [runF_zero]
-      lane_step [i2cMaster_words])
+      lane_step [i2cMasterAt_words, a2, b2, c2, a3, b3, c3])
     omega
-  · iterate 2 (lane_step [i2cMaster_words])
+  · iterate 4 (lane_step [i2cMasterAt_words, a2, b2, c2, a3, b3, c3])
     simp [runF_zero, i2cReady, pinOut, oeOut]
 
 -- ============================================================================
@@ -511,65 +976,217 @@ def wsReady (s : LaneState) : Prop :=
 def wsCell (x k : BitVec 8) (s : LaneState) : Prop :=
   s.pc = 6#6 ∧ s.delay = 0#8 ∧ s.r0 = x ∧ s.r1 = k ∧ pinOut s 0 = 0#1 ∧ oeOut s 0 = 1#1
 
-/-- The `SHL` the program applies to `r0` once per bit. -/
-def shl1 (x : BitVec 8) : BitVec 8 := BitVec.extractLsb' 0 7 x ++ 0#1
+/-- In the latch loop `ws_rst` with `m` iterations left, line low. -/
+def wsLoop (m : BitVec 8) (s : LaneState) : Prop :=
+  s.pc = 19#6 ∧ s.delay = 0#8 ∧ s.r2 = m ∧ pinOut s 0 = 0#1 ∧ oeOut s 0 = 1#1
 
-/-- Line level `j` cycles into a bit cell sending `bit`: low at the cell boundary, high for
-    cycles 1–5, then `bit` for cycles 6–11, then low. So a 0 is high for 5 cycles and a 1 for 11,
-    out of 16. -/
+/-- Line level `j` cycles into a 62-cycle bit cell sending `bit`: low at the cell boundary,
+    high for cycles 1–20, then `bit` for cycles 21–40, then low. So a 0 is high for 20 cycles
+    (0.40 us at 50 MHz) and a 1 for 40 (0.80 us), out of 62 (1.24 us). -/
 def wsWave (bit : BitVec 1) (j : Nat) : BitVec 1 :=
-  if j = 0 then 0#1 else if j < 6 then 1#1 else if j < 12 then bit else 0#1
+  if j = 0 then 0#1 else if j ≤ 20 then 1#1 else if j ≤ 40 then bit else 0#1
 
-set_option maxRecDepth 20000 in
-set_option maxHeartbeats 4000000 in
-/-- One bit cell that is not the last: 16 cycles of `wsWave` for the MSB of `x`, then the next
-    cell starts with `shl1 x` and `k - 1` bits left. -/
+set_option hygiene false in
+macro "ws_steps" n:num m:num "[" xs:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic| (
+  obtain ⟨pc, r0, r1, r2, r3, op, oe, dl, ev, pi, cy, htx, hv⟩ := s
+  obtain ⟨hpc, hd, hr0, hr1, hp, ho⟩ := hs
+  simp only [pinOut, oeOut] at hpc hd hr0 hr1 hp ho
+  subst hpc hd hr0 hr1
+  have hbit : BitVec.extractLsb' 7 1 r0 = 0#1 ∨ BitVec.extractLsb' 7 1 r0 = 1#1 := by bv_decide
+  rcases hbit with hb | hb <;>
+  refine ⟨?_, ?_⟩
+  all_goals first
+    | (intro j hj
+       iterate $m (
+         rcases j with _ | j
+         · simp [runF_zero, pinOut, oeOut, wsWave, hp, ho, hb, setBit4, $xs,*] <;> bv_decide
+         lane_step [ws2812Tx_words, hb, $xs,*])
+       omega)
+    | (iterate $n (lane_step [ws2812Tx_words, hb, $xs,*])
+       simp [runF_zero, wsCell, wsReady, wsLoop, shl1, pinOut, oeOut, ho, setBit4, *] <;> bv_decide)))
+
+set_option maxRecDepth 40000 in
+set_option maxHeartbeats 8000000 in
+/-- One bit cell that is not the last of its byte: 62 cycles of `wsWave` for the MSB of `x`,
+    then the next cell starts with `shl1 x` and `k - 1` bits left. -/
 theorem ws_cell (x k : BitVec 8) (hk : (k - 1#8 != 0#8) = true) (inp : Nat → LaneIn)
     (s : LaneState) (hs : wsCell x k s) :
-    (∀ j, j ≤ 16 → pinOut (runF (romOf ws2812Tx) inp s j) 0 = wsWave (BitVec.extractLsb' 7 1 x) j ∧
+    (∀ j, j ≤ 62 → pinOut (runF (romOf ws2812Tx) inp s j) 0 = wsWave (BitVec.extractLsb' 7 1 x) j ∧
                    oeOut (runF (romOf ws2812Tx) inp s j) 0 = 1#1) ∧
-    wsCell (shl1 x) (k - 1#8) (runF (romOf ws2812Tx) inp s 16) := by
-  obtain ⟨pc, r0, r1, r2, r3, op, oe, dl, ev, pi, cy, htx, hv⟩ := s
-  obtain ⟨hpc, hd, hr0, hr1, hp, ho⟩ := hs
-  simp only [pinOut, oeOut] at hpc hd hr0 hr1 hp ho
-  subst hpc hd hr0 hr1
-  have hbit : BitVec.extractLsb' 7 1 r0 = 0#1 ∨ BitVec.extractLsb' 7 1 r0 = 1#1 := by bv_decide
-  rcases hbit with hb | hb <;>
-  refine ⟨?_, ?_⟩
-  all_goals first
-    | (intro j hj
-       iterate 17 (
-         rcases j with _ | j
-         · simp [runF_zero, pinOut, oeOut, wsWave, hp, ho, hb, setBit4] <;> bv_decide
-         lane_step [ws2812Tx_words, hb, hk])
-       omega)
-    | (iterate 16 (lane_step [ws2812Tx_words, hb, hk])
-       simp [runF_zero, wsCell, shl1, pinOut, oeOut, ho, setBit4] <;> bv_decide)
+    wsCell (shl1 x) (k - 1#8) (runF (romOf ws2812Tx) inp s 62) := by
+  ws_steps 62 63 [hk]
 
-set_option maxRecDepth 20000 in
-set_option maxHeartbeats 4000000 in
-/-- The last bit cell: 16 cycles of `wsWave`, a cycle of `JMP` with the line low, and the lane
-    is back at the loop head. -/
-theorem ws_cell_last (x : BitVec 8) (inp : Nat → LaneIn) (s : LaneState) (hs : wsCell x 1#8 s) :
-    (∀ j, j ≤ 17 → pinOut (runF (romOf ws2812Tx) inp s j) 0 = wsWave (BitVec.extractLsb' 7 1 x) j ∧
+
+set_option maxRecDepth 40000 in
+set_option maxHeartbeats 8000000 in
+/-- The last bit cell of a byte when the next byte is in the host FIFO on its cycle 42: 62
+    cycles of `wsWave`, and the next cell starts with that byte and 8 bits left, without a gap. -/
+theorem ws_cell_next (x b : BitVec 8) (inp : Nat → LaneIn) (s : LaneState) (hs : wsCell x 1#8 s)
+    (hrx : (inp 42).hostRx = b) (hvld : (inp 42).hostRxVld = 1#1) :
+    (∀ j, j ≤ 62 → pinOut (runF (romOf ws2812Tx) inp s j) 0 = wsWave (BitVec.extractLsb' 7 1 x) j ∧
                    oeOut (runF (romOf ws2812Tx) inp s j) 0 = 1#1) ∧
-    wsReady (runF (romOf ws2812Tx) inp s 17) := by
+    wsCell b 8#8 (runF (romOf ws2812Tx) inp s 62) := by
+  ws_steps 62 63 [hrx, hvld]
+
+set_option maxRecDepth 40000 in
+set_option maxHeartbeats 8000000 in
+/-- The last bit cell of a byte when the host FIFO is empty on its cycle 42: 45 cycles of
+    `wsWave`, then the latch loop with 60 iterations. -/
+theorem ws_cell_end (x : BitVec 8) (inp : Nat → LaneIn) (s : LaneState) (hs : wsCell x 1#8 s)
+    (hvld : (inp 42).hostRxVld = 0#1) :
+    (∀ j, j ≤ 45 → pinOut (runF (romOf ws2812Tx) inp s j) 0 = wsWave (BitVec.extractLsb' 7 1 x) j ∧
+                   oeOut (runF (romOf ws2812Tx) inp s j) 0 = 1#1) ∧
+    wsLoop 60#8 (runF (romOf ws2812Tx) inp s 45) := by
+  ws_steps 45 46 [hvld]
+
+set_option maxRecDepth 40000 in
+set_option maxHeartbeats 8000000 in
+private theorem ws_rst_nop (m : BitVec 8) (inp : Nat → LaneIn) (s : LaneState) (hs : wsLoop m s) :
+    (∀ j, j ≤ 1 → pinOut (runF (romOf ws2812Tx) inp s j) 0 = 0#1 ∧
+                  oeOut (runF (romOf ws2812Tx) inp s j) 0 = 1#1) ∧
+    ∃ q : LaneState, runF (romOf ws2812Tx) inp s 1 = q ∧ q.pc = 20#6 ∧ q.delay = 249#8 ∧
+      q.r2 = m ∧ pinOut q 0 = 0#1 ∧ oeOut q 0 = 1#1 := by
   obtain ⟨pc, r0, r1, r2, r3, op, oe, dl, ev, pi, cy, htx, hv⟩ := s
-  obtain ⟨hpc, hd, hr0, hr1, hp, ho⟩ := hs
-  simp only [pinOut, oeOut] at hpc hd hr0 hr1 hp ho
-  subst hpc hd hr0 hr1
-  have hbit : BitVec.extractLsb' 7 1 r0 = 0#1 ∨ BitVec.extractLsb' 7 1 r0 = 1#1 := by bv_decide
-  rcases hbit with hb | hb <;>
-  refine ⟨?_, ?_⟩
-  all_goals first
-    | (intro j hj
-       iterate 18 (
-         rcases j with _ | j
-         · simp [runF_zero, pinOut, oeOut, wsWave, hp, ho, hb, setBit4] <;> bv_decide
-         lane_step [ws2812Tx_words, hb])
-       omega)
-    | (iterate 17 (lane_step [ws2812Tx_words, hb])
-       simp [runF_zero, wsReady, pinOut, oeOut, ho, setBit4] <;> bv_decide)
+  obtain ⟨hpc, hd, hr2, hp, ho⟩ := hs
+  simp only [pinOut, oeOut] at hpc hd hr2 hp ho
+  subst hpc hd hr2
+  constructor
+  · intro j hj
+    iterate 2 (
+      rcases j with _ | j
+      · simp [runF_zero, pinOut, oeOut, hp, ho]
+      lane_step [ws2812Tx_words])
+    omega
+  · refine ⟨_, rfl, ?_⟩
+    lane_step [ws2812Tx_words]
+    simp [runF_zero, pinOut, oeOut, hp, ho]
+
+set_option maxRecDepth 40000 in
+set_option maxHeartbeats 8000000 in
+/-- One pass of the latch loop: 251 cycles with the line low. -/
+theorem ws_rst_iter (m : BitVec 8) (inp : Nat → LaneIn) (s : LaneState) (hs : wsLoop m s) :
+    (∀ t, t ≤ 251 → pinOut (runF (romOf ws2812Tx) inp s t) 0 = 0#1 ∧
+                    oeOut (runF (romOf ws2812Tx) inp s t) 0 = 1#1) ∧
+    ((m - 1#8 != 0#8) = true → wsLoop (m - 1#8) (runF (romOf ws2812Tx) inp s 251)) ∧
+    ((m - 1#8 != 0#8) = false →
+      (runF (romOf ws2812Tx) inp s 251).pc = 21#6 ∧ (runF (romOf ws2812Tx) inp s 251).delay = 0#8 ∧
+      pinOut (runF (romOf ws2812Tx) inp s 251) 0 = 0#1 ∧
+      oeOut (runF (romOf ws2812Tx) inp s 251) 0 = 1#1) := by
+  obtain ⟨w1, q, hq, hpc, hd, hr2, hp, ho⟩ := ws_rst_nop m inp s hs
+  obtain ⟨e, p, v, hw⟩ := runF_wait_done (romOf ws2812Tx) (fun k => inp (k + 1)) q 249 (by rw [hd]; rfl)
+  have h250 : runF (romOf ws2812Tx) inp s 250 = { q with delay := 0#8, evtOut := e, prevInPin := p, hostTxVld := v } := by
+    rw [show (250 : Nat) = 1 + 249 from rfl, runF_add, hq, hw]
+  have h251 : runF (romOf ws2812Tx) inp s 251 =
+      stepIn (romOf ws2812Tx) { q with delay := 0#8, evtOut := e, prevInPin := p, hostTxVld := v } (inp 250) := by
+    rw [show (251 : Nat) = 250 + 1 from rfl, runF_add, h250]; rfl
+  obtain ⟨pc, r0, r1, r2, r3, op, oe, dl, ev, pi, cy, htx, hv⟩ := q
+  simp only [pinOut, oeOut] at hpc hd hr2 hp ho
+  subst hpc hd hr2
+  refine ⟨?_, ?_, ?_⟩
+  · intro t ht
+    by_cases h1 : t ≤ 1
+    · exact w1 t h1
+    by_cases h2 : t ≤ 250
+    · obtain ⟨u, rfl⟩ : ∃ u, t = 1 + u := ⟨t - 1, by omega⟩
+      rw [runF_add, hq]
+      refine (fun h => ?_) (runF_wait_out (romOf ws2812Tx) (fun k => inp (k + 1))
+        { pc := 20#6, r0 := r0, r1 := r1, r2 := r2, r3 := r3, outPin := op, outOe := oe,
+          delay := 249#8, evtOut := ev, prevInPin := pi, carry := cy, hostTx := htx,
+          hostTxVld := hv } u (by simp; omega))
+      obtain ⟨hpo, hoo⟩ := h
+      simp only [pinOut, oeOut] at *
+      rw [hpo, hoo]; exact ⟨hp, ho⟩
+    · rw [show t = 251 by omega, h251]
+      simp [stepIn, romOf, stepLane, ws2812Tx_words, pinOut, oeOut, hp, ho, Op.DJNZ, Op.NOP, Op.LDI,
+        Op.ALU, Op.ADDI, Op.SETPIN, Op.SETOE, Op.OUTBIT, Op.INBIT, Op.WAITPIN, Op.JMP, setReg, getReg]
+  · intro hm
+    rw [h251]
+    simp [stepIn, romOf, stepLane, ws2812Tx_words, Op.DJNZ, Op.NOP, Op.LDI, Op.ALU, Op.ADDI,
+      Op.SETPIN, Op.SETOE, Op.OUTBIT, Op.INBIT, Op.WAITPIN, Op.JMP, setReg, getReg, hm, wsLoop,
+      pinOut, oeOut, hp, ho]
+  · intro hm
+    rw [h251]
+    simp [stepIn, romOf, stepLane, ws2812Tx_words, Op.DJNZ, Op.NOP, Op.LDI, Op.ALU, Op.ADDI,
+      Op.SETPIN, Op.SETOE, Op.OUTBIT, Op.INBIT, Op.WAITPIN, Op.JMP, setReg, getReg, hm,
+      pinOut, oeOut, hp, ho]
+
+
+set_option maxRecDepth 40000 in
+/-- The latch loop with `n` passes left: the line stays low for `251 n + 1` cycles, and the lane
+    is back at the loop head. -/
+theorem ws_rst_loop (n : Nat) (h1 : 1 ≤ n) (h2 : n < 256) (inp : Nat → LaneIn) (s : LaneState)
+    (hs : wsLoop (BitVec.ofNat 8 n) s) :
+    (∀ t, t ≤ 251 * n + 1 → pinOut (runF (romOf ws2812Tx) inp s t) 0 = 0#1 ∧
+                            oeOut (runF (romOf ws2812Tx) inp s t) 0 = 1#1) ∧
+    wsReady (runF (romOf ws2812Tx) inp s (251 * n + 1)) := by
+  induction n generalizing inp s with
+  | zero => omega
+  | succ n ih =>
+    obtain ⟨w, hmore, hlast⟩ := ws_rst_iter _ inp s hs
+    by_cases hn : n = 0
+    · subst hn
+      have hq := hlast (by decide)
+      obtain ⟨hpc, hd, hp, ho⟩ := hq
+      have h252 : runF (romOf ws2812Tx) inp s 252 =
+          stepIn (romOf ws2812Tx) (runF (romOf ws2812Tx) inp s 251) (inp 251) := by
+        rw [show (252 : Nat) = 251 + 1 from rfl, runF_add]; rfl
+      generalize runF (romOf ws2812Tx) inp s 251 = q at hpc hd hp ho h252
+      obtain ⟨pc, r0, r1, r2, r3, op, oe, dl, ev, pi, cy, htx, hv⟩ := q
+      simp only [pinOut, oeOut] at hpc hd hp ho
+      subst hpc hd
+      have hstep : pinOut (runF (romOf ws2812Tx) inp s 252) 0 = 0#1 ∧
+          oeOut (runF (romOf ws2812Tx) inp s 252) 0 = 1#1 ∧
+          wsReady (runF (romOf ws2812Tx) inp s 252) := by
+        rw [h252]
+        simp [stepIn, romOf, stepLane, ws2812Tx_words, Op.DJNZ, Op.NOP, Op.LDI, Op.ALU, Op.ADDI,
+          Op.SETPIN, Op.SETOE, Op.OUTBIT, Op.INBIT, Op.WAITPIN, Op.JMP, setReg, getReg, wsReady,
+          pinOut, oeOut, hp, ho]
+      refine ⟨fun t ht => ?_, hstep.2.2⟩
+      by_cases ht' : t ≤ 251
+      · exact w t ht'
+      · rw [show t = 252 by omega]; exact ⟨hstep.1, hstep.2.1⟩
+    · have hne : (BitVec.ofNat 8 (n + 1) - 1#8 != 0#8) = true := by
+        have : BitVec.ofNat 8 (n + 1) - 1#8 ≠ 0#8 := by
+          intro h
+          have := congrArg BitVec.toNat h
+          simp [BitVec.toNat_sub] at this
+          omega
+        simpa using this
+      have hq := hmore hne
+      have he : BitVec.ofNat 8 (n + 1) - 1#8 = BitVec.ofNat 8 n := by
+        apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_sub]; omega
+      rw [he] at hq
+      obtain ⟨w2, hr⟩ := ih (by omega) (by omega) (fun k => inp (k + 251)) _ hq
+      rw [← runF_add] at hr
+      refine ⟨fun t ht => ?_, by rw [show 251 * (n + 1) + 1 = 251 + (251 * n + 1) by omega]; exact hr⟩
+      by_cases ht' : t ≤ 251
+      · exact w t ht'
+      · obtain ⟨u, rfl⟩ : ∃ u, t = 251 + u := ⟨t - 251, by omega⟩
+        rw [runF_add]; exact w2 u (by omega)
+
+/-- The last bit cell of a frame, when the host FIFO is empty on its cycle 42: the line follows
+    `wsWave` for the cell (low from cycle 41 at the latest) and stays low through cycle 15,106,
+    the latch time; the lane is then back at the loop head. -/
+theorem ws_cell_latch (x : BitVec 8) (inp : Nat → LaneIn) (s : LaneState) (hs : wsCell x 1#8 s)
+    (hvld : (inp 42).hostRxVld = 0#1) :
+    (∀ t, t ≤ 15106 → pinOut (runF (romOf ws2812Tx) inp s t) 0 = wsWave (BitVec.extractLsb' 7 1 x) t ∧
+                      oeOut (runF (romOf ws2812Tx) inp s t) 0 = 1#1) ∧
+    wsReady (runF (romOf ws2812Tx) inp s 15106) := by
+  obtain ⟨w1, hl⟩ := ws_cell_end x inp s hs hvld
+  obtain ⟨w2, hr⟩ := ws_rst_loop 60 (by decide) (by decide) (fun k => inp (k + 45)) _ hl
+  rw [← runF_add] at hr
+  refine ⟨fun t ht => ?_, hr⟩
+  by_cases h : t ≤ 45
+  · exact w1 t h
+  · obtain ⟨u, rfl⟩ : ∃ u, t = 45 + u := ⟨t - 45, by omega⟩
+    rw [runF_add]
+    have := w2 u (by omega)
+    rw [this.1, this.2]
+    have h1 : ¬ (45 + u = 0) := by omega
+    have h2 : ¬ (45 + u ≤ 20) := by omega
+    have h3 : ¬ (45 + u ≤ 40) := by omega
+    simp only [wsWave, h1, h2, h3, if_false, and_self]
+
 
 set_option maxRecDepth 20000 in
 private theorem ws_prelude (b : BitVec 8) (inp : Nat → LaneIn) (s : LaneState) (hs : wsReady s)
@@ -593,93 +1210,207 @@ private theorem ws_prelude (b : BitVec 8) (inp : Nat → LaneIn) (s : LaneState)
 
 private theorem ws_next {x k : BitVec 8} {inp : Nat → LaneIn} {s : LaneState} {n : Nat}
     (hk : (k - 1#8 != 0#8) = true) (h : wsCell x k (runF (romOf ws2812Tx) inp s n)) :
-    wsCell (shl1 x) (k - 1#8) (runF (romOf ws2812Tx) inp s (n + 16)) := by
+    wsCell (shl1 x) (k - 1#8) (runF (romOf ws2812Tx) inp s (n + 62)) := by
   rw [runF_add]; exact (ws_cell x k hk _ _ h).2
 
 private theorem ws_bits {x k : BitVec 8} {inp : Nat → LaneIn} {s : LaneState} {n : Nat}
     (hk : (k - 1#8 != 0#8) = true) (h : wsCell x k (runF (romOf ws2812Tx) inp s n)) :
-    ∀ j, j ≤ 16 →
+    ∀ j, j ≤ 62 →
       pinOut (runF (romOf ws2812Tx) inp s (n + j)) 0 = wsWave (BitVec.extractLsb' 7 1 x) j ∧
       oeOut (runF (romOf ws2812Tx) inp s (n + j)) 0 = 1#1 := by
   intro j hj; rw [runF_add]; exact (ws_cell x k hk _ _ h).1 j hj
 
-/-- **WS2812B, one byte of the shipped program.** At the loop head with byte `b` in the host
-    FIFO: the line stays low for 3 cycles, then bit `7 - k` of `b` (MSB first) is sent in the
-    16-cycle cell starting at cycle `3 + 16k`, following `wsWave` on every cycle (high 5 cycles
-    for a 0, 11 for a 1); the line stays driven throughout, and on cycle 132 the lane is back at
-    the loop head with the line low. -/
-theorem ws2812Tx_frame (b : BitVec 8) (inp : Nat → LaneIn) (s : LaneState) (hs : wsReady s)
-    (hrx : (inp 0).hostRx = b) (hvld : (inp 0).hostRxVld = 1#1) :
-    (∀ t, t ≤ 3 → pinOut (runF (romOf ws2812Tx) inp s t) 0 = 0#1 ∧
-                  oeOut (runF (romOf ws2812Tx) inp s t) 0 = 1#1) ∧
-    (∀ k, k < 8 → ∀ j, j ≤ 16 →
-      pinOut (runF (romOf ws2812Tx) inp s (3 + 16 * k + j)) 0 =
-        wsWave (BitVec.extractLsb' (7 - k) 1 b) j ∧
-      oeOut (runF (romOf ws2812Tx) inp s (3 + 16 * k + j)) 0 = 1#1) ∧
-    wsReady (runF (romOf ws2812Tx) inp s 132) := by
-  obtain ⟨hpre, c0⟩ := ws_prelude b inp s hs hrx hvld
-  have c1 := ws_next (by decide) c0
+/-- The first seven bit cells of a byte, at an absolute cycle `n`: bit `7 - k` of `x` in the
+    cell starting at `n + 62 k`, then the last cell of the byte starts at `n + 434`. -/
+theorem ws_byte (x : BitVec 8) (inp : Nat → LaneIn) (s : LaneState) (n : Nat)
+    (h : wsCell x 8#8 (runF (romOf ws2812Tx) inp s n)) :
+    (∀ k, k < 7 → ∀ j, j ≤ 62 →
+      pinOut (runF (romOf ws2812Tx) inp s (n + 62 * k + j)) 0 =
+        wsWave (BitVec.extractLsb' (7 - k) 1 x) j ∧
+      oeOut (runF (romOf ws2812Tx) inp s (n + 62 * k + j)) 0 = 1#1) ∧
+    wsCell (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 x))))))) 1#8
+      (runF (romOf ws2812Tx) inp s (n + 434)) := by
+  have c1 := ws_next (by decide) h
   have c2 := ws_next (by decide) c1
   have c3 := ws_next (by decide) c2
   have c4 := ws_next (by decide) c3
   have c5 := ws_next (by decide) c4
   have c6 := ws_next (by decide) c5
   have c7 := ws_next (by decide) c6
-  simp only [BitVec.reduceSub, Nat.reduceAdd] at c1 c2 c3 c4 c5 c6 c7
-  refine ⟨hpre, ?_, ?_⟩
-  · intro k hk j hj
-    rcases k with _|_|_|_|_|_|_|_|k
-    · have hw := ws_bits (by decide) c0 j hj
-      rw [show 3 + 16 * 0 + j = 3 + j by omega]
-      simpa using hw
-    · have hw := ws_bits (by decide) c1 j hj
-      have hbit : BitVec.extractLsb' 7 1 (shl1 b) = BitVec.extractLsb' 6 1 b := by
-        simp only [shl1]; bv_decide
-      rw [hbit] at hw
-      rw [show 3 + 16 * 1 + j = 19 + j by omega]
-      simpa using hw
-    · have hw := ws_bits (by decide) c2 j hj
-      have hbit : BitVec.extractLsb' 7 1 (shl1 (shl1 b)) = BitVec.extractLsb' 5 1 b := by
-        simp only [shl1]; bv_decide
-      rw [hbit] at hw
-      rw [show 3 + 16 * 2 + j = 35 + j by omega]
-      simpa using hw
-    · have hw := ws_bits (by decide) c3 j hj
-      have hbit : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 b))) = BitVec.extractLsb' 4 1 b := by
-        simp only [shl1]; bv_decide
-      rw [hbit] at hw
-      rw [show 3 + 16 * 3 + j = 51 + j by omega]
-      simpa using hw
-    · have hw := ws_bits (by decide) c4 j hj
-      have hbit : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 b)))) = BitVec.extractLsb' 3 1 b := by
-        simp only [shl1]; bv_decide
-      rw [hbit] at hw
-      rw [show 3 + 16 * 4 + j = 67 + j by omega]
-      simpa using hw
-    · have hw := ws_bits (by decide) c5 j hj
-      have hbit : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (shl1 b))))) = BitVec.extractLsb' 2 1 b := by
-        simp only [shl1]; bv_decide
-      rw [hbit] at hw
-      rw [show 3 + 16 * 5 + j = 83 + j by omega]
-      simpa using hw
-    · have hw := ws_bits (by decide) c6 j hj
-      have hbit : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 b)))))) = BitVec.extractLsb' 1 1 b := by
-        simp only [shl1]; bv_decide
-      rw [hbit] at hw
-      rw [show 3 + 16 * 6 + j = 99 + j by omega]
-      simpa using hw
-    · have hw : pinOut (runF (romOf ws2812Tx) inp s (115 + j)) 0 =
-            wsWave (BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 b)))))))) j ∧
-          oeOut (runF (romOf ws2812Tx) inp s (115 + j)) 0 = 1#1 := by
-        rw [runF_add]; exact (ws_cell_last _ _ _ c7).1 j (by omega)
-      have hbit : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 b))))))) = BitVec.extractLsb' 0 1 b := by
-        simp only [shl1]; bv_decide
-      rw [hbit] at hw
-      rw [show 3 + 16 * 7 + j = 115 + j by omega]
-      simpa using hw
-    · omega
-  · have := (ws_cell_last _ (fun k => inp (k + 115)) _ c7).2
-    rw [show (132 : Nat) = 115 + 17 from rfl, runF_add]; exact this
+  simp only [BitVec.reduceSub] at c1 c2 c3 c4 c5 c6 c7
+  refine ⟨?_, by rw [show n + 434 = n + 62 + 62 + 62 + 62 + 62 + 62 + 62 by omega]; exact c7⟩
+  intro k hk j hj
+  rcases k with _|_|_|_|_|_|_|k
+  · have hw := ws_bits (by decide) h j hj
+    simpa using hw
+  · have hw := ws_bits (by decide) c1 j hj
+    have hb : BitVec.extractLsb' 7 1 (shl1 x) = BitVec.extractLsb' 6 1 x := by
+      simp only [shl1]; bv_decide
+    rw [hb] at hw; rw [show n + 62 * (0 + 1) + j = n + 62 + j by omega]; exact hw
+  · have hw := ws_bits (by decide) c2 j hj
+    have hb : BitVec.extractLsb' 7 1 (shl1 (shl1 x)) = BitVec.extractLsb' 5 1 x := by
+      simp only [shl1]; bv_decide
+    rw [hb] at hw; rw [show n + 62 * (0 + 1 + 1) + j = n + 62 + 62 + j by omega]; exact hw
+  · have hw := ws_bits (by decide) c3 j hj
+    have hb : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 x))) = BitVec.extractLsb' 4 1 x := by
+      simp only [shl1]; bv_decide
+    rw [hb] at hw; rw [show n + 62 * (0 + 1 + 1 + 1) + j = n + 62 + 62 + 62 + j by omega]; exact hw
+  · have hw := ws_bits (by decide) c4 j hj
+    have hb : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 x)))) = BitVec.extractLsb' 3 1 x := by
+      simp only [shl1]; bv_decide
+    rw [hb] at hw
+    rw [show n + 62 * (0 + 1 + 1 + 1 + 1) + j = n + 62 + 62 + 62 + 62 + j by omega]; exact hw
+  · have hw := ws_bits (by decide) c5 j hj
+    have hb : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (shl1 x))))) =
+        BitVec.extractLsb' 2 1 x := by
+      simp only [shl1]; bv_decide
+    rw [hb] at hw
+    rw [show n + 62 * (0 + 1 + 1 + 1 + 1 + 1) + j = n + 62 + 62 + 62 + 62 + 62 + j by omega]
+    exact hw
+  · have hw := ws_bits (by decide) c6 j hj
+    have hb : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 x)))))) =
+        BitVec.extractLsb' 1 1 x := by
+      simp only [shl1]; bv_decide
+    rw [hb] at hw
+    rw [show n + 62 * (0 + 1 + 1 + 1 + 1 + 1 + 1) + j = n + 62 + 62 + 62 + 62 + 62 + 62 + j by omega]
+    exact hw
+  · omega
+
+private theorem ws_bit0 (x : BitVec 8) :
+    BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 x))))))) =
+      BitVec.extractLsb' 0 1 x := by
+  simp only [shl1]; bv_decide
+
+/-- The cycle on which the program takes byte `i` of a frame from the host FIFO, counted from
+    the loop head: cycle 0 for the first byte, and for later ones cycle 42 of the last bit cell
+    of the byte before. -/
+def wsByteAt (i : Nat) : Nat := if i = 0 then 0 else 496 * i - 17
+
+set_option maxRecDepth 20000 in
+/-- The bytes of a frame from the first bit cell of byte 0 at absolute cycle `n`. -/
+theorem ws_bytes (bs : List (BitVec 8)) (hne : 0 < bs.length) (inp : Nat → LaneIn) (s : LaneState)
+    (n : Nat) (h : wsCell bs[0] 8#8 (runF (romOf ws2812Tx) inp s n))
+    (hin : ∀ i (hi : i < bs.length), 1 ≤ i →
+      (inp (n + 496 * i - 20)).hostRx = bs[i] ∧ (inp (n + 496 * i - 20)).hostRxVld = 1#1)
+    (hend : (inp (n + 496 * bs.length - 20)).hostRxVld = 0#1) :
+    (∀ i (hi : i < bs.length), ∀ k, k < 8 → ∀ j, j ≤ 62 →
+      pinOut (runF (romOf ws2812Tx) inp s (n + 496 * i + 62 * k + j)) 0 =
+        wsWave (BitVec.extractLsb' (7 - k) 1 bs[i]) j ∧
+      oeOut (runF (romOf ws2812Tx) inp s (n + 496 * i + 62 * k + j)) 0 = 1#1) ∧
+    (∀ t, n + 496 * bs.length ≤ t → t ≤ n + 496 * bs.length + 15044 →
+      pinOut (runF (romOf ws2812Tx) inp s t) 0 = 0#1 ∧ oeOut (runF (romOf ws2812Tx) inp s t) 0 = 1#1) ∧
+    wsReady (runF (romOf ws2812Tx) inp s (n + 496 * bs.length + 15044)) := by
+  induction bs generalizing n with
+  | nil => simp at hne
+  | cons b rest ih =>
+    simp only [List.getElem_cons_zero] at h
+    obtain ⟨wb, c7⟩ := ws_byte b inp s n h
+    cases rest with
+    | nil =>
+      simp only [List.length_cons, List.length_nil] at hend
+      obtain ⟨wl, hr⟩ := ws_cell_latch _ (fun k => inp (k + (n + 434))) _ c7
+        (by show (inp (42 + (n + 434))).hostRxVld = 0#1
+            rw [show 42 + (n + 434) = n + 496 * (0 + 1) - 20 by omega]; exact hend)
+      rw [← runF_add] at hr
+      refine ⟨?_, ?_, ?_⟩
+      · intro i hi k hk j hj
+        simp only [List.length_cons, List.length_nil] at hi
+        obtain rfl : i = 0 := by omega
+        by_cases h7 : k < 7
+        · simpa using wb k h7 j hj
+        · obtain rfl : k = 7 := by omega
+          have := wl j (by omega)
+          rw [ws_bit0] at this
+          rw [show n + 496 * 0 + 62 * 7 + j = n + 434 + j by omega, runF_add]
+          simpa using this
+      · intro t ht1 ht2
+        simp only [List.length_cons, List.length_nil] at ht1 ht2
+        obtain ⟨u, rfl⟩ : ∃ u, t = n + 434 + u := ⟨t - (n + 434), by omega⟩
+        rw [runF_add]
+        have := wl u (by omega)
+        rw [this.2]
+        refine ⟨?_, rfl⟩
+        rw [this.1]
+        have h1 : ¬ (u = 0) := by omega
+        have h2 : ¬ (u ≤ 20) := by omega
+        have h3 : ¬ (u ≤ 40) := by omega
+        simp only [wsWave, h1, h2, h3, if_false]
+      · simp only [List.length_cons, List.length_nil]
+        rw [show n + 496 * (0 + 1) + 15044 = n + 434 + 15106 by omega]; exact hr
+    | cons b' rest' =>
+      obtain ⟨hrx1, hvl1⟩ := hin 1 (by simp) (Nat.le_refl 1)
+      obtain ⟨wn, cn⟩ := ws_cell_next _ b' (fun k => inp (k + (n + 434))) _ c7
+        (by show (inp (42 + (n + 434))).hostRx = b'
+            rw [show 42 + (n + 434) = n + 496 * 1 - 20 by omega]; simpa using hrx1)
+        (by show (inp (42 + (n + 434))).hostRxVld = 1#1
+            rw [show 42 + (n + 434) = n + 496 * 1 - 20 by omega]; exact hvl1)
+      rw [← runF_add, show n + 434 + 62 = n + 496 by omega] at cn
+      have ih' := ih (by simp) (n + 496) (by simpa using cn)
+        (fun i hi h1 => by
+          have := hin (i + 1) (by simp at hi ⊢; omega) (by omega)
+          rw [show n + 496 * (i + 1) - 20 = n + 496 + 496 * i - 20 by omega] at this
+          simpa using this)
+        (by
+          simp only [List.length_cons] at hend ⊢
+          rw [show n + 496 + 496 * (rest'.length + 1) - 20 = n + 496 * (rest'.length + 1 + 1) - 20 by omega]
+          exact hend)
+      obtain ⟨wi, wt, hr⟩ := ih'
+      simp only [List.length_cons] at wi wt hr ⊢
+      refine ⟨?_, ?_, ?_⟩
+      · intro i hi k hk j hj
+        rcases i with _ | i
+        · by_cases h7 : k < 7
+          · simpa using wb k h7 j hj
+          · obtain rfl : k = 7 := by omega
+            have := wn j hj
+            rw [ws_bit0] at this
+            rw [show n + 496 * 0 + 62 * 7 + j = n + 434 + j by omega, runF_add]
+            simpa using this
+        · have := wi i (by omega) k hk j hj
+          rw [show n + 496 * (i + 1) + 62 * k + j = n + 496 + 496 * i + 62 * k + j by omega]
+          simpa using this
+      · intro t ht1 ht2
+        exact wt t (by omega) (by omega)
+      · rw [show n + 496 * (rest'.length + 1 + 1) + 15044 = n + 496 + 496 * (rest'.length + 1) + 15044 by omega]
+        exact hr
+
+
+/-- **WS2812B, one frame of the shipped program.** At the loop head, with the frame's bytes
+    `bs` (three per LED, G R B) arriving in the host FIFO by the cycles `wsByteAt i` and the
+    FIFO empty on `wsByteAt bs.length`: the line is low for 3 cycles, then byte `i` is sent in
+    the 496 cycles from `3 + 496 i`, bit `7 - k` (MSB first) in the 62-cycle cell starting at
+    `3 + 496 i + 62 k`, following `wsWave` on every cycle (high 20 cycles for a 0, 40 for a 1;
+    1.24 us cells at 50 MHz), with no gap between bytes. After the last byte the line stays low
+    for 15,044 more cycles (with the low end of the last cell, at least 15,066 cycles = 301 us:
+    the WS2812B latch/reset time, over 280 us), driven throughout, and the lane is back at the
+    loop head. Inputs are arbitrary except the host FIFO on the cycles it is read. -/
+theorem ws2812Tx_frame (bs : List (BitVec 8)) (hne : 0 < bs.length) (inp : Nat → LaneIn)
+    (s : LaneState) (hs : wsReady s)
+    (hin : ∀ i (hi : i < bs.length),
+      (inp (wsByteAt i)).hostRx = bs[i] ∧ (inp (wsByteAt i)).hostRxVld = 1#1)
+    (hend : (inp (wsByteAt bs.length)).hostRxVld = 0#1) :
+    (∀ t, t ≤ 3 → pinOut (runF (romOf ws2812Tx) inp s t) 0 = 0#1 ∧
+                  oeOut (runF (romOf ws2812Tx) inp s t) 0 = 1#1) ∧
+    (∀ i (hi : i < bs.length), ∀ k, k < 8 → ∀ j, j ≤ 62 →
+      pinOut (runF (romOf ws2812Tx) inp s (3 + 496 * i + 62 * k + j)) 0 =
+        wsWave (BitVec.extractLsb' (7 - k) 1 bs[i]) j ∧
+      oeOut (runF (romOf ws2812Tx) inp s (3 + 496 * i + 62 * k + j)) 0 = 1#1) ∧
+    (∀ t, 3 + 496 * bs.length ≤ t → t ≤ 3 + 496 * bs.length + 15044 →
+      pinOut (runF (romOf ws2812Tx) inp s t) 0 = 0#1 ∧ oeOut (runF (romOf ws2812Tx) inp s t) 0 = 1#1) ∧
+    wsReady (runF (romOf ws2812Tx) inp s (3 + 496 * bs.length + 15044)) := by
+  obtain ⟨hrx0, hvl0⟩ := hin 0 hne
+  simp only [wsByteAt, if_pos] at hrx0 hvl0
+  obtain ⟨hpre, c0⟩ := ws_prelude bs[0] inp s hs hrx0 hvl0
+  have hb := ws_bytes bs hne inp s 3 c0
+    (fun i hi h1 => by
+      have := hin i hi
+      simp only [wsByteAt, show i ≠ 0 by omega, if_false] at this
+      rw [show 3 + 496 * i - 20 = 496 * i - 17 by omega]; exact this)
+    (by
+      have := hend
+      simp only [wsByteAt, show bs.length ≠ 0 by omega, if_false] at this
+      rw [show 3 + 496 * bs.length - 20 = 496 * bs.length - 17 by omega]; exact this)
+  exact ⟨hpre, hb⟩
 
 set_option maxRecDepth 20000 in
 /-- **WS2812B, idle.** With nothing in the host FIFO the program polls for 3 cycles and returns

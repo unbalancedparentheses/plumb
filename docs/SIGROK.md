@@ -11,23 +11,42 @@ Only the stretches where the lanes run are decoded. While a non-streaming host c
 progress the lanes pause and `uo_out` shows the readback byte (`docs/ISA.md`); a peer on those
 pins would see that byte, so sessions with a live peer should use streaming mode.
 
-## Results (December 4, 2026, `main` at c5c008a)
+## Results (December 4, 2026, branch `fw/real-world-timing`)
 
+| Check | Capture | sigrok decoder | Result | Note |
+|---|---|---|---|---|
+| UART TX, uo0 | `test_01_uart_tx_and_crossbar` | `uart` | PASS | 8 cycles/bit at 50 MHz = 6.25 Mbaud |
+| UART TX, crossbar copy on uo5 | `test_01_uart_tx_and_crossbar` | `uart` | PASS |  |
+| SPI mode 0 master, MOSI | `test_03_spi_master_full_duplex` | `spi` | PASS |  |
+| SPI mode 0 master, MISO | `test_03_spi_master_full_duplex` | `spi` | PASS |  |
+| I2C master, 100 kHz (open drain, slave modelled) | `test_04_i2c_open_drain_master` | `i2c` | PASS | SCL period 500 cycles = 10 us (100 kHz) |
+| I2C master, 400 kHz (open drain, slave modelled) | `test_04b_i2c_fast_mode_400khz` | `i2c` | PASS | rate words patched: SCL period 125 cycles = 2.5 us (400 kHz) |
+| CAN 2.0A transmitter (wired-AND bus, receiver modelled) | `test_17_can20_open_drain_frame` | `can` | PASS | 100 cycles/bit at 50 MHz = 500 kbit/s; frame 1 ACKed by the receiver, frame 2 not |
+| SWD host: DPIDR read | `test_19_swd_host_reads_rp2040_dpidr` | `swd` | PASS |  |
+| USB low speed, packet layer | `test_13_usb_ls_8byte_hid_keyboard_report` | `usb_signalling` | FAIL |  |
+| WS2812B, two LEDs then one | `test_10_ws2812b_neopixel` | `rgb_led_ws281x` | PASS | 62 cycles/bit = 1.24 us, T0H 0.4 us, T1H 0.8 us, 24-bit GRB, reset 301 us |
+| 1-Wire master (open drain, slave modelled) | `test_11_onewire_single_pin_master` | `onewire_link` | PASS | standard speed: reset 500 us, 70 us slots, write-1 low 6 us, write-0 low 64 us |
 
+10 of 11 checks pass, each with its negative control failing as it should. USB is the one
+failure left (item 2 below); it is being investigated separately.
 
-## What the failures mean
+## What the failures meant
 
-Each one is a real limit of the firmware or the test as shipped, found by the outside decoder.
-None is a chip (RTL) problem; all are fixed in firmware or tests.
+Each one was a real limit of the firmware or the test, found by the outside decoder. None was
+a chip (RTL) problem; `src/` is unchanged, and all five are fixed in firmware and tests (item 2
+by the USB handshake fix, items 1, 3, 4 and 5 by the real-world timing change). The findings are
+kept below with what changed.
 
-1. **CAN: the frame's tail is wrong on the wire.** `can_20_tx` streams whole bytes, so the test
-   pads the 42-bit frame with `1,0,1,0,1,0` and those bits are sent after the CRC. The
-   transmitter therefore drives the ACK slot dominant and puts a dominant bit inside the end of
-   frame; sigrok reports "End of frame (EOF) must be 7 recessive bits". A real CAN receiver would
-   flag a form error and reject the frame. Fix: give the firmware the frame length in bits so it
-   stops after the CRC and sends CRC delimiter, a recessive ACK slot, ACK delimiter and 7
-   recessive EOF bits itself. Also: 20 cycles/bit is 2.5 Mbit/s at 50 MHz, above CAN 2.0's
-   1 Mbit/s; the demo should run at 500 kbit/s or 1 Mbit/s (100 or 50 cycles/bit).
+1. **CAN: the frame's tail was wrong on the wire. Fixed.** `can_20_tx` streamed whole bytes, so
+   the test padded the 42-bit frame with `1,0,1,0,1,0`, sent after the CRC: the ACK slot was
+   driven dominant and a dominant bit sat inside the end of frame ("End of frame (EOF) must be 7
+   recessive bits"), and 20 cycles/bit was 2.5 Mbit/s. Now the host sends the length in bits of
+   SOF..CRC first, stuffing stops after the CRC, and the firmware itself sends the CRC delimiter,
+   a recessive ACK slot, the ACK delimiter and 7 recessive EOF bits, at 500 kbit/s (100 cycles per
+   bit: the most common CAN rate, supported by every transceiver and longer buses, and slow
+   enough for the host to stream the frame). The test wires the chip to an independent receiver
+   (wired-AND bus) that ACKs; sigrok reads `ACK slot: ACK` for that frame and `ACK slot: NACK` for
+   a second frame sent with the receiver offline, and the firmware reads the same back.
 2. **USB low speed: the chip drove SE0 before its first packet. Fixed.** In `test_13` sigrok
    decoded the host's DATA0 and the chip's DATA1 report but reported "SYNC ERROR: 00000101" and
    "Invalid packet (shorter than 16 bits)" for the chip's ACK. Pin by pin (raw `uio_out`/`uio_oe`,
@@ -73,12 +92,20 @@ None is a chip (RTL) problem; all are fixed in firmware or tests.
    USB wire timing, and is not decoded by sigrok; it also enables its drivers one cycle before
    setting J.
 
-3. **WS2812B: test timing is not the datasheet's.** The firmware sends 16 cycles per bit (320 ns
-   at 50 MHz) with 5- and 11-cycle high times; WS2812B wants about 1.25 us per bit with
-   0.4/0.8 us high times, and 24 bits per LED. sigrok sees 7 of the 8 bits (the test ends
-   without the reset gap). Real LEDs would not light correctly at these timings.
-4. **1-Wire: cycle-scaled timing.** The test uses a reset pulse of at least 30 cycles; the
-   standard wants 480 us (24,000 cycles at 50 MHz) and 60 us slots. sigrok reports "Low signal not
-   long enough" throughout. A real DS18B20 would not answer.
-5. **I2C** passes the decoder, but SCL toggles about every 5–10 cycles, a 2.5–5 MHz bus. Real I2C
-   devices allow 100 kHz, 400 kHz or 1 MHz, so the hardware demo needs a slower SCL.
+3. **WS2812B: test timing was not the datasheet's. Fixed.** It was 16 cycles per bit (320 ns)
+   with 5- and 11-cycle highs, 8 bits, and no reset gap. Now 62 cycles per bit (1.24 µs), high
+   0.40 / 0.80 µs, low 0.84 / 0.44 µs (all within ±150 ns), 24-bit GRB words for any number of
+   LEDs, and a 301 µs low after each frame (more than the 280 µs of current WS2812B parts, which
+   also covers the 50 µs of older ones). sigrok decodes both LEDs of the first frame, the reset,
+   and the one LED of the second frame.
+4. **1-Wire: cycle-scaled timing. Fixed.** The reset was 30 cycles; now standard speed: reset
+   500 µs, DQ released 482 µs with presence sampled at 70 µs, 70 µs slots, write-1 low 6 µs,
+   write-0 low 64 µs, read sampled at 13 µs. sigrok's link and network decoders read reset,
+   presence, `ROM command: 0xcc 'Skip ROM'` and the data byte `0x5b` from the slave. A first run
+   released DQ for exactly 480 µs and sigrok's decoder (which times recovery from the end of its
+   480 µs presence window) flagged the first slot's recovery as too short; the release is now 2 µs
+   longer.
+5. **I2C: SCL was 2.5–5 MHz. Fixed.** Now 100 kHz by default, meeting every standard-mode
+   minimum (tLOW 5.1 µs, tHIGH 4.9 µs); the rate is two words of the program and the tests also
+   run it at 400 kHz. sigrok decodes an ACKed and a NACKed address at 100 kHz and two ACKed
+   writes at 400 kHz.

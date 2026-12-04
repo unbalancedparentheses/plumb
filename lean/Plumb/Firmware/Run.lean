@@ -54,6 +54,75 @@ theorem runF_add (rom : BitVec 6 → BitVec 16) (inp : Nat → LaneIn) (s : Lane
     rw [show n + 1 + m = (n + m) + 1 by omega, runF_succ, runF_succ, ih]
     simp only [Nat.add_assoc]
 
+/-- **A pending delay.** While `delay` counts down nothing but `delay` and the per-cycle fields
+    (`evtOut`, `prevInPin`, `hostTxVld`) changes: `k` cycles into a delay of at least `k`, the
+    lane is the same state with `delay` lowered by `k`. Long waits (`NOP n`, `WAITR r`) are
+    crossed with this lemma in one step instead of `k` symbolic steps. -/
+theorem runF_wait (rom : BitVec 6 → BitVec 16) (inp : Nat → LaneIn) (s : LaneState) (k : Nat)
+    (hk : k ≤ s.delay.toNat) :
+    ∃ e p v, runF rom inp s k =
+      { s with delay := s.delay - BitVec.ofNat 8 k, evtOut := e, prevInPin := p, hostTxVld := v } := by
+  induction k generalizing inp s with
+  | zero =>
+    refine ⟨s.evtOut, s.prevInPin, s.hostTxVld, ?_⟩
+    cases s; simp [runF_zero]
+  | succ k ih =>
+    have hd : (s.delay != 0#8) = true := by
+      have : s.delay ≠ 0#8 := by intro h; rw [h] at hk; simp at hk
+      simpa using this
+    rw [runF_succ]
+    have hstep : stepIn rom s (inp 0) =
+        { s with delay := s.delay - 1#8, evtOut := 0#4, prevInPin := (inp 0).inPin,
+                 hostTxVld := 0#1 } := by
+      simp [stepIn, stepLane, hd]
+    rw [hstep]
+    have hk' : k ≤ (s.delay - 1#8).toNat := by
+      have h1 : s.delay.toNat ≠ 0 := by intro h; simp [h] at hk
+      rw [BitVec.toNat_sub]; simp; omega
+    obtain ⟨e, p, v, h⟩ := ih (fun i => inp (i + 1))
+      { s with delay := s.delay - 1#8, evtOut := 0#4, prevInPin := (inp 0).inPin, hostTxVld := 0#1 } hk'
+    refine ⟨e, p, v, ?_⟩
+    rw [h]
+    have : s.delay - 1#8 - BitVec.ofNat 8 k = s.delay - BitVec.ofNat 8 (k + 1) := by
+      apply BitVec.eq_of_toNat_eq
+      simp [BitVec.toNat_sub]
+      omega
+    simp [this]
+
+/-- `runF_wait` for a delay of exactly `k`: after `k` cycles the delay is over. -/
+theorem runF_wait_done (rom : BitVec 6 → BitVec 16) (inp : Nat → LaneIn) (s : LaneState) (k : Nat)
+    (hk : s.delay.toNat = k) :
+    ∃ e p v, runF rom inp s k =
+      { s with delay := 0#8, evtOut := e, prevInPin := p, hostTxVld := v } := by
+  obtain ⟨e, p, v, h⟩ := runF_wait rom inp s k (by omega)
+  refine ⟨e, p, v, ?_⟩
+  rw [h]
+  have : s.delay - BitVec.ofNat 8 k = 0#8 := by
+    apply BitVec.eq_of_toNat_eq; subst hk; simp
+  simp [this]
+
+/-- Pins and output enables do not move during a delay. -/
+theorem runF_wait_out (rom : BitVec 6 → BitVec 16) (inp : Nat → LaneIn) (s : LaneState) (k : Nat)
+    (hk : k ≤ s.delay.toNat) :
+    (runF rom inp s k).outPin = s.outPin ∧ (runF rom inp s k).outOe = s.outOe := by
+  obtain ⟨e, p, v, h⟩ := runF_wait rom inp s k hk
+  rw [h]; exact ⟨rfl, rfl⟩
+
+/-- **Concatenating per-cycle claims.** A claim `f (state at t) = w t` for every `t ≤ a`, and the
+    same claim for every `t ≤ b` of the run that starts at cycle `a`, give it for every
+    `t ≤ a + b`. Frame theorems are built from such pieces: a few instruction steps, then a
+    delay crossed with `runF_wait`. -/
+theorem trace_append {α : Type} (f : LaneState → α) (w : Nat → α)
+    (rom : BitVec 6 → BitVec 16) (inp : Nat → LaneIn) (s : LaneState) (a b : Nat)
+    (h1 : ∀ t, t ≤ a → f (runF rom inp s t) = w t)
+    (h2 : ∀ t, t ≤ b → f (runF rom (fun k => inp (k + a)) (runF rom inp s a) t) = w (a + t)) :
+    ∀ t, t ≤ a + b → f (runF rom inp s t) = w t := by
+  intro t ht
+  by_cases h : t ≤ a
+  · exact h1 t h
+  · obtain ⟨u, rfl⟩ : ∃ u, t = a + u := ⟨t - a, by omega⟩
+    rw [runF_add]; exact h2 u (by omega)
+
 /-- Output pin `i` (bit `i` of `outPin`). -/
 def pinOut (s : LaneState) (i : Nat) : BitVec 1 := BitVec.extractLsb' i 1 s.outPin
 /-- Output enable `i` (bit `i` of `outOe`). -/

@@ -68,14 +68,27 @@ nix develop --command make fpga-ulx3s   # ULX3S ECP5-85F synthesis + P&R
 | `ShippedFirmware` | `uartTx_frame`, `uartTx_idle`, `uartTx_boot`, `uartTx_frames` | **Shipped `uart_tx.pasm`:** with byte `b` in the host FIFO, the pin is named on every one of the 85 cycles of a frame (START, `b` LSB first at 8 cycles/bit, STOP) and the lane returns to its loop head; frames chain for any byte stream; boot never drives the line low |
 | `ShippedFirmware` | `uartRx_frame`, `uartRx_idle`, `uartRx_idle_n`, `uartRx_ready_by`, `uartRx_back_to_back` | **Shipped `uart_rx.pasm`:** after a falling edge, samples bit `k` at cycle `12 + 8k` (bit centre), publishes the byte exactly once (cycle 70), pulses event 1 exactly once (cycle 71), returns to the loop head by cycle 73 or 74 (line high on 72, 73 only); ready for the next START edge on any cycle ≥ 74, and two frames with the second edge at any `n ≥ 74` both arrive |
 | `ShippedFirmware` | `spiMaster_frame`, `spiMaster_idle`, `spiMaster_boot` | **Shipped `spi_master.pasm`:** CS_n, SCLK and MOSI named on every cycle of a 48-cycle transfer (mode 0, MSB first); MISO sampled while SCLK is high and published; boot never drives CS_n low |
-| `ShippedFirmware` | `i2cMaster_frame`, `i2cMaster_idle`, `i2cMaster_boot` | **Shipped `i2c_master.pasm`:** pin values stay 0 (open drain), SDA and SCL enables named on every cycle of a 103-cycle byte write (START, 8 bits, ACK slot, STOP); ACK published |
-| `ShippedFirmware` | `ws2812Tx_frame`, `ws2812Tx_idle`, `ws2812Tx_boot` | **Shipped `ws2812_tx.pasm`:** each of 8 bits (MSB first) is a 16-cycle cell, high 5 cycles for 0 and 11 for 1, on every cycle; returns to the loop head |
+| `ShippedFirmware` | `i2cMaster_frame`, `i2cMaster_idle`, `i2cMaster_boot` | **Shipped `i2c_master.pasm`, for every SCL rate:** stated for `i2cMasterAt lo hi`, the program with any values `L`, `H` in its two rate words (`i2cMaster` is the 100 kHz default `L = 235`, `H = 243`). Pin values stay 0 (open drain); SDA and SCL enables named on every cycle of a byte write: START held `H + 7` cycles, 8 bit cells of `L + H + 22` cycles (SCL low `L + 20`, high `H + 2`, SDA changing 17 cycles after SCL falls), the ACK clock and STOP; the ACK bit sampled at the middle of the ACK clock is published; back at the loop head `46 + 3L + 2H` cycles after the last bit |
+| `ShippedFirmware` | `ws2812Tx_frame`, `ws2812Tx_idle`, `ws2812Tx_boot` | **Shipped `ws2812_tx.pasm`, any frame:** for any non-empty byte list arriving in the FIFO when the program takes it (byte `i` at cycle `496 i - 17`), every bit is a 62-cycle cell (1.24 µs), high 20 cycles (0.4 µs) for a 0 and 40 (0.8 µs) for a 1, MSB first, cells back to back across bytes, on every cycle; when the FIFO is empty at a byte boundary the line stays low for 15,044 cycles after the last cell (301 µs with the last bit's low time, the reset/latch) and the lane is back at its loop head |
 | `SystemProofs` | `chipOutputs_cfgMode_hiz` | Global spec safety: `cfgMode = true ⇒ uioOe = 0#8` for any `ChipState` |
 | `SystemProofs` | `stepChip_reset_safe` | Global spec reset: `rstN = false` resets crossbars to identity, disables all lanes, and zeroes all outputs |
 | `SystemProofs` | `stepChip_runMode_imem_xbar_immutable` | Global spec run-mode immutability: `uiIn[7]=0` preserves all 4 IMEMs, `inSel64`, `outSel64`, and `laneEn` |
 | `SystemProofs` | `stepChip_disabled_lanes_isolated` | Global spec disabled-lane isolation: any lane `i ∈ {0..3}` with `laneEn[i]=0` is strictly frozen |
 
 `make verify-asm` assembles `uart_tx`, `uart_rx`, `spi_master`, `i2c_master` and `ws2812_tx` from `firmware/programs/` and checks they are word for word the Lean programs in `lean/Plumb/Firmware/Programs.lean` (printed by `lake exe plumb-firmware`), so the `ShippedFirmware` theorems are about the shipped files. It also checks all 21 programs fit in 64 words and lists the 16 that have no proof. The older `FirmwareProofs` theorems are about smaller reference programs, not shipped files.
+
+**Real-world timing (December 2026).** `ws2812_tx` and `i2c_master` were rewritten for datasheet
+timing at 50 MHz (WS2812B: 1.24 µs bits, 24-bit GRB frames of any length, 301 µs latch; I2C:
+100 kHz by default, the SCL rate a parameter in words 2 and 3). Their `ShippedFirmware` theorems
+above, `chip_ws2812Tx_frame` (`ChipFirmware.lean`) and `rtl_ws2812Tx_frame` (`RtlFirmware.lean`)
+were re-proved for the new programs; no proof was dropped or weakened, and the old 16-cycle
+WS2812 and 103-cycle I2C programs are no longer shipped, so no proof about them was kept. The
+long waits are crossed with two new generic lemmas in `Plumb/Firmware/Run.lean`: `runF_wait`
+(a pending delay only counts down) and `trace_append` (per-cycle claims over two runs
+concatenate). The I2C theorems are stated for `i2cMasterAt lo hi`, so they hold at every SCL rate
+the two words can set, 400 kHz included. All are in the axiom audit; none uses `sorry` or
+`native_decide`. `can_20_tx` and `onewire_master` were also rewritten (500 kbit/s CAN with the
+full frame tail; standard-speed 1-Wire) and remain tested, not proved.
 
 ### 1.1 Every program: lane timing isolation and exact block timing
 
@@ -177,7 +190,7 @@ The `ShippedFirmware` theorems are proved per program by stepping the lane model
 
 ---
 
-## 2. Lockstep simulation (18 cocotb tests: Verilator, Icarus, gate level, post-layout)
+## 2. Lockstep simulation (21 cocotb tests: Verilator, Icarus; gate level and post-layout for the earlier 18)
 
 Every single cycle compares `(uo_out, uio_out, uio_oe)` bit-for-bit against compiled Lean 4 `plumb-golden` AND validates wire waveforms with independent protocol decoders:
 
@@ -187,23 +200,27 @@ Every single cycle compares `(uo_out, uio_out, uio_oe)` bit-for-bit against comp
 | `test_02_uart_rx` | UART RX (8N1, `0xD3`) driven by independent TX + `HOST_TX` readback, checked 72 cycles after the START edge | PASS |
 | `test_02b_uart_rx_back_to_back_fractional_baud` | UART RX, 3 frames back to back (no gap) at 7.76, 8.0 and 8.24 cycles/bit (±3%), several start phases; each byte read back between frames | PASS |
 | `test_03_spi_master_full_duplex` | SPI Master Mode 0 (`MOSI=0x9E`, `MISO=0x6B`) vs independent SPI slave | PASS |
-| `test_04_i2c_open_drain_master` | Open-drain I2C Master on `uio[0..1]` (`START`, `0xA6`, slave `ACK=0`, `STOP`) | PASS |
+| `test_04_i2c_open_drain_master` | Open-drain I2C master at 100 kHz on `uio[0..1]` against an independent slave at 0x53: write to 0x53 ACKed, write to 0x2D NACKed, read back by the firmware; tLOW, tHIGH, tHD;STA, tSU;DAT, tSU;STO and the SCL period measured on the wire against the standard-mode minimums | PASS |
+| `test_04b_i2c_fast_mode_400khz` | The same program with its two rate words set for 400 kHz: two back-to-back writes, every fast-mode minimum including tBUF | PASS |
 | `test_05_usb_ls_codec_and_bitstuff` | Low-Speed USB differential `J/K/SE0` on `0xFF` (triggers bit-stuffing!) + HW CRC-16 check | PASS |
 | `test_06_concurrent_multilane_and_mitm_fault_inject` | 3 concurrent protocols: Lane 0 UART RX (`0x42`) → Event Crossbar → Lane 1 MitM glitch + Lane 3 SPI | PASS |
 | `test_07_constrained_random_4lane_lockstep` | Constrained-random 4-lane programs across all 16 opcodes, random crossbars, codec contention & soft-reset | PASS |
 | `test_08_usb_ls_bidirectional_hid_enumeration` | Bidirectional Low-Speed USB 1.1: `SETUP → DATA0 → ACK(0xD2)`, `IN → DATA1(0xFF, stuffed=2, CRC16=0xB001)`, `IN → DATA1('a'/0x04, CRC16=0xB001)` | PASS |
 | `test_09_concrete_compiled_firmware` | Capability-checked **Concrete** compiler (negative capability check + ALL 4 Concrete protocols `uart_tx.con`, `spi_master.con`, `i2c_master.con`, `ws2812_tx.con` running concurrently!) | PASS |
-| `test_10_ws2812b_neopixel` | WS2812B asymmetric pulse-width LED protocol (`0xA6`, exact `T0H=5` / `T1H=11` widths) | PASS |
-| `test_11_onewire_single_pin_master` | Dallas 1-Wire single-pin open-drain Master (Reset + Presence + WR `0xCC` + RD `0x5B` on `uio[0]`) | PASS |
+| `test_10_ws2812b_neopixel` | WS2812B at datasheet timing: a two-LED frame (6 bytes, 2 streamed while it is sent) and a one-LED frame; every high and low time within ±150 ns of the datasheet, whole 24-bit GRB words, reset gap > 280 µs after each frame | PASS |
+| `test_11_onewire_single_pin_master` | Dallas 1-Wire master at standard speed on `uio[0]` against a slave timed in microseconds: reset 500 µs, presence, Skip ROM `0xCC` written, `0x5B` read back; slot, write-0/1 low, recovery and tRSTH times checked | PASS |
 | `test_12_manchester_codec_loopback` | Hardware Manchester Codec mode (`0x08`) TX→RX loopback (`0x73`) | PASS |
 | `test_13_usb_ls_8byte_hid_keyboard_report` | **Full 8-Byte USB 1.1 HID Boot Keyboard Report** (`00000b0000000000` + hardware CRC-16 `residue == 0xB001`, 64/64 inst!) | PASS |
-| `test_14_4lane_simultaneous_kitchen_sink` | **All 4 Lanes Concurrent:** UART (`0x55`) + WS2812B (`0xC9`) + Open-Drain I2C (`0x7E`) + Full-Duplex SPI (`0xB4/0x2D`) | PASS |
+| `test_14_4lane_simultaneous_kitchen_sink` | **All 4 Lanes Concurrent:** UART (`0x55`) + WS2812B (one LED, datasheet timing) + open-drain I2C at 100 kHz (`0x7E`, ACKed by a slave) + Full-Duplex SPI (`0xB4/0x2D`) | PASS |
 | `test_15_ethernet_10baset_udp_pcap` | **Jane Street Stretch Goal #2 — 4-Lane 10BASE-T Ethernet II + IPv4 + UDP (`"PLUMB!"`):** 576/576 Manchester bits @ exact `25.000` cyc/half-bit, 0 contention, live HW IEEE 802.3 CRC-32 FCS `0xA85461C6` (residue `0xDEBB20E3`), exports Wireshark `.pcap` | PASS |
 | `test_16_live_streaming_10baset_ethernet` | **Non-Halting Live-Streaming 10BASE-T NIC (`stream_en=1`):** Dynamic host-streamed 64B Ethernet+IPv4+UDP (`"JANE STREET!"`), 0 bytes hardcoded in IMEM, 0 pauses, 0 contention, HW CRC-32 residue `0xDEBB20E3` | PASS |
-| `test_17_can20_open_drain_frame` | **ISO 11898 CAN 2.0A Open-Drain Bit-Stuffing Transceiver:** `ID=0x7C1`, `payload=0x00`, exact 20 cyc/bit, verified BOTH `11111→0` & `00000→1` bit-stuffing & CRC-15 (`0x5439`) | PASS |
+| `test_17_can20_open_drain_frame` | CAN 2.0A at 500 kbit/s (100 cycles/bit) on `uio[0]`, wired-AND with an independent receiver: ID `0x7C1` data `00 FF 55` (both stuff polarities) ACKed by the receiver, ID `0x123` sent with the receiver offline (NACK); edges on the bit grid, CRC-15, recessive delimiters and EOF, ACK read back by the firmware | PASS |
 | `test_18_ethernet_rx_to_uart_bridge` | **10BASE-T Manchester RX + Hardware CRC-32 Validator → Event Xbar Bridge:** Decodes Manchester frame, validates all 4 bytes against `0xDEBB20E3`, triggers peer Lane 1 via Event Crossbar | PASS |
 
 All **18** tests pass identically across **Verilator RTL**, **Icarus Verilog `-g2012` (`tb.fst`)**, **Yosys post-synthesis gate-level simulation with `--x-initial unique` randomized ASIC FF power-up**, AND **official Tiny Tapeout power-aware post-layout IHP 130nm CMOS5L gate-level simulation (`GL_TEST`, `tt_um_plumb.pnl.v` + `sg13cmos5l_stdcell.v` + `sg13cmos5l_udp.v` with `-DGL_TEST -DFUNCTIONAL -DUSE_POWER_PINS -DUNIT_DELAY=#1` — `18/18 PASS`, `160,523` cycles, `0` divergences vs Lean 4!)**.
+
+The gate-level and post-layout figures are from the 18-test suite before the real-world timing
+change. The current 21 tests (with `test_04b`, and `test_10`, `test_11`, `test_14` and `test_17` rewritten for datasheet timing, 1-Wire alone runs 108,028 cycles) pass on Verilator and Icarus; the netlist runs have not been repeated yet. `make sigrok-check` also decodes the test captures with sigrok's decoders ([`SIGROK.md`](./SIGROK.md)).
 
 ---
 

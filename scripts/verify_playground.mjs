@@ -129,16 +129,17 @@ await checkScenario(
   dynFrame60.slice(3).map((byteVal, idx) => ({ start: 3400 + idx * 400, lane: 2, byteVal }))
 );
 
-// 2. ISO 11898 CAN 2.0A Open-Drain Bit-Stuffing Frame (stream_en=1)
+// 2. ISO 11898 CAN 2.0A frame at 500 kbit/s (stream_en=1): N = 42 stuffed-region bits, then
+//    ID 0x7C1, DLC 1, data 0x00 and CRC-15 packed MSB first (can_20_tx.pasm host protocol)
 await checkScenario(
   'ISO 11898 CAN 2.0A Open-Drain Frame (stream_en=1)',
   [null, null, 'firmware/programs/can_20_tx.pasm', null],
   0x4,
-  [[2, 0x7C], [2, 0x10], [2, 0x10], [2, 0x05]],
-  1400,
+  [[2, 0x2A], [2, 0x7C], [2, 0x10], [2, 0x20]],
+  7800,
   null,
   true,
-  [{ start: 250, lane: 2, byteVal: 0x43 }, { start: 410, lane: 2, byteVal: 0x9A }]
+  [{ start: 200, lane: 2, byteVal: 0x15 }, { start: 1100, lane: 2, byteVal: 0x0E }, { start: 2000, lane: 2, byteVal: 0x40 }]
 );
 
 await checkScenario(
@@ -166,7 +167,7 @@ await checkScenario(
   '4-Lane Kitchen Sink (UART + SPI + I2C + WS2812B)',
   ['firmware/programs/uart_tx.pasm', 'firmware/programs/spi_master.pasm',
    'firmware/programs/i2c_master.pasm', 'firmware/programs/ws2812_tx.pasm'],
-  0xF, [[0, 0x55], [1, 0xC3], [2, 0xA6], [3, 0xB4]], 180
+  0xF, [[0, 0x55], [1, 0xC3], [2, 0xA6], [3, 0xB4]], 6000
 );
 
 console.log('ALL 6 BROWSER PLAYGROUND DEMOS (incl. LIVE-STREAM 10BASE-T & CAN 2.0A) MATCH LEAN 4 GOLDEN MODEL BIT-FOR-BIT!');

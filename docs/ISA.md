@@ -47,6 +47,17 @@ On every rising clock edge where the lane is enabled (`!cfg_mode && lane_en[i]`)
 
 > **Timing theorem property:** Any straight-line sequence of non-waiting instructions `I_0, I_1, ..., I_{k-1}` with inline delays `d_0, ..., d_{k-1}` executes in **exact** `∑ (1 + d_j)` clock cycles. Proved for every program in `lean/Plumb/Proofs/ExactTiming.lean` (`block_exact_timing`), lifted to the chip and the RTL (`chip_block_exact_timing`, `rtl_block_exact_timing`). There, "straight-line" excludes `WAITPIN`, `WAITEVT` mode 0, `JMP`, `DJNZ` and `WAITR`; the inline delay is `imm8` for `NOP`, `imm[7:2]` for `OUTBIT`/`INBIT`, else 0.
 
+At the 50 MHz design clock one cycle is 20 ns, so wire timings are written in cycles. `NOP d`
+covers up to 256 cycles (5.12 µs), `WAITR r` takes the wait from a register, so a rate can be a
+parameter, and `NOP`/`DJNZ` loops cover longer times. The shipped programs use these timings:
+
+| Program | Timing at 50 MHz |
+| --- | --- |
+| `ws2812_tx` | 62 cycles per bit (1.24 µs); high 20 cycles (0.40 µs) for a 0, 40 (0.80 µs) for a 1; reset/latch 15,060 cycles (301 µs, more than the 280 µs of current parts) |
+| `i2c_master` | Words 2 and 3 set SCL: default 500 cycles per bit (100 kHz, tLOW 5.1 µs, tHIGH 4.9 µs); `LDI r2, 60` / `LDI r3, 43` give 125 cycles (400 kHz) |
+| `onewire_master` | Standard speed: reset 500 µs low, 482 µs released, presence sampled at 70 µs; 70 µs slots, write-1 low 6 µs, write-0 low 64 µs, read sampled at 13 µs |
+| `can_20_tx` | 100 cycles per bit (500 kbit/s); stuffing through the CRC, then CRC delimiter, ACK slot (sampled at 50 %), ACK delimiter, 7 EOF bits and intermission, all recessive |
+
 ---
 
 ## 3. 16-Bit Instruction Format

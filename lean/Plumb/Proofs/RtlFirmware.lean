@@ -86,22 +86,30 @@ theorem rtl_spiMaster_frame (b mi : BitVec 8) (ins : Nat → BitVec 8 × BitVec 
   exact h.1 t ht
 
 /-- **WS2812B from firmware to the RTL's pin.** With the shipped `ws2812_tx` loaded in lane 0 at
-    its loop head, the reset output crossbar and byte `b` at the head of FIFO 0, the `PlumbCore`
-    design's `uo_out[0]` is low for cycles 0–3 and then carries the eight 16-cycle bit cells of
-    `b`, MSB first. -/
-theorem rtl_ws2812Tx_frame (b : BitVec 8) (ins : Nat → BitVec 8 × BitVec 8)
+    its loop head, the reset output crossbar and the frame's bytes `bs` at the head of FIFO 0 on
+    the cycles `wsByteAt i` (FIFO empty on `wsByteAt bs.length`), the `PlumbCore` design's
+    `uo_out[0]` is low for cycles 0–3, then carries the 62-cycle bit cells of every byte, MSB
+    first, back to back, then stays low for the latch time (15,044 cycles after the last cell). -/
+theorem rtl_ws2812Tx_frame (bs : List (BitVec 8)) (hne : 0 < bs.length)
+    (ins : Nat → BitVec 8 × BitVec 8)
     (hrun : ∀ k, runMode (ins k).1) (s : ChipState) (m : ModState) (hR : Rel s m)
     (hrom : imem0Holds s (romOf ws2812Tx)) (hen : lane0On s)
     (hosel : s.outSel64 = identitySel64) (hs : wsReady s.lane0)
-    (hhead : rxFifoHead s.fifo0 = b) (hvld : rxFifoValid s.fifo0 = 1#1) :
+    (hin : ∀ i (hi : i < bs.length),
+      rxFifoHead (chipRun ins s (wsByteAt i)).fifo0 = bs[i] ∧
+      rxFifoValid (chipRun ins s (wsByteAt i)).fifo0 = 1#1)
+    (hend : rxFifoValid (chipRun ins s (wsByteAt bs.length)).fifo0 = 0#1) :
     (∀ t, t ≤ 3 → BitVec.extractLsb' 0 1 ((rtlOut ins m t).bvs 8 "uo_out") = 0#1) ∧
-    (∀ k, k < 8 → ∀ j, j ≤ 16 →
-      BitVec.extractLsb' 0 1 ((rtlOut ins m (3 + 16 * k + j)).bvs 8 "uo_out") =
-        wsWave (BitVec.extractLsb' (7 - k) 1 b) j) := by
-  have h := chip_ws2812Tx_frame b ins hrun s hrom hen hosel hs hhead hvld
-  refine ⟨fun t ht => ?_, fun k hk j hj => ?_⟩
+    (∀ i (hi : i < bs.length), ∀ k, k < 8 → ∀ j, j ≤ 62 →
+      BitVec.extractLsb' 0 1 ((rtlOut ins m (3 + 496 * i + 62 * k + j)).bvs 8 "uo_out") =
+        wsWave (BitVec.extractLsb' (7 - k) 1 bs[i]) j) ∧
+    (∀ t, 3 + 496 * bs.length ≤ t → t ≤ 3 + 496 * bs.length + 15044 →
+      BitVec.extractLsb' 0 1 ((rtlOut ins m t).bvs 8 "uo_out") = 0#1) := by
+  have h := chip_ws2812Tx_frame bs hne ins hrun s hrom hen hosel hs hin hend
+  refine ⟨fun t ht => ?_, fun i hi k hk j hj => ?_, fun t h1 h2 => ?_⟩
   · rw [rtl_uo_eq ins hrun s m hR t]; exact h.1 t ht
-  · rw [rtl_uo_eq ins hrun s m hR]; exact h.2.1 k hk j hj
+  · rw [rtl_uo_eq ins hrun s m hR]; exact h.2.1 i hi k hk j hj
+  · rw [rtl_uo_eq ins hrun s m hR t]; exact h.2.2.1 t h1 h2
 
 /-- **UART RX from the RTL's pin to the host.** With the shipped `uart_rx` loaded in lane 0 at its
     loop head and the reset input crossbar, if `ui_in[0]` carries a START bit, the eight bits of

@@ -167,8 +167,10 @@ def gen_multilane_4proto() -> None:
         sim.send_cmd(make_lane_en_cmd(0xF))
 
         uart, ws, sda, scl, mosi, sclk, csn = [], [], [], [], [], [], []
-        for _ in range(150):
+        for t in range(1600):
             uo, uio_out, uio_oe = sim.step(1, 0x00, 0x03)
+            if t % 4:
+                continue  # one sample per 4 cycles
             uart.append((uo >> 0) & 1)
             ws.append((uo >> 4) & 1)
             sda.append(0 if (uio_oe & 1) else 1)
@@ -179,7 +181,7 @@ def gen_multilane_4proto() -> None:
 
         render_svg(
             "Plumb 4-Lane Simultaneous Multi-Protocol Execution",
-            "All 4 lanes executing concurrently on unchanged tt_um_plumb silicon: UART(0x55) + WS2812B(0xC9) + I2C(0x7E) + SPI(0xB4)",
+            "All 4 lanes concurrently, first 1,600 cycles (32 us, 1 sample per 4 cycles): UART(0x55) + WS2812B(0xC9, 1.24 us/bit) + I2C(0x7E, 100 kHz) + SPI(0xB4)",
             [
                 ("L0 UART TX", "#38bdf8", uart),
                 ("L1 WS2812B", "#a78bfa", ws),
@@ -189,7 +191,7 @@ def gen_multilane_4proto() -> None:
                 ("L3 SPI SCLK", "#f59e0b", sclk),
                 ("L3 SPI CS_n", "#fb7185", csn),
             ],
-            [(4, 86, "4 Protocols Active Simultaneously", "#38bdf8")],
+            [(1, 380, "4 Protocols Active Simultaneously", "#38bdf8")],
             OUT_DIR / "multilane_4proto.svg",
         )
     finally:
@@ -473,42 +475,44 @@ def gen_can_20_tx() -> None:
             + [(payload >> k) & 1 for k in range(7, -1, -1)]
         )
         crc15 = _can_crc15(hdr_data)
-        bits = hdr_data + [(crc15 >> k) & 1 for k in range(14, -1, -1)] + [1, 0, 1, 0, 1, 0]
-        frame_bytes = [sum(bits[i * 8 + k] << (7 - k) for k in range(8)) for i in range(6)]
+        bits = hdr_data + [(crc15 >> k) & 1 for k in range(14, -1, -1)]
+        padded = bits + [0] * (-len(bits) % 8)
+        # host protocol: N (bits from SOF to the last CRC bit), then the bits MSB first
+        frame_bytes = [len(bits)] + [sum(padded[i * 8 + k] << (7 - k) for k in range(8)) for i in range(len(padded) // 8)]
         for b in frame_bytes[:4]:
             sim.send_cmd(make_host_rx_cmd(2, b))
         sim.send_cmd(make_stream_en_cmd(True))
         sim.send_cmd(make_lane_en_cmd(0b0100))
 
-        stream_ui = [0x00] * 1200
+        stream_ui = [0x00] * 7000
         for idx, b in enumerate(frame_bytes[4:]):
-            start_c = 250 + idx * 160
+            start_c = 200 + idx * 900
             for k, ui_val in enumerate(encode_stream_spi_word_cycles(make_host_rx_cmd(2, b), 0)):
                 stream_ui[start_c + k] = ui_val
 
         bus_w, oe_w, spi_w = [], [], []
-        for t in range(1100):
-            _, uio_o, uio_oe = sim.step(1, stream_ui[t], 0x00)
+        for t in range(7000):
+            _, uio_o, uio_oe = sim.step(1, stream_ui[t], 0x01)
             assert (uio_o & 1) == 0, "CAN open-drain violation!"
-            if t % 2 == 0:
+            if t % 10 == 0:
                 oe = uio_oe & 1
                 bus_w.append(0 if oe else 1)
                 oe_w.append(oe)
-                spi_w.append((stream_ui[t] >> 6) & 1)
+                spi_w.append(max((stream_ui[u] >> 6) & 1 for u in range(t, t + 10)))
 
         sof_x = bus_w.index(0)
         render_svg(
             "Plumb ISO 11898 CAN 2.0A Open-Drain Frame (ID=0x7C1, Payload=0x00, CRC-15=0x5439)",
-            "True open-drain on uio[0] (outPin=0 always) | Exact 20 cyc/bit | Automatic 5-bit stuffing on BOTH 11111->0 & 00000->1 + live SPI FIFO",
+            "Open drain on uio[0] (outPin=0 always) | 500 kbit/s, 100 cycles/bit (1 sample per 10 cycles) | 5-bit stuffing through the CRC + host bytes streamed live",
             [
                 ("CAN Bus (uio[0])", "#38bdf8", bus_w),
                 ("Open-Drain OE", "#fb7185", oe_w),
                 ("Live SPI SCLK", "#a78bfa", spi_w),
             ],
             [
-                (sof_x, sof_x + 120, "SOF + ID 0x7C1 (11111->0 stuff!)", "#38bdf8"),
-                (sof_x + 120, sof_x + 300, "DLC=1 + Data 0x00 (00000->1 stuff!)", "#34d399"),
-                (sof_x + 300, sof_x + 480, "CRC-15 (0x5439) + EOF", "#fbbf24"),
+                (sof_x, sof_x + 130, "SOF + ID 0x7C1 (11111->0 stuff)", "#38bdf8"),
+                (sof_x + 130, sof_x + 300, "DLC=1 + Data 0x00 (00000->1 stuff)", "#34d399"),
+                (sof_x + 300, sof_x + 600, "CRC-15 + delimiters + ACK slot + EOF", "#fbbf24"),
             ],
             OUT_DIR / "can_20_tx.svg",
         )

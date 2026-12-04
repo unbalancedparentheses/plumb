@@ -64,7 +64,7 @@ make submission-check
 make verify-playground
 
 # Run a program on the Lean model and print an ASCII waveform
-python3 firmware/plumb_sim.py firmware/programs/ws2812_tx.pasm --rx 0xA6 --cycles 150 --disasm
+python3 firmware/plumb_sim.py firmware/programs/ws2812_tx.pasm --rx 0xA6 --cycles 520 --disasm
 
 # Place and route for the Tang Nano 20K FPGA (Gowin GW2AR-18)
 make fpga-tn20k
