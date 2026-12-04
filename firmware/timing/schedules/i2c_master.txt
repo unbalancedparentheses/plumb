@@ -1,0 +1,41 @@
+edge schedule from reset: extra heads [], FIFO assumed non-empty at HOST_RX pcs []; +N = cycles after the segment's stop instruction released, gap = cycles since the previous pin write or the segment start
+  5494 abstract states; the lane issues a stop instruction at least every 5487 cycles (clock_bounded)
+    segment from pc 4 (HOST_RX): 32 pin writes
+      +4  pc 9 SETOE (5011)  gap 4  -> out [0,0,0,0] oe [1,0,0,0]
+      +249  pc 11 SETOE (5022)  gap 245  -> out [0,0,0,0] oe [1,1,0,0]
+      +266  pc 13 OUTBIT (6003)  gap 17  -> out [0,0,0,0] oe [?,1,0,0]
+      +503  pc 15 SETOE (5002)  gap 237  -> out [0,0,0,0] oe [?,0,0,0]
+      +748  pc 17 SETOE (5022)  gap 245  -> out [0,0,0,0] oe [?,1,0,0]
+      +766  pc 13 OUTBIT (6003)  gap 18  -> out [0,0,0,0] oe [?,1,0,0]
+      +1003  pc 15 SETOE (5002)  gap 237  -> out [0,0,0,0] oe [?,0,0,0]
+      +1248  pc 17 SETOE (5022)  gap 245  -> out [0,0,0,0] oe [?,1,0,0]
+      +1266  pc 13 OUTBIT (6003)  gap 18  -> out [0,0,0,0] oe [?,1,0,0]
+      +1503  pc 15 SETOE (5002)  gap 237  -> out [0,0,0,0] oe [?,0,0,0]
+      +1748  pc 17 SETOE (5022)  gap 245  -> out [0,0,0,0] oe [?,1,0,0]
+      +1766  pc 13 OUTBIT (6003)  gap 18  -> out [0,0,0,0] oe [?,1,0,0]
+      +2003  pc 15 SETOE (5002)  gap 237  -> out [0,0,0,0] oe [?,0,0,0]
+      +2248  pc 17 SETOE (5022)  gap 245  -> out [0,0,0,0] oe [?,1,0,0]
+      +2266  pc 13 OUTBIT (6003)  gap 18  -> out [0,0,0,0] oe [?,1,0,0]
+      +2503  pc 15 SETOE (5002)  gap 237  -> out [0,0,0,0] oe [?,0,0,0]
+      +2748  pc 17 SETOE (5022)  gap 245  -> out [0,0,0,0] oe [?,1,0,0]
+      +2766  pc 13 OUTBIT (6003)  gap 18  -> out [0,0,0,0] oe [?,1,0,0]
+      +3003  pc 15 SETOE (5002)  gap 237  -> out [0,0,0,0] oe [?,0,0,0]
+      +3248  pc 17 SETOE (5022)  gap 245  -> out [0,0,0,0] oe [?,1,0,0]
+      +3266  pc 13 OUTBIT (6003)  gap 18  -> out [0,0,0,0] oe [?,1,0,0]
+      +3503  pc 15 SETOE (5002)  gap 237  -> out [0,0,0,0] oe [?,0,0,0]
+      +3748  pc 17 SETOE (5022)  gap 245  -> out [0,0,0,0] oe [?,1,0,0]
+      +3766  pc 13 OUTBIT (6003)  gap 18  -> out [0,0,0,0] oe [?,1,0,0]
+      +4003  pc 15 SETOE (5002)  gap 237  -> out [0,0,0,0] oe [?,0,0,0]
+      +4248  pc 17 SETOE (5022)  gap 245  -> out [0,0,0,0] oe [?,1,0,0]
+      +4266  pc 20 SETOE (5001)  gap 18  -> out [0,0,0,0] oe [0,1,0,0]
+      +4503  pc 22 SETOE (5002)  gap 237  -> out [0,0,0,0] oe [0,0,0,0]
+      +4749  pc 25 SETOE (5022)  gap 246  -> out [0,0,0,0] oe [0,1,0,0]
+      +4766  pc 27 SETOE (5011)  gap 17  -> out [0,0,0,0] oe [1,1,0,0]
+      +5003  pc 29 SETOE (5002)  gap 237  -> out [0,0,0,0] oe [1,0,0,0]
+      +5248  pc 31 SETOE (5001)  gap 245  -> out [0,0,0,0] oe [0,0,0,0]
+      end +3..5487: at stop pc 4 (HOST_RX)
+    segment from reset: 2 pin writes
+      +0  pc 0 SETPIN (4003)  gap 0  -> out [0,0,0,0] oe [0,0,0,0]
+      +1  pc 1 SETOE (5003)  gap 1  -> out [0,0,0,0] oe [0,0,0,0]
+      end +4: at stop pc 4 (HOST_RX)
+PASS (checkProgram = true; sound by Plumb.Timing.cert_from_reset / sched_edge)

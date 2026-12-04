@@ -22,6 +22,7 @@ import Plumb.Proofs.RtlEthTx
 import Plumb.Proofs.EthFeeder
 import Plumb.Timing.Results
 import Plumb.Timing.Chip
+import Plumb.Timing.SchedChip
 
 /-!
 # Formal Axiom Audit (`Plumb.Proofs.AxiomAudit`)
@@ -247,3 +248,15 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Timing.rtl_checkRx_ready
 #print axioms Plumb.Timing.chip_checkTx_sound
 #print axioms Plumb.Timing.rtl_checkTx_sound
+-- Edge schedules with control flow, for every program (`Plumb.Timing.Sched`, `SchedChip`).
+-- Lane level: propext / Classical.choice / Quot.sound; chip/RTL: also the bv_decide axioms.
+#print axioms Plumb.Timing.asucc_sound
+#print axioms Plumb.Timing.pins_hold
+#print axioms Plumb.Timing.cert_sound
+#print axioms Plumb.Timing.clock_bounded
+#print axioms Plumb.Timing.sched_edge
+#print axioms Plumb.Timing.cert_from_reset
+#print axioms Plumb.Timing.chip_cert_sound
+#print axioms Plumb.Timing.chip_sched_edge
+#print axioms Plumb.Timing.rtl_cert_sound
+#print axioms Plumb.Timing.rtl_sched_edge

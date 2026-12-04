@@ -1,0 +1,169 @@
+edge schedule from reset: extra heads [37, 52], FIFO assumed non-empty at HOST_RX pcs []; +N = cycles after the segment's stop instruction released, gap = cycles since the previous pin write or the segment start
+  2956 abstract states; the lane issues a stop instruction at least every 544 cycles (clock_bounded)
+    segment from pc 0 (WAITEVT): 25 pin writes
+      +3  pc 3 SETPIN (4023)  gap 3  -> out [0,1,0,0] oe [0,0,0,0]
+      +4  pc 4 SETOE (5033)  gap 1  -> out [0,1,0,0] oe [1,1,0,0]
+      +6  pc 6 SETPIN (4013)  gap 2  -> out [1,0,0,0] oe [1,1,0,0]
+      +39  pc 8 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +72  pc 6 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +105  pc 8 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +138  pc 6 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +171  pc 8 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +204  pc 11 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +270  pc 28 SETPIN (4013)  gap 66  -> out [1,0,0,0] oe [1,1,0,0]
+      +270  pc 30 SETPIN (4023)  gap 66  -> out [0,1,0,0] oe [1,1,0,0]
+      +303  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +303  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +336  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +336  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +369  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +369  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +402  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +402  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +435  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +435  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +468  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +468  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +501  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +501  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      end +274: at stop pc 52 (NOP)
+      end +307: at stop pc 52 (NOP)
+      end +340: at stop pc 52 (NOP)
+      end +373: at stop pc 52 (NOP)
+      end +406: at stop pc 52 (NOP)
+      end +439: at stop pc 52 (NOP)
+      end +472: at stop pc 52 (NOP)
+      end +505: at stop pc 52 (NOP)
+      end +521: at stop pc 37 (JZ)
+    segment from pc 37 (JZ): 35 pin writes
+      +13  pc 28 SETPIN (4013)  gap 13  -> out [1,0,0,0] oe [1,1,0,0]
+      +13  pc 30 SETPIN (4023)  gap 13  -> out [0,1,0,0] oe [1,1,0,0]
+      +13  pc 56 SETPIN (4003)  gap 13  -> out [0,0,0,0] oe [1,1,0,0]
+      +46  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +46  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +79  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +79  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +79  pc 58 SETPIN (4023)  gap 66  -> out [0,1,0,0] oe [1,1,0,0]
+      +112  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +112  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +112  pc 60 SETOE (5003)  gap 33  -> out [0,1,0,0] oe [0,0,0,0]
+      +145  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +145  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +178  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +178  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +211  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +211  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +244  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +244  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +277  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +277  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +310  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +310  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +343  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +343  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +376  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +376  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +409  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +409  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +442  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +442  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +475  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +475  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +508  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +508  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      end +5: at stop pc 48 (HOST_RX)
+      end +17: at stop pc 52 (NOP)
+      end +50: at stop pc 52 (NOP)
+      end +83: at stop pc 52 (NOP)
+      end +115: at stop pc 0 (WAITEVT)
+      end +116: at stop pc 52 (NOP)
+      end +149: at stop pc 52 (NOP)
+      end +182: at stop pc 52 (NOP)
+      end +215: at stop pc 52 (NOP)
+      end +248: at stop pc 52 (NOP)
+      end +281: at stop pc 52 (NOP)
+      end +314: at stop pc 52 (NOP)
+      end +347: at stop pc 52 (NOP)
+      end +380: at stop pc 52 (NOP)
+      end +413: at stop pc 52 (NOP)
+      end +446: at stop pc 52 (NOP)
+      end +479: at stop pc 52 (NOP)
+      end +512: at stop pc 52 (NOP)
+      end +528: at stop pc 37 (JZ)
+    segment from pc 48 (HOST_RX): 16 pin writes
+      +8  pc 28 SETPIN (4013)  gap 8  -> out [1,0,0,0] oe [1,1,0,0]
+      +8  pc 30 SETPIN (4023)  gap 8  -> out [0,1,0,0] oe [1,1,0,0]
+      +41  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +41  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +74  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +74  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +107  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +107  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +140  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +140  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +173  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +173  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +206  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +206  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      +239  pc 28 SETPIN (4013)  gap 33  -> out [1,0,0,0] oe [1,1,0,0]
+      +239  pc 30 SETPIN (4023)  gap 33  -> out [0,1,0,0] oe [1,1,0,0]
+      end +12: at stop pc 52 (NOP)
+      end +45: at stop pc 52 (NOP)
+      end +78: at stop pc 52 (NOP)
+      end +111: at stop pc 52 (NOP)
+      end +144: at stop pc 52 (NOP)
+      end +177: at stop pc 52 (NOP)
+      end +210: at stop pc 52 (NOP)
+      end +243: at stop pc 52 (NOP)
+      end +259: at stop pc 37 (JZ)
+    segment from pc 52 (NOP): 32 pin writes
+      +29  pc 28 SETPIN (4013)  gap 29  -> out [1,0,0,0] oe [1,1,0,0]
+      +29  pc 30 SETPIN (4023)  gap 29  -> out [0,1,0,0] oe [1,1,0,0]
+      +29..62  pc 28 SETPIN (4013)  gap 29..33  -> out [1,0,0,0] oe [1,1,0,0]
+      +29..62  pc 30 SETPIN (4023)  gap 29..33  -> out [0,1,0,0] oe [1,1,0,0]
+      +29..95  pc 28 SETPIN (4013)  gap 29..33  -> out [1,0,0,0] oe [1,1,0,0]
+      +29..95  pc 30 SETPIN (4023)  gap 29..33  -> out [0,1,0,0] oe [1,1,0,0]
+      +29..128  pc 28 SETPIN (4013)  gap 29..33  -> out [1,0,0,0] oe [1,1,0,0]
+      +29..128  pc 30 SETPIN (4023)  gap 29..33  -> out [0,1,0,0] oe [1,1,0,0]
+      +29..161  pc 28 SETPIN (4013)  gap 29..33  -> out [1,0,0,0] oe [1,1,0,0]
+      +29..161  pc 30 SETPIN (4023)  gap 29..33  -> out [0,1,0,0] oe [1,1,0,0]
+      +29..194  pc 28 SETPIN (4013)  gap 29..33  -> out [1,0,0,0] oe [1,1,0,0]
+      +29..194  pc 30 SETPIN (4023)  gap 29..33  -> out [0,1,0,0] oe [1,1,0,0]
+      +29..227  pc 28 SETPIN (4013)  gap 29..33  -> out [1,0,0,0] oe [1,1,0,0]
+      +29..227  pc 30 SETPIN (4023)  gap 29..33  -> out [0,1,0,0] oe [1,1,0,0]
+      +29..260  pc 28 SETPIN (4013)  gap 29..33  -> out [1,0,0,0] oe [1,1,0,0]
+      +29..260  pc 30 SETPIN (4023)  gap 29..33  -> out [0,1,0,0] oe [1,1,0,0]
+      +29..293  pc 28 SETPIN (4013)  gap 29..33  -> out [1,0,0,0] oe [1,1,0,0]
+      +29..293  pc 30 SETPIN (4023)  gap 29..33  -> out [0,1,0,0] oe [1,1,0,0]
+      +29..326  pc 28 SETPIN (4013)  gap 29..33  -> out [1,0,0,0] oe [1,1,0,0]
+      +29..326  pc 30 SETPIN (4023)  gap 29..33  -> out [0,1,0,0] oe [1,1,0,0]
+      +29..359  pc 28 SETPIN (4013)  gap 29..33  -> out [1,0,0,0] oe [1,1,0,0]
+      +29..359  pc 30 SETPIN (4023)  gap 29..33  -> out [0,1,0,0] oe [1,1,0,0]
+      +29..392  pc 28 SETPIN (4013)  gap 29..33  -> out [1,0,0,0] oe [1,1,0,0]
+      +29..392  pc 30 SETPIN (4023)  gap 29..33  -> out [0,1,0,0] oe [1,1,0,0]
+      +29..425  pc 28 SETPIN (4013)  gap 29..33  -> out [1,0,0,0] oe [1,1,0,0]
+      +29..425  pc 30 SETPIN (4023)  gap 29..33  -> out [0,1,0,0] oe [1,1,0,0]
+      +29..458  pc 28 SETPIN (4013)  gap 29..33  -> out [1,0,0,0] oe [1,1,0,0]
+      +29..458  pc 30 SETPIN (4023)  gap 29..33  -> out [0,1,0,0] oe [1,1,0,0]
+      +29..491  pc 28 SETPIN (4013)  gap 29..33  -> out [1,0,0,0] oe [1,1,0,0]
+      +29..491  pc 30 SETPIN (4023)  gap 29..33  -> out [0,1,0,0] oe [1,1,0,0]
+      +29..524  pc 28 SETPIN (4013)  gap 29..33  -> out [1,0,0,0] oe [1,1,0,0]
+      +29..524  pc 30 SETPIN (4023)  gap 29..33  -> out [0,1,0,0] oe [1,1,0,0]
+      end +33: at stop pc 52 (NOP)
+      end +33..66: at stop pc 52 (NOP)
+      end +33..99: at stop pc 52 (NOP)
+      end +33..132: at stop pc 52 (NOP)
+      end +33..165: at stop pc 52 (NOP)
+      end +33..198: at stop pc 52 (NOP)
+      end +33..231: at stop pc 52 (NOP)
+      end +33..264: at stop pc 52 (NOP)
+      end +33..297: at stop pc 52 (NOP)
+      end +33..330: at stop pc 52 (NOP)
+      end +33..363: at stop pc 52 (NOP)
+      end +33..396: at stop pc 52 (NOP)
+      end +33..429: at stop pc 52 (NOP)
+      end +33..462: at stop pc 52 (NOP)
+      end +33..495: at stop pc 52 (NOP)
+      end +33..528: at stop pc 52 (NOP)
+      end +49..544: at stop pc 37 (JZ)
+PASS (checkProgram = true; sound by Plumb.Timing.cert_from_reset / sched_edge)

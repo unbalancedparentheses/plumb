@@ -50,3 +50,6 @@ import Plumb.Timing.RxSound
 import Plumb.Timing.TxSound
 import Plumb.Timing.Results
 import Plumb.Timing.Chip
+import Plumb.Timing.Sched
+import Plumb.Timing.SchedBuild
+import Plumb.Timing.SchedChip

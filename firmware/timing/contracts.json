@@ -1,5 +1,5 @@
 {
-  "_doc": "Timing contracts checked by `make timing-check` (scripts/timing_check.py). Each entry runs the verified Lean checker (lake exe plumb-timing). A failing contract is an error unless it is listed with \"expect\": \"fail\" and a reason; such an entry becomes an error if it starts passing, so the list stays honest.",
+  "_doc": "Timing contracts checked by `make timing-check` (scripts/timing_check.py). Each entry runs the verified Lean checker (lake exe plumb-timing). A failing contract is an error unless it is listed with \"expect\": \"fail\" and a reason; such an entry becomes an error if it starts passing, so the list stays honest. Kind \"sched\" entries print the proved edge schedule of a shipped program (Plumb.Timing.checkProgram, sound by cert_from_reset / sched_edge) and compare it with the golden file under firmware/timing/schedules/ (scripts/timing_check.py --update regenerates them); \"heads\" lists extra segment starts (no assumption), \"valid\" lists HOST_RX addresses where the host FIFO is assumed non-empty (none of the shipped programs needs one).",
   "contracts": [
     {
       "program": "firmware/programs/uart_rx.pasm",
@@ -23,9 +23,164 @@
     },
     {
       "program": "firmware/timing/uart_rx_8word_old.pasm",
-      "kind": "rx", "pin": 0, "head": 0, "data": 8, "stop": 1, "plo": "7.9", "phi": "17/2",
-      "expect": "fail",
+      "kind": "rx", "pin": 0, "head": 0, "data": 8, "stop": 1, "plo": "7.9", "phi": "17/2", "expect": "fail",
       "reason": "regression example (the bug fixed in the shipped uart_rx): back at rx_idle only 80 cycles after the START edge, so back-to-back frames from a transmitter faster than 8 cycles/bit lose the next START edge"
+    },
+    {
+      "program": "firmware/programs/can_20_tx.pasm",
+      "kind": "sched", "heads": [11],
+      "golden": "firmware/timing/schedules/can_20_tx.txt",
+      "note": "edge schedule, per-bit segments: the bit loop runs N times, N from the host (a data-dependent trip count), with stuff bits on top"
+    },
+    {
+      "program": "firmware/programs/eth_10baset_fcs.pasm",
+      "kind": "sched",
+      "golden": "firmware/timing/schedules/eth_10baset_fcs.txt",
+      "note": "edge schedule from reset, every segment between stop instructions bounded"
+    },
+    {
+      "program": "firmware/programs/eth_10baset_rx_bridge.pasm",
+      "kind": "sched",
+      "golden": "firmware/timing/schedules/eth_10baset_rx_bridge.txt",
+      "note": "edge schedule from reset, every segment between stop instructions bounded"
+    },
+    {
+      "program": "firmware/programs/eth_10baset_s0.pasm",
+      "kind": "sched",
+      "golden": "firmware/timing/schedules/eth_10baset_s0.txt",
+      "note": "edge schedule from reset, every segment between stop instructions bounded"
+    },
+    {
+      "program": "firmware/programs/eth_10baset_s1.pasm",
+      "kind": "sched",
+      "golden": "firmware/timing/schedules/eth_10baset_s1.txt",
+      "note": "edge schedule from reset, every segment between stop instructions bounded"
+    },
+    {
+      "program": "firmware/programs/eth_10baset_stream_fcs.pasm",
+      "kind": "sched",
+      "golden": "firmware/timing/schedules/eth_10baset_stream_fcs.txt",
+      "note": "edge schedule from reset, every segment between stop instructions bounded"
+    },
+    {
+      "program": "firmware/programs/eth_10baset_stream_tx.pasm",
+      "kind": "sched",
+      "golden": "firmware/timing/schedules/eth_10baset_stream_tx.txt",
+      "note": "edge schedule from reset, every segment between stop instructions bounded"
+    },
+    {
+      "program": "firmware/programs/eth_10baset_tx.pasm",
+      "kind": "sched",
+      "golden": "firmware/timing/schedules/eth_10baset_tx.txt",
+      "note": "edge schedule from reset, every segment between stop instructions bounded"
+    },
+    {
+      "program": "firmware/programs/i2c_master.pasm",
+      "kind": "sched",
+      "golden": "firmware/timing/schedules/i2c_master.txt",
+      "note": "edge schedule from reset, every segment between stop instructions bounded"
+    },
+    {
+      "program": "firmware/programs/manchester_rx.pasm",
+      "kind": "sched",
+      "golden": "firmware/timing/schedules/manchester_rx.txt",
+      "note": "edge schedule from reset, every segment between stop instructions bounded"
+    },
+    {
+      "program": "firmware/programs/manchester_tx.pasm",
+      "kind": "sched",
+      "golden": "firmware/timing/schedules/manchester_tx.txt",
+      "note": "edge schedule from reset, every segment between stop instructions bounded"
+    },
+    {
+      "program": "firmware/programs/mitm_injector.pasm",
+      "kind": "sched",
+      "golden": "firmware/timing/schedules/mitm_injector.txt",
+      "note": "edge schedule from reset, every segment between stop instructions bounded"
+    },
+    {
+      "program": "firmware/programs/onewire_master.pasm",
+      "kind": "sched",
+      "golden": "firmware/timing/schedules/onewire_master.txt",
+      "note": "edge schedule from reset, every segment between stop instructions bounded"
+    },
+    {
+      "program": "firmware/programs/spi_master.pasm",
+      "kind": "sched",
+      "golden": "firmware/timing/schedules/spi_master.txt",
+      "note": "edge schedule from reset, every segment between stop instructions bounded"
+    },
+    {
+      "program": "firmware/programs/swd_host.pasm",
+      "kind": "sched",
+      "golden": "firmware/timing/schedules/swd_host.txt",
+      "note": "edge schedule from reset, every segment between stop instructions bounded"
+    },
+    {
+      "program": "firmware/programs/uart_rx.pasm",
+      "kind": "sched",
+      "golden": "firmware/timing/schedules/uart_rx.txt",
+      "note": "edge schedule from reset, every segment between stop instructions bounded"
+    },
+    {
+      "program": "firmware/programs/uart_tx.pasm",
+      "kind": "sched",
+      "golden": "firmware/timing/schedules/uart_tx.txt",
+      "note": "edge schedule from reset, every segment between stop instructions bounded"
+    },
+    {
+      "program": "firmware/programs/usb_ls_hid.pasm",
+      "kind": "sched",
+      "golden": "firmware/timing/schedules/usb_ls_hid.txt",
+      "note": "edge schedule from reset, every segment between stop instructions bounded"
+    },
+    {
+      "program": "firmware/programs/usb_ls_hid8_tx.pasm",
+      "kind": "sched", "heads": [28, 57],
+      "golden": "firmware/timing/schedules/usb_ls_hid8_tx.txt",
+      "note": "edge schedule, per-byte segments (dispatcher at pc 28: the stage counter r2 comes out of CODEC_CRC / HOST_RX) and per-stuff-bit segments (pc 57)"
+    },
+    {
+      "program": "firmware/programs/usb_ls_rx.pasm",
+      "kind": "sched", "heads": [17],
+      "golden": "firmware/timing/schedules/usb_ls_rx.txt",
+      "note": "edge schedule, the SE0 poll loop (READ_PINS until D+ = D- = 0) is cut at its head, so each poll iteration is a segment"
+    },
+    {
+      "program": "firmware/programs/usb_ls_tx.pasm",
+      "kind": "sched", "heads": [37, 52],
+      "golden": "firmware/timing/schedules/usb_ls_tx.txt",
+      "note": "edge schedule, per-byte segments (dispatcher at pc 37: the stage counter r2 comes out of CODEC_CRC, unknown to the analysis) and per-stuff-bit segments (pc 52: whether the codec requests a stuff bit is not modelled)"
+    },
+    {
+      "program": "firmware/programs/ws2812_tx.pasm",
+      "kind": "sched",
+      "golden": "firmware/timing/schedules/ws2812_tx.txt",
+      "note": "edge schedule from reset, every segment between stop instructions bounded"
+    },
+    {
+      "program": "firmware/programs/can_20_tx.pasm",
+      "kind": "sched", "expect": "fail",
+      "note": "edge schedule without heads",
+      "reason": "without heads: the bit loop (pcs 11..49) runs N times with N from the host FIFO, and stuff bits depend on the data, so no bound exists between the HOST_RX at pc 2 and the next stop; needs the head at pc 11 (no extra assumption) to bound each bit"
+    },
+    {
+      "program": "firmware/programs/usb_ls_hid8_tx.pasm",
+      "kind": "sched", "expect": "fail",
+      "note": "edge schedule without heads",
+      "reason": "without heads: the byte-stage loop (r2 from CODEC_CRC_LO / HOST_RX, pcs 15..56) and the bit-stuff loop (pcs 19..27, 57..59) have trip counts the analysis does not know; needs heads at pcs 28 and 57"
+    },
+    {
+      "program": "firmware/programs/usb_ls_rx.pasm",
+      "kind": "sched", "expect": "fail",
+      "note": "edge schedule without heads",
+      "reason": "without heads: the SE0 poll loop (pcs 17..20) waits for a pin state with READ_PINS + JNZ instead of WAITPIN, so it can spin for ever; needs the head at pc 17"
+    },
+    {
+      "program": "firmware/programs/usb_ls_tx.pasm",
+      "kind": "sched", "expect": "fail",
+      "note": "edge schedule without heads",
+      "reason": "without heads: the byte-stage loop (r2 after CODEC_CRC_LO, pcs 23..45) and the bit-stuff loop (codec stuff request in r3, pcs 27..35, 52..54) have trip counts the analysis does not know; needs heads at pcs 37 and 52"
     }
   ]
 }

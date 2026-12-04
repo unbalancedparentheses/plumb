@@ -4,6 +4,20 @@
 
 ---
 
+## [Unreleased] — 2026-12-04 — Edge schedules with control flow (proofs and tooling only; `src/` unchanged)
+
+- **Every program, with loops:** `Plumb.Timing.Sched` proves a certificate checker sound for every
+  program. Covered: `DJNZ` loops, jumps on known and unknown values, `WAITR`, the ALU, `CODEC`,
+  `WAITEVT`, `HOST_IO`. External waits (`WAITPIN`, `WAITEVT`, `HOST_RX`) split a program into
+  segments. `sched_edge`: every pin change comes from a pin write at a proved offset interval from
+  its segment's start, for every input. `clock_bounded`: no unbounded loop between waits.
+  `chip_sched_edge`, `rtl_sched_edge`: the same for any lane of the chip and of the RTL, whatever
+  the other lanes run.
+- **All 22 shipped programs pass** (`make timing-check`, golden schedules in
+  `firmware/timing/schedules/`): 3,452 scheduled pin writes, 3,282 at an exact cycle. Four need
+  extra segment heads (CAN bit loop, USB SE0 poll, USB byte-stage and stuff-bit loops). Without
+  them they are listed as expected failures, with the reason. No FIFO assumption anywhere.
+- No `sorry`, no `native_decide`. VERIFICATION.md §1.3 states the claim and its limits.
 ## [Unreleased] — 2026-12-04 — Protocol census: 48 more protocols (firmware and tests only; `src/` unchanged)
 
 `docs/CENSUS.md` lists 48 new programs (71 in `firmware/programs/`, all within 64 words), each at
@@ -200,6 +214,7 @@ cycles. A small serializer now produces real 10BASE-T (10 Mbit/s Manchester).
   TP_IDL, and the pins released after. The frame is written to `build/eth_serializer_10m.pcap`
   and tshark reports a good FCS. sigrok has no Manchester / Ethernet PHY decoder, so it is not in
   `make sigrok-check`.
+||||||| parent of 26371b0 (Edge schedules with control flow, proved for every program)
 
 ## [Unreleased] — 2026-12-04 — Real-world protocol timing (firmware and tests only; `src/` unchanged)
 

@@ -1,0 +1,45 @@
+edge schedule from reset: extra heads [], FIFO assumed non-empty at HOST_RX pcs []; +N = cycles after the segment's stop instruction released, gap = cycles since the previous pin write or the segment start
+  217 abstract states; the lane issues a stop instruction at least every 156 cycles (clock_bounded)
+    segment from pc 4 (HOST_RX): 35 pin writes
+      +3  pc 8 SETPIN (4011)  gap 3  -> out [1,0,0,0] oe [1,0,0,0]
+      +11  pc 10 SETPIN (4001)  gap 8  -> out [0,0,0,0] oe [1,0,0,0]
+      +23  pc 17 SETPIN (4001)  gap 12  -> out [0,0,0,0] oe [1,0,0,0]
+      +23  pc 19 SETPIN (4011)  gap 12  -> out [1,0,0,0] oe [1,0,0,0]
+      +31  pc 25 SETPIN (4001)  gap 8  -> out [0,0,0,0] oe [1,0,0,0]
+      +31  pc 27 SETPIN (4011)  gap 8  -> out [1,0,0,0] oe [1,0,0,0]
+      +39  pc 17 SETPIN (4001)  gap 8  -> out [0,0,0,0] oe [1,0,0,0]
+      +39  pc 19 SETPIN (4011)  gap 8  -> out [1,0,0,0] oe [1,0,0,0]
+      +47  pc 25 SETPIN (4001)  gap 8  -> out [0,0,0,0] oe [1,0,0,0]
+      +47  pc 27 SETPIN (4011)  gap 8  -> out [1,0,0,0] oe [1,0,0,0]
+      +55  pc 17 SETPIN (4001)  gap 8  -> out [0,0,0,0] oe [1,0,0,0]
+      +55  pc 19 SETPIN (4011)  gap 8  -> out [1,0,0,0] oe [1,0,0,0]
+      +63  pc 25 SETPIN (4001)  gap 8  -> out [0,0,0,0] oe [1,0,0,0]
+      +63  pc 27 SETPIN (4011)  gap 8  -> out [1,0,0,0] oe [1,0,0,0]
+      +71  pc 17 SETPIN (4001)  gap 8  -> out [0,0,0,0] oe [1,0,0,0]
+      +71  pc 19 SETPIN (4011)  gap 8  -> out [1,0,0,0] oe [1,0,0,0]
+      +79  pc 25 SETPIN (4001)  gap 8  -> out [0,0,0,0] oe [1,0,0,0]
+      +79  pc 27 SETPIN (4011)  gap 8  -> out [1,0,0,0] oe [1,0,0,0]
+      +87  pc 17 SETPIN (4001)  gap 8  -> out [0,0,0,0] oe [1,0,0,0]
+      +87  pc 19 SETPIN (4011)  gap 8  -> out [1,0,0,0] oe [1,0,0,0]
+      +95  pc 25 SETPIN (4001)  gap 8  -> out [0,0,0,0] oe [1,0,0,0]
+      +95  pc 27 SETPIN (4011)  gap 8  -> out [1,0,0,0] oe [1,0,0,0]
+      +103  pc 17 SETPIN (4001)  gap 8  -> out [0,0,0,0] oe [1,0,0,0]
+      +103  pc 19 SETPIN (4011)  gap 8  -> out [1,0,0,0] oe [1,0,0,0]
+      +111  pc 25 SETPIN (4001)  gap 8  -> out [0,0,0,0] oe [1,0,0,0]
+      +111  pc 27 SETPIN (4011)  gap 8  -> out [1,0,0,0] oe [1,0,0,0]
+      +119  pc 17 SETPIN (4001)  gap 8  -> out [0,0,0,0] oe [1,0,0,0]
+      +119  pc 19 SETPIN (4011)  gap 8  -> out [1,0,0,0] oe [1,0,0,0]
+      +127  pc 25 SETPIN (4001)  gap 8  -> out [0,0,0,0] oe [1,0,0,0]
+      +127  pc 27 SETPIN (4011)  gap 8  -> out [1,0,0,0] oe [1,0,0,0]
+      +135  pc 17 SETPIN (4001)  gap 8  -> out [0,0,0,0] oe [1,0,0,0]
+      +135  pc 19 SETPIN (4011)  gap 8  -> out [1,0,0,0] oe [1,0,0,0]
+      +143  pc 25 SETPIN (4001)  gap 8  -> out [0,0,0,0] oe [1,0,0,0]
+      +143  pc 27 SETPIN (4011)  gap 8  -> out [1,0,0,0] oe [1,0,0,0]
+      +154  pc 32 SETPIN (4001)  gap 11  -> out [0,0,0,0] oe [1,0,0,0]
+      end +3: at stop pc 4 (HOST_RX)
+      end +3..156: at stop pc 4 (HOST_RX)
+    segment from reset: 2 pin writes
+      +2  pc 2 SETOE (5011)  gap 2  -> out [0,0,0,0] oe [1,0,0,0]
+      +3  pc 3 SETPIN (4001)  gap 1  -> out [0,0,0,0] oe [1,0,0,0]
+      end +4: at stop pc 4 (HOST_RX)
+PASS (checkProgram = true; sound by Plumb.Timing.cert_from_reset / sched_edge)
