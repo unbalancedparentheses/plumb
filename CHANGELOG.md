@@ -4,6 +4,19 @@
 
 ---
 
+## [Unreleased] — 2026-12-04 — Routed-netlist timing: STA, Fmax and timed gate-level simulation (`src/` unchanged)
+
+- **STA** (`scripts/sta_routed.tcl`, OpenSTA from OpenROAD, now in `flake.nix`): routed netlist +
+  SPEF from `layout-cb02e83`, IHP `89d42ee` Liberty. Reproduces the flow's sign-off slacks
+  exactly. Fmax 55.3 MHz slow / 86.6 typ / 131.5 fast; 60 MHz fails at the slow corner by 1.42 ns.
+  Critical path: lane PC → 64:1 instruction-memory read mux → decode → ALU → lane next state,
+  mostly weak fanout buffers; upsizing them is estimated at ~74 MHz slow (`scripts/sta_whatif_resize.tcl`).
+- **Timed GL sim** (`make gl-timed`, `make gl-timed-full`): the cocotb suite on the SDF-annotated
+  routed netlist in Icarus, in Lean lockstep, with a generated setup/hold monitor (Icarus ignores
+  `$setuphold`). 66/66 runs pass at slow 50, slow 60 and fast 50 MHz, 0 violations.
+  `test_plumb.py` gained `PLUMB_CLK_PS` / `PLUMB_SAMPLE_PS` (defaults unchanged).
+- Report: `docs/TIMING_GL.md`; `docs/VERIFICATION.md` section 6.
+
 ## [Unreleased] — 2026-12-04 — Real-world protocol timing (firmware and tests only; `src/` unchanged)
 
 The sigrok decodes of the test captures (`docs/SIGROK.md`) showed four programs running at
