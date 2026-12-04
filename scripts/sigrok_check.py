@@ -152,6 +152,26 @@ CHECKS += [
           note="250 kbit/s (200 cycles/bit), BREAK 176 us, MAB 16 us, BREAK to BREAK >= 1204 us"),
 ]
 
+# census fork D (IR/RF)
+CHECKS += [
+    Check("NEC IR transmitter (envelope, active low)", "test_census_ir_nec", {"ir": sig("uo0")}, "ir_nec",
+          [r"Leader code", r"Address: 0x59", r"Address#: 0xA6", r"Command: 0x16", r"Command#: 0xE9",
+           r"Stop bit"], "ir", 28125, forbid=WARN,
+          note="NEC: 9 ms / 4.5 ms leader, 562.5 us units, all exact to the cycle"),
+    Check("RC-5 IR transmitter (envelope, active low)", "test_census_ir_rc5", {"ir": sig("uo0")}, "ir_rc5",
+          [r"Startbit1: 1", r"Startbit2: 1", r"Togglebit: 1", r"Address: 5 ", r"Command: 53 "], "ir", 44444,
+          forbid=WARN, note="half bit 44,444 cycles = 888.88 us (RC-5 888.89 us)"),
+    Check("Sony SIRC IR transmitter (envelope, active low)", "test_census_ir_sirc", {"ir": sig("uo0")}, "ir_sirc",
+          [r"Start", r"Command: 0x15", r"Address: 0x01", r"TV: Power"], "ir", 30000, forbid=WARN,
+          note="2.4 ms header, 600 us unit, exact"),
+    Check("RC-6 mode 0 IR transmitter (envelope, active low)", "test_census_ir_rc6", {"ir": sig("uo0")}, "ir_rc6",
+          [r"Synchronisation", r"Startbit", r"Field: 0", r"Toggle: 1", r"Address: 00", r"Data: 0C"], "ir", 22222,
+          forbid=WARN, note="t = 22,222 cycles = 444.44 us, double-width toggle bit"),
+    Check("ISO 14443A modified Miller, reader to card (REQA, 93 20)", "test_census_miller", {"d": sig("uo0")},
+          "miller", [r"^miller-1: 0011 0010 0 ?$", r"^miller-1: 0110 0100 1100 0001 0000 ?$"], "d", 472,
+          forbid=WARN + [r"ERROR"], note="106 kbit/s: bit 472 cycles = 9.44 us, pause 2.5 us"),
+]
+
 
 def run_segments(rows: List[Row]) -> List[List[Row]]:
     segs, cur = [], []
