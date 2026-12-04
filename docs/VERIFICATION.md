@@ -77,6 +77,63 @@ nix develop --command make fpga-ulx3s   # ULX3S ECP5-85F synthesis + P&R
 
 `make verify-asm` assembles `uart_tx`, `uart_rx`, `spi_master`, `i2c_master` and `ws2812_tx` from `firmware/programs/` and checks they are word for word the Lean programs in `lean/Plumb/Firmware/Programs.lean` (printed by `lake exe plumb-firmware`), so the `ShippedFirmware` theorems are about the shipped files. It also checks all 21 programs fit in 64 words and lists the 16 that have no proof. The older `FirmwareProofs` theorems are about smaller reference programs, not shipped files.
 
+### 1.1 Every program: lane timing isolation and exact block timing
+
+The theorems above are about particular programs. These are quantified over **every program in
+every lane**: the program is a hypothesis about instruction memory, never a fixed ROM. Files:
+[`ExactTiming.lean`](../lean/Plumb/Proofs/ExactTiming.lean) (one lane),
+[`LaneIsolation.lean`](../lean/Plumb/Proofs/LaneIsolation.lean) (`stepChip`),
+[`RtlLaneIsolation.lean`](../lean/Plumb/Proofs/RtlLaneIsolation.lean) (the `PlumbCore` RTL from reset).
+
+**What connects the lanes.** Reading `stepChip`, there are exactly two paths from one lane into
+another. One is the event bus (the OR of all lanes' `evtOut`), read only by `WAITEVT`. The other is
+the shared codec: one state, stepped by the lowest-index lane executing `CODEC`, and every lane is
+handed that one response. Only `CODEC` reads it. Everything else a lane touches is its own (core
+registers, instruction memory, enable bit, host RX FIFO) or comes from outside the lanes (input pins
+through the host-set input crossbar, FIFO pushes from the host SPI stream). The output crossbar reads
+every lane but feeds none.
+
+| Theorem | Level | What it says |
+| --- | --- | --- |
+| `stepChip_local` | chip | On a run-mode cycle, lane `i`'s next local state (core, imem, FIFO, enable) is one fixed function `stepLocal`, the same for all four lanes, of its own local state and its environment: routed input pins, event bus, codec response, host push. |
+| `lane_trajectory` | chip | So its whole trajectory is a function of its initial local state and that environment stream. No other part of the chip state appears. |
+| `lane_noninterference` | chip | Take two run-mode runs. Their lane-`i` local states start equal, and on every cycle their environments agree on what lane `i` reads that cycle: pins and host pushes always, the event bus only when it executes `WAITEVT`, the codec response only when it executes `CODEC`. Then lane `i` is identical on every cycle, whatever the other lanes' programs and states. |
+| `lane_noninterference_same_inputs` | chip | The same on one input stream, with the pin and host part discharged by equal host-interface registers (input crossbar, SPI shifter, `stream_en`). |
+| `lane_isolated_without_shared` | chip | If lane `i`'s program has no `CODEC` and no `WAITEVT`, it is independent of the other lanes entirely: no hypothesis about them, the codec or events. |
+| `sharedCodec_winner`, `codec_collision` | chip | Same-cycle codec collision, precisely: the lowest issuing lane's request alone steps the codec. A higher lane issuing on the same cycle has its request dropped and is handed the winner's response. |
+| `codec_never_stalls` | chip | `CODEC` always retires in one cycle (`pc + 1`, no delay), so a collision can corrupt a losing lane's data but never its timing. |
+| `pin_from_lane` | chip | A physical output pin that the output crossbar routes from lane `i` (and its `uio_oe`) depends only on lane `i`. |
+| `block_exact_timing`, `block_duration` | lane | ISA §2's timing claim, for every program and every input. Let instruction memory hold straight-line instructions `I_0..I_{k-1}` at `p..p+k-1`, and let the lane be at `pc = p` with no pending delay. Then `I_j` issues at exactly cycle `Σ_{l<j}(1 + d_l)`, and the lane is stalled on the `d_j` cycles after it. The block ends (`pc = p + k`, `delay = 0`) at exactly `Σ_{j<k}(1 + d_j)`. |
+| `chip_block_exact_timing` | chip | The same for any lane of `stepChip` in run mode, whatever the other lanes run. |
+| `rtl_lane_noninterference`, `rtl_lane_isolated_without_shared` | RTL | The two isolation theorems for the `PlumbCore` design. Two RTL runs from reset take arbitrary prefixes (any program loads and configuration), then the same run-mode input stream. Under the hypotheses above, the RTL register `lane{i}_st` is identical on every cycle, and so is every `uo_out`/`uio_out`/`uio_oe` bit routed from lane `i` (given the same output crossbar). |
+| `rtl_codec_winner` | RTL | After a collision cycle, the RTL's `codec_st` register holds the result of the lowest issuing lane's request alone. |
+| `rtl_block_exact_timing` | RTL | Exact block timing read off the RTL register `lane{i}_st` (its `pc` and `delay` fields), after any prefix from reset. |
+
+**Definitions.** A *straight-line* instruction is any instruction except `WAITPIN`, `WAITEVT` mode
+0, `JMP`, `DJNZ` and `WAITR`. Its *inline delay* `d` is `imm8` for `NOP`/`DELAY`, `imm[7:2]` for
+`OUTBIT`/`INBIT`, and `0` for every other instruction. `WAITEVT` modes 1-3, `CODEC`, `HOST_IO`,
+`EVTOUT` and the ALU instructions are straight-line.
+
+**What is assumed.**
+- The isolation theorems assume the chip stays in run mode (`ui_in[7] = 0`). Stream-mode FIFO
+  pushes are allowed. During configuration mode all lanes are paused and the host may rewrite
+  instruction memories and enables, change crossbars or soft-reset every lane. Those cycles are not
+  covered, so the RTL theorems state isolation from the end of an arbitrary prefix onwards.
+- The two-run theorems assume the event bus and the codec response agree on the cycles where lane `i`
+  reads them. That is the honest boundary: `WAITEVT` mode 0 waits on other lanes by design, and the
+  codec response depends on the shared codec state, which other lanes' `CODEC`s change.
+- The RTL theorems state their hypotheses about `specRun {} pre`. That is the `stepChip` state the
+  whole-chip refinement `chip_refines` proves the RTL is in, not RTL signal names. Their axiom
+  footprint is exactly that of `chip_refines` / `chip_outputs_refine`, which use `bv_decide` (see the
+  note at the top of this section). The chip-level and lane-level theorems in this subsection use only
+  `propext`, `Classical.choice` and `Quot.sound`.
+
+**What remains open.**
+- Configuration-mode cycles in the middle of a run, as described above.
+- A timing theorem for blocks containing `WAITR` (its delay is a register value, so it is exact but
+  data-dependent), `JMP`/`DJNZ` (control flow) and the waiting instructions (`WAITPIN`, and
+  `WAITEVT` mode 0 waiting on other lanes).
+
 ---
 
 ## 2. Lockstep simulation (18 cocotb tests: Verilator, Icarus, gate level, post-layout)
