@@ -200,7 +200,12 @@ CHECKS += [
            r"DR TDO: .*\(0x477\), 16 bits", r"DR TDO: .*\(0xa00477\), 24 bits",
            r"DR TDO: .*\(0x4ba00477\), 32 bits"], "tms", 10,
           annotations="jtag=bitstring-tdi:bitstring-tdo",
-          note="TCK 5 MHz (10 cycles); IDCODE read 8 bits per DR scan, each scan Idle to Idle"),
+          note="TCK 5 MHz (10 cycles); IDCODE read 8 bits per DR scan, each scan Idle to Idle"),    Check("3-wire SPI mode 3 (one SDIO line): read ID, write 2 registers, 2-byte read", "test_census_spi3w",
+          {"cs": sig("uio0"), "clk": sig("uio1"), "sdio": sig("uio2")},
+          "spi:cs=p.cs:clk=p.clk:mosi=p.sdio:cpol=1:cpha=1",
+          [r"^spi-1: D0$", r"^spi-1: 58$", r"^spi-1: 74$", r"^spi-1: 27$", r"^spi-1: 75$", r"^spi-1: A0$",
+           r"^spi-1: F4$", r"^spi-1: 27$", r"^spi-1: A0$"], "sdio", 10, annotations="spi=mosi-data",
+          note="SCK 5 MHz (10 cycles); SDIO carries both directions, decoded as one data line"),
 ]
 
 
