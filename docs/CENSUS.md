@@ -47,7 +47,21 @@ value or limits.
 | 12 | 3-wire SPI (half duplex, one SDIO line) | `spi3w_master` | master | SCK 5 MHz, mode 3, 100 ns high / 100 ns low; SDIO setup 80 ns; master releases SDIO 60 ns before the device's first drive edge; read sampled 80 ns after the fall | RTL lockstep (BMP280-style device), sigrok `spi` (SDIO as the single data line) | 1-2 byte reads per transaction; fixed mode 3 at 5 MHz |
 | 13 | Atmel AVR PDI (ATxmega) | `avr_pdi` | programmer | PDI_CLK ~1 MHz (0.1..10 MHz allowed): 50 to 62-cycle cells, low 500 ns; 12-bit frames, even parity computed by the firmware; >= 16 idle clocks for PDI enable; reads after the device's guard time | RTL lockstep (independent PDI device: STCS/LDCS, guard time, reset key), sigrok `avr_pdi` | reads only after LDCS (no LD/LDS/REPEAT reads); the host sends the instruction bytes; physical layer only, no NVM programming sequence |
 
-## Does not fit
+## Does not fit, or not done
+
+These are counted as results, not as running protocols.
 
 | Protocol | Why not |
 |---|---|
+| USB full speed (12 Mbit/s) | 50 MHz is not a multiple of 12 MHz: a bit is 4.17 cycles, so edges would sit on a 4/5-cycle pattern with 20 ns of jitter on an 83.3 ns bit, far outside USB 2.0's full-speed jitter budget (a few ns). Also one instruction per cycle leaves no time for NRZI, stuffing and CRC per bit. Low speed (1.5 Mbit/s, 33.33 cycles/bit) is shipped instead. |
+| 100BASE-TX Ethernet | 125 Mbaud MLT-3 on a differential pair: 2.5 symbols per chip cycle, and three line levels; the pads are 2-level CMOS. 10BASE-T framing is shipped. |
+| IEEE 1394 (FireWire) | S100 is 98.304 Mbit/s data-strobe on two differential pairs (about 2 bits per chip cycle), with analog three-level arbitration signalling the pads cannot produce. |
+| LFAST (NXP/ST inter-processor link) | LVDS differential; the high-speed mode is 320 Mbit/s (6.4 bits per chip cycle). The pads are single-ended CMOS. |
+| AC'97 | BIT_CLK comes from the codec at 12.288 MHz: 4.07 chip cycles per bit, sampled at 50 MHz with up to 20 ns of edge uncertainty on an 81 ns bit. Moving one bit needs at least two instructions (wait for the edge, then shift), leaving no cycles for the 256-bit frame's slot and tag bookkeeping or for fetching samples. It also uses 5 signals (BIT_CLK, SYNC, SDATA_OUT, SDATA_IN, RESET#), one more than a lane has. |
+| Renesas AUD (Advanced User Debugger) | AUDCK, AUDSYNC and 4 data lines are 6 signals; a lane has 4 pins. Two lanes kept in step with events could split it; not attempted. |
+| DCF77 time code | Fits the chip (100/200 ms carrier reductions from NOP/DJNZ loops), but one second is 5x10^7 cycles and a one-minute frame 3x10^9; the lockstep simulation runs about 3x10^4 cycles/s, so it cannot be tested at real timing. Not shipped untested. |
+| DSI (Tridonic Digital Serial Interface, lighting) | Uses the same 1200 bit/s Manchester physical layer as DALI, one of the six blind-trial protocols; left out so the trial stays blind. |
+| Qi (WPC) receiver-to-transmitter packets | 2 kbit/s differential bi-phase with odd parity per byte: the timing fits easily, but a lane needs registers for the bit, the delay count, the line level, the parity and the checksum, and has four (the codec's NRZI mode can hold the level, but FEED clears r3[0]). A version where the host supplies parity and checksum would fit; not done. |
+
+Blind trial: `lpc`, `usb_power_delivery`, `dali`, `cec`, `ir_irmp` and `pjdl` were drawn for the
+blind trial (`docs/blind-trial/`) and are deliberately not attempted here.
