@@ -38,6 +38,14 @@
 
 ## [Unreleased] — 2026-12-02 — Shipped firmware proved, Tang Nano 20K port, ULX3S clock fix
 
+### USB fix
+- **USB TX no longer drives SE0 before its first packet** (`usb_ls_tx.pasm`, `usb_ls_hid8_tx.pasm`):
+  the lane's output latch resets to SE0 and was enabled before the first `SETPIN`, so the first ACK
+  began with 2 (test_08) or 10 (test_13) cycles of SE0 and sigrok reported a SYNC error. The latch
+  is now set to J before the drivers are enabled. The tests check every chip packet's whole driven
+  stretch, EOP and turnaround, and `make sigrok-check` decodes every packet of test_08 and test_13
+  (`docs/SIGROK.md`, finding 2).
+
 ### Proofs
 - **The five shipped programs are proved as shipped:** `uart_tx`, `uart_rx`, `spi_master`, `i2c_master`
   and `ws2812_tx` are defined in Lean (`lean/Plumb/Firmware/Programs.lean`) and proved on the ISA

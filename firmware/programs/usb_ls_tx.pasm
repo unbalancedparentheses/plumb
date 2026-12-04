@@ -1,7 +1,7 @@
 ; Plumb Low-Speed USB 1.1 Differential Packet Transmitter (`usb_ls_tx.pasm`)
 ; Runs on Lane 3, routed via Pin Crossbar onto physical uio[0]=D+, uio[1]=D-!
 ; Bit period: 33 cycles/bit exact (1.515 Mbit/s at 50 MHz) (zero jitter across normal bits, bit-stuffing,
-; byte boundaries, CRC16 bytes, and EOP!). Fits in 62/64 lane instructions.
+; byte boundaries, CRC16 bytes, and EOP!). Fits in 63/64 lane instructions.
 ;
 ; Driven by Lane 2 (`usb_ls_rx.pasm`) over the Inter-Lane Event Crossbar:
 ;   - Event 1 (mask 0x1): Transmit spec-valid USB ACK handshake (`SYNC + PID=0xD2 + EOP`)
@@ -17,8 +17,11 @@ tx_idle:
         READEVT                     ; r3 = evt_bus (1 = ACK, 2 = DATA1)
         DEC     r3                  ; r3 = 0 if ACK, 1 if DATA1 (preserved across SYNC!)
 
-        ; Claim USB differential pair D+/D- and transmit 8-bit SYNC (K J K J K J K K)
-        SETOE   0x3, 0x3            ; drive D+ and D-
+        ; Claim USB differential pair D+/D- and transmit 8-bit SYNC (K J K J K J K K).
+        ; Preset the output latch to J first: it resets to 0 (SE0), and driving SE0 before the
+        ; SYNC is a false end of packet on the bus.
+        SETPIN  0x2, 0x3            ; J (idle), not yet driven
+        SETOE   0x3, 0x3            ; drive D+ and D- (J until the first SYNC K)
         LDI     r1, 3               ; 3 pairs of (K, J) = 6 bits
 sync_pair:
         SETPIN  0x1, 0x3            ; K (D+=1, D-=0)

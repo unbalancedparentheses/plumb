@@ -67,13 +67,23 @@ class Check:
     signals: Dict[str, Callable[[Row], int]]  # channel name -> value per cycle
     decoder: str  # sigrok -P argument with channel names
     expect: List[str]  # regexes that must match annotation lines, in order
-    corrupt: str  # channel to corrupt in the negative control
+    corrupt: str  # channel to corrupt in the negative control ("a+b": invert both together)
     bit: int  # cycles per bit, the width of the corruption
     annotations: Optional[str] = None
     note: str = ""
     forbid: List[str] = field(default_factory=lambda: [r"(?i)must be|error|mismatch|not long enough"])
     gaps: List[str] = field(default_factory=list)
+    # where the inverted bit cell starts, in cycles after a mid-transfer edge (default: half a
+    # bit, mid-cell to mid-cell). A decoder that samples at the bit centre can miss a window
+    # that straddles it, so a check may align it with the edge (0: one whole cell inverted).
+    corrupt_offset: Optional[int] = None
 
+
+USB_LS = "usb_signalling:dp=p.dp:dm=p.dm:signalling=low-speed,usb_packet:signalling=low-speed"
+# usb_packet reports "SYNC ERROR", "CRC5/CRC16 ERROR", "Invalid packet (shorter than ...)" and
+# PID "UNKNOWN"; usb_signalling reports "Bit stuff error", and an SE0 outside a packet as
+# "Keep-alive" (2 bit times) or "Reset" (longer). None may appear.
+USB_FORBID = [r"(?i)error|invalid|unknown|keep-alive|reset"]
 
 CHECKS = [
     Check("UART TX, uo0", "test_01_uart_tx_and_crossbar", {"tx": sig("uo0")},
@@ -101,10 +111,18 @@ CHECKS = [
     Check("SWD host: DPIDR read", "test_19_swd_host_reads_rp2040_dpidr",
           {"swclk": sig("uio1"), "swdio": sig("uio0")}, "swd:swclk=p.swclk:swdio=p.swdio",
           [r"IDCODE", r"OK", r"WAIT", r"IDCODE", r"OK"], "swdio", 18),
-    Check("USB low speed, packet layer", "test_13_usb_ls_8byte_hid_keyboard_report",
-          {"dp": sig("uio0"), "dm": sig("uio1")},
-          "usb_signalling:dp=p.dp:dm=p.dm:signalling=low-speed,usb_packet:signalling=low-speed",
-          [r"(?i)CRC16.*OK|CRC16: 0x[0-9a-f]+"], "dp", 33),
+    Check("USB low speed: DATA0 -> ACK, IN -> 8-byte HID report", "test_13_usb_ls_8byte_hid_keyboard_report",
+          {"dp": sig("uio0"), "dm": sig("uio1")}, USB_LS,
+          [r"^usb_packet-1: DATA0 \[ 80 06 00 01 00 00 08 00 \]$", r"^usb_packet-1: ACK$",
+           r"^usb_packet-1: IN ADDR 0 EP 1$", r"^usb_packet-1: DATA1 \[ 00 00 0B 00 00 00 00 00 \]$"],
+          "dp+dm", 33, forbid=USB_FORBID, corrupt_offset=0,
+          note="every packet, the chip's ACK and DATA1 included, with no SYNC, PID or CRC error"),
+    Check("USB low speed: enumeration (SETUP, DATA0 -> ACK, IN -> DATA1 twice)",
+          "test_08_usb_ls_bidirectional_hid_enumeration", {"dp": sig("uio0"), "dm": sig("uio1")}, USB_LS,
+          [r"^usb_packet-1: SETUP ADDR 0 EP 0$", r"^usb_packet-1: DATA0 \[ 80 06 00 01 00 00 08 00 \]$",
+           r"^usb_packet-1: ACK$", r"^usb_packet-1: IN ADDR 0 EP 1$", r"^usb_packet-1: DATA1 \[ FF \]$",
+           r"^usb_packet-1: IN ADDR 0 EP 1$", r"^usb_packet-1: DATA1 \[ 04 \]$"],
+          "dp+dm", 33, forbid=USB_FORBID, corrupt_offset=0),
     Check("WS2812B, bit level", "test_10_ws2812b_neopixel", {"din": sig("uo0")},
           "rgb_led_ws281x:din=p.din", [r": 1$", r": 0$", r": 1$", r": 0$", r": 0$", r": 1$", r": 1$", r": 0$"],
           "din", 16, note="8 bits at 16 cycles/bit; the datasheet wants 24 bits at 1.25 us/bit"),
@@ -148,20 +166,23 @@ def write_vcd(path: Path, chans: Dict[str, List[int]]) -> None:
 def decode(check: Check, segs: List[List[Row]], corrupt: bool, sr: List[str]) -> List[str]:
     out: List[str] = []
     done_corrupt = False
-    f = check.signals[check.corrupt]
+    corrupt_chans = check.corrupt.split("+")
+    f = check.signals[corrupt_chans[0]]
     target = max(range(len(segs)), key=lambda i: sum(
         1 for t in range(1, len(segs[i])) if f(segs[i][t]) != f(segs[i][t - 1])))
     with tempfile.TemporaryDirectory() as td:
         for k, seg in enumerate(segs):
             chans = {nm: [fn(r) for r in seg] for nm, fn in check.signals.items()}
             if corrupt and not done_corrupt and k == target:
-                w = chans[check.corrupt]
+                w = chans[corrupt_chans[0]]
                 edges = [t for t in range(1, len(w)) if w[t] != w[t - 1]]
                 if len(edges) >= 4:
                     t0 = edges[len(edges) // 2]
                     # invert one bit cell starting mid-transfer
-                    for t in range(t0 + check.bit // 2, min(len(w), t0 + check.bit // 2 + check.bit)):
-                        w[t] ^= 1
+                    off = check.bit // 2 if check.corrupt_offset is None else check.corrupt_offset
+                    for t in range(t0 + off, min(len(w), t0 + off + check.bit)):
+                        for ch in corrupt_chans:
+                            chans[ch][t] ^= 1
                     done_corrupt = True
             p = Path(td) / f"seg{k}.vcd"
             write_vcd(p, chans)
