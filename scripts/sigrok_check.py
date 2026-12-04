@@ -77,6 +77,9 @@ class Check:
     # bit, mid-cell to mid-cell). A decoder that samples at the bit centre can miss a window
     # that straddles it, so a check may align it with the edge (0: one whole cell inverted).
     corrupt_offset: Optional[int] = None
+    # decode the run stretches as one capture: for a clocked bus whose clock is stopped (held by a
+    # pull) while the host pauses the lanes, the pause only stretches a clock phase
+    join: bool = False
 
 
 USB_LS = "usb_signalling:dp=p.dp:dm=p.dm:signalling=low-speed,usb_packet:signalling=low-speed"
@@ -238,6 +241,70 @@ CHECKS += [
           note="SCK 5 MHz (10 cycles); SDIO carries both directions, decoded as one data line"),
 ]
 
+# census fork B (audio/clocked)
+I2S_WORDS = [("Left", "00001234"), ("Right", "0000abcd"), ("Left", "00008001"), ("Right", "00007ffe"),
+             ("Left", "000000ff"), ("Right", "0000ff00"), ("Left", "00005555"), ("Right", "0000aaaa"),
+             ("Left", "0000ffff"), ("Right", "00000000"), ("Left", "00000f0f"), ("Right", "0000c3c3")]
+CHECKS += [
+    Check("I2S transmitter, 16-bit stereo, six frames", "test_census_i2s",
+          {"sck": sig("uo0"), "ws": sig("uo1"), "sd": sig("uo2")}, "i2s:sck=p.sck:ws=p.ws:sd=p.sd",
+          [rf"^i2s-1: {c} channel: {v}$" for c, v in I2S_WORDS], "sd", 35,
+          forbid=[r"(?i)received|expected|error"],
+          note="SCK 35 cycles (1.4286 MHz), fs 44,642.86 Hz (+1.23 % from 44.1 kHz)"),
+]
+
+TDM_SLOTS = ["1234", "5678", "9abc", "def0", "8000", "0001", "ffff", "0000",
+             "a5a5", "5a5a", "00ff", "ff00", "1111", "2222", "4444", "8888"]
+CHECKS += [
+    Check("TDM4 audio transmitter, four frames", "test_census_tdm_audio",
+          {"clk": sig("uo0"), "fs": sig("uo1"), "d": sig("uo2")},
+          "tdm_audio:clock=p.clk:frame=p.fs:data=p.d:channels=4",
+          [rf"^tdm_audio-1: Channel {k % 4 + 1}: {v}$" for k, v in enumerate(TDM_SLOTS)], "d", 16,
+          note="BCLK 16 cycles (3.125 MHz), 4 x 16-bit slots, fs 48,828 Hz (+1.73 % from 48 kHz)"),
+]
+
+# sigrok's xy2-100 closes a bit on the next rising clock edge, so the last frame before the clock
+# stops is not decoded; the test's own receiver checks all five.
+def _xy2(axis, pin, vals):
+    exp = [r for v in vals for r in (r"16 bit Position Frame", r"^xy2-100-1: OK$", rf"^xy2-100-1: {v}$")]
+    return Check(f"XY2-100 transmitter, {axis} axis, 16-bit position frames", "test_census_xy2_100",
+                 {"clk": sig("uo0"), "sync": sig("uo1"), "data": sig(pin)},
+                 "xy2-100:clk=p.clk:sync=p.sync:data=p.data", exp, "data", 25,
+                 forbid=[r"(?i)error|parity|not enough|NOK|careful"],
+                 note="CLOCK 25 cycles = 2.000 MHz, 100 kHz frames, parity computed on chip")
+
+
+CHECKS += [_xy2("X", "uo2", [0, -32768, 4660, -21846]), _xy2("Y", "uo3", [-1, 32767, -292, 21845])]
+
+CHECKS += [
+    Check("Digital caliper output, three frames", "test_census_caliper",
+          {"clk": sig("uo0"), "data": sig("uo1")}, "caliper:clk=p.clk:data=p.data",
+          [r"^caliper-1: 12\.34mm$", r"^caliper-1: -5\.67mm$", r"^caliper-1: 1\.2345in$"], "data", 650,
+          forbid=[r"(?i)timeout"], corrupt_offset=0, note="13 us bits (650 cycles), 24-bit frames, mm and inch"),
+]
+
+GB_SPI = "spi:clk=p.clk:mosi=p.mosi:miso=p.miso:cpol=1:cpha=1"
+GB_SIGS = {"clk": sig("uo0"), "mosi": sig("uo1"), "miso": sig("ui0")}
+CHECKS += [
+    Check("Game Boy link (SPI mode 3, 8192 Hz), chip SO", "test_census_gameboy_link", GB_SIGS, GB_SPI,
+          [r"^spi-1: 01$", r"^spi-1: 55$", r"^spi-1: C3$"], "mosi", 6104, annotations="spi=mosi-data",
+          note="SC 6104 cycles = 8191.35 Hz (-0.008 %), no CS"),
+    Check("Game Boy link (SPI mode 3, 8192 Hz), partner SI", "test_census_gameboy_link", GB_SIGS, GB_SPI,
+          [r"^spi-1: 02$", r"^spi-1: AA$", r"^spi-1: 3C$"], "miso", 6104, annotations="spi=miso-data"),
+]
+
+CHECKS += [
+    Check("SD card CMD line at 400 kHz: CMD0, CMD8 -> R7 twice", "test_census_sd_cmd",
+          {"cmd": sig("uio0"), "clk": sig("uio1")}, "sdcard_sd:cmd=p.cmd:clk=p.clk",
+          [r"Command: GO_IDLE_STATE \(0\)", r"CRC: 0x4a$", r"Command: SEND_IF_COND \(8\)",
+           r"Argument: 0x000001aa$", r"CRC: 0x43$", r"Transmission: card", r"Argument: 0x000001aa$",
+           r"Response: R7", r"Voltage accepted: 2.7-3.6V", r"Transmission: host", r"Argument: 0x0000015a$",
+           r"CRC: 0x4d$", r"Transmission: card", r"Argument: 0x0000015a$", r"Response: R7",
+           r"Transmission: host", r"Argument: 0x000001aa$", r"CRC: 0x42$"], "cmd", 125, join=True,
+          forbid=[r"(?i)error|mismatch|unknown"],
+          note="CLK 125 cycles = 400 kHz; card modelled; stretches where the host reads a byte joined"),
+]
+
 
 def run_segments(rows: List[Row]) -> List[List[Row]]:
     segs, cur = [], []
@@ -272,6 +339,8 @@ def write_vcd(path: Path, chans: Dict[str, List[int]]) -> None:
 
 def decode(check: Check, segs: List[List[Row]], corrupt: bool, sr: List[str]) -> List[str]:
     out: List[str] = []
+    if check.join:
+        segs = [[r for s in segs for r in s]]
     done_corrupt = False
     corrupt_chans = check.corrupt.split("+")
     f = check.signals[corrupt_chans[0]]
