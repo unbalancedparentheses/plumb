@@ -2,6 +2,7 @@ import Std.Tactic.BVDecide
 import LambdaHDL
 import Plumb.Spec.System
 import Plumb.Spec.SystemEth
+import Plumb.Proofs.MuxLemmas
 import Plumb.RTL.System
 import Plumb.Proofs.CrossbarProofs
 
@@ -93,8 +94,14 @@ set_option maxHeartbeats 800000 in
     + 4 × 64×16 `combLUT` IMEMs) has zero duplicate declarations, zero undefined/ill-typed
     references, zero combinational loops, and exact submodule port/type agreement! -/
 theorem plumbDesign_wf :
-    LambdaHDL.Check.checkDesign Plumb.RTL.plumbDesign = .ok () :=
-  rfl
+    LambdaHDL.Check.checkDesign Plumb.RTL.plumbDesign = .ok () := by
+  generalize h : LambdaHDL.Check.checkDesign Plumb.RTL.plumbDesign = r
+  have hb : (match LambdaHDL.Check.checkDesign Plumb.RTL.plumbDesign with
+      | .ok _ => true | .error _ => false) = true := by native_decide
+  rw [h] at hb
+  cases r with
+  | ok u => cases u; rfl
+  | error e => simp at hb
 
 open LambdaHDL
 
@@ -204,9 +211,9 @@ theorem plumbCore_outputs_eq_spec (st : ChipState) (cfgMode : Bool) (readEnv : H
       rw [this, route16_identity]
     · rfl
   have hex : ∀ (l : LaneState), BitVec.extractLsb' 63 8 (packLane l) = l.hostTx := by
-    intro l; cases l; unfold packLane; bv_bits_all
+    intro l; cases l; unfold packLane; plumb_bv_bits_all
   simp only [Plumb.RTL.plumbCoreMod, List.foldl, HEnv.setVal, HEnv.setBV,
-             HExpr.mux4, HExpr.bitRef, HExpr.bvRef, HExpr.eval, HEnv.lookup,
+             eval_mux4_chain, HExpr.bitRef, HExpr.bvRef, HExpr.eval, HEnv.lookup,
              hcfg, hrb, hl0, hl1, hl2, hl3, hout, hoe, hex, hrf, chipOutputs]
   simp
 
@@ -240,9 +247,9 @@ theorem plumbCore_outputs_eq_spec_eth (S : ChipStateEth) (cfgMode : Bool) (readE
       rw [this, route16_identity]
     · rfl
   have hex : ∀ (l : LaneState), BitVec.extractLsb' 63 8 (packLane l) = l.hostTx := by
-    intro l; cases l; unfold packLane; bv_bits_all
+    intro l; cases l; unfold packLane; plumb_bv_bits_all
   simp only [Plumb.RTL.plumbCoreMod, List.foldl, HEnv.setVal, HEnv.setBV,
-             HExpr.mux4, HExpr.bitRef, HExpr.bvRef, HExpr.eval, HEnv.lookup,
+             eval_mux4_chain, HExpr.bitRef, HExpr.bvRef, HExpr.eval, HEnv.lookup,
              hcfg, hrb, hl0, hl1, hl2, hl3, hout, hoe, hex, hrf, chipOutputsEth]
   simp
 

@@ -52,8 +52,8 @@ theorem eth_child (f : Nat) (lk : String → Option HModule) (cst : ModState) (c
       ethTxStep (cin.bvs 83 "state_in") (cin.bits "run") (cin.bits "cfg_wr")
         (cin.bvs 18 "cfg_data") (cin.bits "soft_rst") (cin.bvs 4 "lane_en") (cin.bvs 4 "vld")
         (cin.bvs 8 "d0") (cin.bvs 8 "d1") (cin.bvs 8 "d2") (cin.bvs 8 "d3") := by
-  cases f <;>
-  simp [stepModule, plumbEthTxStepMod, ethTxStepExpr_eval, HEnv.setVal, HEnv.setBV, HEnv.setBit,
+  cases f <;> rw [stepModule] <;>
+  simp [combPortCount, Nat.repeat, plumbEthTxStepMod, ethTxStepExpr_eval, HEnv.setVal, HEnv.setBV, HEnv.setBit,
     HEnv.lookup, HExpr.eval]
 
 /-! ## A disabled serializer stays disabled and idle in run mode -/
@@ -64,10 +64,10 @@ theorem ethTxActive_of_off (e : BitVec 83) (h : EthTx.en e = false) : ethTxActiv
   simp only [ethTxActive, h, Bool.false_and]
 
 theorem slice0_cfg (e : BitVec 83) :
-    BitVec.extractLsb' 0 1 (BitVec.extractLsb' 0 18 e) = BitVec.extractLsb' 0 1 e := by bv_bits
+    BitVec.extractLsb' 0 1 (BitVec.extractLsb' 0 18 e) = BitVec.extractLsb' 0 1 e := by plumb_bv_bits
 
 theorem slice0_cleared (c : BitVec 18) :
-    BitVec.extractLsb' 0 1 (0#65 ++ c) = BitVec.extractLsb' 0 1 c := by bv_bits
+    BitVec.extractLsb' 0 1 (0#65 ++ c) = BitVec.extractLsb' 0 1 c := by plumb_bv_bits
 
 /-- In run mode (no SPI command can commit) a disabled serializer stays disabled. -/
 theorem ethTxNext_off (s : ChipState) (e : BitVec 83) (ui : BitVec 8)

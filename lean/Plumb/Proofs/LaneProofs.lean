@@ -1,6 +1,7 @@
 import Std.Tactic.BVDecide
 import LambdaHDL
 import Plumb.Spec.ISA
+import Plumb.Proofs.MuxLemmas
 import Plumb.RTL.Lane
 import Plumb.Proofs.BitLemmas
 
@@ -27,15 +28,15 @@ theorem unpackLane_packLane (s : LaneState) :
     unpackLane (packLane s) = s := by
   cases s
   simp only [unpackLane, packLane, LaneState.mk.injEq]
-  refine ⟨by bv_bits_all, by bv_bits_all, by bv_bits_all, by bv_bits_all, by bv_bits_all,
-          by bv_bits_all, by bv_bits_all, by bv_bits_all, by bv_bits_all, by bv_bits_all,
-          by bv_bits_all, by bv_bits_all, by bv_bits_all⟩
+  refine ⟨by plumb_bv_bits_all, by plumb_bv_bits_all, by plumb_bv_bits_all, by plumb_bv_bits_all, by plumb_bv_bits_all,
+          by plumb_bv_bits_all, by plumb_bv_bits_all, by plumb_bv_bits_all, by plumb_bv_bits_all, by plumb_bv_bits_all,
+          by plumb_bv_bits_all, by plumb_bv_bits_all, by plumb_bv_bits_all⟩
 
 /-- Unpacking then packing any 72-bit state vector is the identity. -/
 theorem packLane_unpackLane (v : BitVec 72) :
     packLane (unpackLane v) = v := by
   unfold packLane unpackLane
-  bv_bits_all
+  plumb_bv_bits_all
 
 private theorem sub9_borrow_eq_ult (a b : BitVec 8) :
     BitVec.extractLsb' 8 1 ((0#1 ++ a) - (0#1 ++ b)) = (if BitVec.ult a b then 1#1 else 0#1) := by
@@ -309,7 +310,9 @@ theorem laneStepExpr_eq_spec (env : HEnv)
         (hostRxVld.eval env) (crespBits.eval env) := by
   rw [LambdaHDL.Proofs.eval_opt]
   dsimp only [laneStepExpr, packLaneExpr, setBit4Expr, getBit4Expr,
-              HExpr.priorityMux, HExpr.mux4, List.foldr, HExpr.eval]
+              HExpr.priorityMux, List.foldr, HExpr.eval]
+  simp only [eval_mux4_chain, HExpr.eval, Complement.complement, HAnd.hAnd, HOr.hOr, HXor.hXor,
+    AndOp.and, OrOp.or, XorOp.xor, HAdd.hAdd, HSub.hSub, Add.add, Sub.sub]
   exact laneStepPure_eq_spec (en.eval env) (stateBits.eval env) (inst.eval env)
     (inPin.eval env) (evtIn.eval env) (hostRx.eval env) (hostRxVld.eval env) (crespBits.eval env)
 
@@ -401,7 +404,7 @@ theorem plumbLaneMod_eq_spec
   | zero =>
     rfl
   | succ t ih =>
-    simp only [runLaneMod, stepModule, plumbLaneMod, stepRule, RegUpdate.apply, lmodState_mk_regs,
+    simp only [runLaneMod, stepModule, combPortCount, List.map_nil, List.sum_nil, Nat.add_zero, Nat.repeat, plumbLaneMod, stepRule, RegUpdate.apply, lmodState_mk_regs,
                laneTrace, List.foldl, HEnv.setVal, HEnv.lookup, HExpr.eval,
                lenv_setBV_bvs_self, lenv_setBV_bvs_ne,
                lenv_setBit_bits_self, lenv_setBit_en_softRst, lenv_setBV_bits,

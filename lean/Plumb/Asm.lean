@@ -96,16 +96,16 @@ def assembleRom (prog : List Instr) (pc : BitVec 6) : BitVec 16 :=
   | none   => 0#16
 
 private theorem ext_op_8 (op : BitVec 4) (a b : BitVec 2) (c : BitVec 8) :
-    BitVec.extractLsb' 12 4 (op ++ a ++ b ++ c) = op := by bv_bits_all
+    BitVec.extractLsb' 12 4 (op ++ a ++ b ++ c) = op := by plumb_bv_bits_all
 
 private theorem ext_op_44 (op : BitVec 4) (a b : BitVec 2) (c d : BitVec 4) :
-    BitVec.extractLsb' 12 4 (op ++ a ++ b ++ c ++ d) = op := by bv_bits_all
+    BitVec.extractLsb' 12 4 (op ++ a ++ b ++ c ++ d) = op := by plumb_bv_bits_all
 
 private theorem ext_op_611 (op : BitVec 4) (a b : BitVec 2) (c : BitVec 6) (d e : BitVec 1) :
-    BitVec.extractLsb' 12 4 (op ++ a ++ b ++ c ++ d ++ e) = op := by bv_bits_all
+    BitVec.extractLsb' 12 4 (op ++ a ++ b ++ c ++ d ++ e) = op := by plumb_bv_bits_all
 
 private theorem ext_op_26 (op : BitVec 4) (a b c : BitVec 2) (d : BitVec 6) :
-    BitVec.extractLsb' 12 4 (op ++ a ++ b ++ c ++ d) = op := by bv_bits_all
+    BitVec.extractLsb' 12 4 (op ++ a ++ b ++ c ++ d) = op := by plumb_bv_bits_all
 
 set_option linter.unusedSimpArgs false in
 /-- **Certified Assembler Left-Inverse Theorem (`asm_decode_encode`):**
@@ -118,7 +118,7 @@ theorem asm_decode_encode (i : Instr) : decode (encode i) = i := by
                 Op.OUTBIT, Op.INBIT, Op.WAITPIN, Op.JMP, Op.DJNZ, Op.WAITR,
                 Op.EVTOUT, Op.WAITEVT, Op.CODEC, Op.HOST_IO,
                 BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
-     congr 1 <;> bv_bits_all)
+     congr 1 <;> plumb_bv_bits_all)
 
 /-- **Certified ISA Total Bijection Theorem (`asm_encode_decode`):**
     For ALL 65,536 possible 16-bit machine words `w : BitVec 16`, decoding then re-encoding
@@ -138,6 +138,6 @@ theorem asm_encode_decode (w : BitVec 16) : encode (decode w) = w := by
      simp only [h, BitVec.toNat_ofNat]
      unfold encode Op.NOP Op.LDI Op.ALU Op.ADDI Op.SETPIN Op.SETOE Op.OUTBIT Op.INBIT
             Op.WAITPIN Op.JMP Op.DJNZ Op.WAITR Op.EVTOUT Op.WAITEVT Op.CODEC Op.HOST_IO
-     bv_bits_all)
+     plumb_bv_bits_all)
 
 end Plumb.Asm

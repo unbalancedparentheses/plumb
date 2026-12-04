@@ -47,10 +47,10 @@ end Plumb.Proofs.BitLemmas
 
 /-- Prove a bit-vector equation by checking every bit index separately (the width must be a
     literal). Kernel-checked; no `bv_decide`. Extra simp lemmas can be passed: `bv_bits [foo]`. -/
-syntax "bv_bits" (" [" Lean.Parser.Tactic.simpLemma,* "]")? : tactic
+syntax "plumb_bv_bits" (" [" Lean.Parser.Tactic.simpLemma,* "]")? : tactic
 macro_rules
-  | `(tactic| bv_bits) => `(tactic| bv_bits [])
-  | `(tactic| bv_bits [$ls,*]) => `(tactic| (
+  | `(tactic| plumb_bv_bits) => `(tactic| plumb_bv_bits [])
+  | `(tactic| plumb_bv_bits [$ls,*]) => `(tactic| (
       apply BitVec.eq_of_getLsbD_eq
       simp -index only [Plumb.Proofs.BitLemmas.forall_lt_succ, Plumb.Proofs.BitLemmas.forall_lt_zero,
         BitVec.getLsbD_append, BitVec.getLsbD_extractLsb', BitVec.getLsbD_ushiftRight,
@@ -79,10 +79,10 @@ macro_rules
     using the bit-vector equations in the local context: every equation, in the goal and in the
     hypotheses, is split into one equation per bit, then `simp_all` closes the Boolean goal. If
     `simp_all` only exposes more bit-vector structure (say by reducing a `match`), split again. -/
-syntax "bv_bits_all" (" [" Lean.Parser.Tactic.simpLemma,* "]")? : tactic
+syntax "plumb_bv_bits_all" (" [" Lean.Parser.Tactic.simpLemma,* "]")? : tactic
 macro_rules
-  | `(tactic| bv_bits_all) => `(tactic| bv_bits_all [])
-  | `(tactic| bv_bits_all [$ls,*]) => `(tactic| (
+  | `(tactic| plumb_bv_bits_all) => `(tactic| plumb_bv_bits_all [])
+  | `(tactic| plumb_bv_bits_all [$ls,*]) => `(tactic| (
       bv_bits_split [$ls,*]
       first
         | (simp_all; done)

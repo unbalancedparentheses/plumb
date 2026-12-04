@@ -194,11 +194,11 @@ theorem swd_write_byte (b k m : BitVec 8) (inp : Nat → LaneIn) (s : LaneState)
   · intro t ht
     iterate 76 (
       rcases t with _ | t
-      · simp [runF_zero, pinOut, swdCellClk, hc, setBit4] <;> bv_bits_all
+      · simp [runF_zero, pinOut, swdCellClk, hc, setBit4] <;> plumb_bv_bits_all
       lane_step [swdHost_words, hrx, hvld])
     omega
   · iterate 75 (lane_step [swdHost_words, hrx, hvld])
-    simp [runF_zero, swdByteDone, pinOut, setBit4] <;> bv_bits_all
+    simp [runF_zero, swdByteDone, pinOut, setBit4] <;> plumb_bv_bits_all
 
 set_option maxRecDepth 20000 in
 /-- More bytes in the command: `DJNZ r2` goes back to the byte loop (1 cycle, outputs
@@ -283,19 +283,19 @@ theorem swd_turnaround_ack (a0 a1 a2 : BitVec 1) (inp : Nat → LaneIn) (s : Lan
   · intro t ht
     iterate 44 (
       rcases t with _ | t
-      · simp [runF_zero, pinOut, swdTrnOe, swdAckClk, hc] <;> bv_bits_all
+      · simp [runF_zero, pinOut, swdTrnOe, swdAckClk, hc] <;> plumb_bv_bits_all
       lane_step [swdHost_words])
     omega
   · iterate 40 (lane_step [swdHost_words])
     simp only [runF_zero]
-    bv_bits_all
+    plumb_bv_bits_all
   · iterate 43 (lane_step [swdHost_words])
     simp only [runF_zero, pinOut]
     by_cases hok : a2 ++ a1 ++ a0 = 1#3
     · simp [hok, h0, h1, h2]
-      bv_bits_all
+      plumb_bv_bits_all
     · simp [hok, h0, h1, h2]
-      bv_bits_all
+      plumb_bv_bits_all
 
 /-- A state on the `ok` branch (word 41), SWDIO released, SWCLK low. -/
 def swdAckOk (s : LaneState) : Prop :=
@@ -401,17 +401,17 @@ theorem swd_data_byte (d k : BitVec 8) (inp : Nat → LaneIn) (s : LaneState) (h
   · intro t ht
     iterate 78 (
       rcases t with _ | t
-      · simp [runF_zero, pinOut, swdCellClk, hc] <;> bv_bits_all
+      · simp [runF_zero, pinOut, swdCellClk, hc] <;> plumb_bv_bits_all
       lane_step [swdHost_words, hvld])
     omega
   · iterate 76 (lane_step [swdHost_words, hvld])
     simp only [runF_zero]
-    bv_bits_all
+    plumb_bv_bits_all
   · iterate 77 (lane_step [swdHost_words, hvld])
     by_cases hk : r2 - 1#8 = 0#8
-    · simp [runF_zero, hk, swdPar, pinOut] <;> bv_bits_all
+    · simp [runF_zero, hk, swdPar, pinOut] <;> plumb_bv_bits_all
     · have hk' : (r2 - 1#8 != 0#8) = true := by simpa using hk
-      simp [runF_zero, hk, hk', swdData, pinOut] <;> bv_bits_all
+      simp [runF_zero, hk, hk', swdData, pinOut] <;> plumb_bv_bits_all
 
 set_option maxRecDepth 20000 in
 set_option maxHeartbeats 4000000 in
@@ -433,11 +433,11 @@ theorem swd_parity (p : BitVec 1) (inp : Nat → LaneIn) (s : LaneState) (hs : s
   · intro t ht
     iterate 13 (
       rcases t with _ | t
-      · simp [runF_zero, pinOut, hc] <;> bv_bits_all
+      · simp [runF_zero, pinOut, hc] <;> plumb_bv_bits_all
       lane_step [swdHost_words, hvld])
     omega
   · iterate 12 (lane_step [swdHost_words, hvld])
-    simp [runF_zero, swdTail, pinOut] <;> bv_bits_all
+    simp [runF_zero, swdTail, pinOut] <;> plumb_bv_bits_all
 
 set_option maxRecDepth 20000 in
 set_option maxHeartbeats 4000000 in
@@ -461,13 +461,13 @@ theorem swd_tail (v : BitVec 8) (inp : Nat → LaneIn) (s : LaneState) (hs : swd
   · intro t ht
     iterate 12 (
       rcases t with _ | t
-      · simp [runF_zero, pinOut, hc] <;> bv_bits_all
+      · simp [runF_zero, pinOut, hc] <;> plumb_bv_bits_all
       lane_step [swdHost_words])
     omega
   · iterate 10 (lane_step [swdHost_words])
     simp [runF_zero]
   · iterate 11 (lane_step [swdHost_words])
-    simp [runF_zero, swdReady, pinOut] <;> bv_bits_all
+    simp [runF_zero, swdReady, pinOut] <;> plumb_bv_bits_all
 
 -- ----------------------------------------------------------------------------
 -- Whole read transaction

@@ -104,7 +104,7 @@ theorem mux16_ethOverride (e : BitVec 83) (base : BitVec 16) (v : BitVec 2) (s :
     simp (config := { decide := true }) only [BitVec.toNat_ofNat, Nat.reduceMod, Nat.reduceDiv,
       beq_self_eq_true, ↓reduceIte, Bool.true_and, Bool.and_true, Bool.and_false, Bool.false_eq_true,
       decide_true, decide_false, Nat.reducePow, Nat.reduceBEq, mux16] <;>
-    bv_bits
+    plumb_bv_bits
 
 /-- The 16 physical output pins `{uio_out, uo_out}` of the chip with the serializer, run mode. -/
 def pinsOutEth (S : ChipStateEth) : BitVec 16 :=
@@ -147,10 +147,10 @@ theorem pin_eth (S : ChipStateEth) (p : Nat) (hp : p < 16) :
     · rfl
 
 theorem ethTxPair_bit0 (e : BitVec 83) : BitVec.extractLsb' 0 1 (ethTxPair e) = ethTxLine e := by
-  unfold ethTxPair; bv_bits
+  unfold ethTxPair; plumb_bv_bits
 
 theorem ethTxPair_bit1 (e : BitVec 83) : BitVec.extractLsb' 1 1 (ethTxPair e) = ~~~(ethTxLine e) := by
-  unfold ethTxPair; bv_bits
+  unfold ethTxPair; plumb_bv_bits
 
 /-! ## Free pins -/
 
@@ -161,12 +161,12 @@ def ethFree (e : BitVec 83) (s : BitVec 4) : Prop :=
   EthTx.en e = false ∨ (EthTx.ovLane e).toNat ≠ s.toNat / 4 ∨ 2 ≤ s.toNat % 4
 
 theorem en_cfg (e : BitVec 83) : EthTx.en e = (unpackF e).en := by
-  have : BitVec.extractLsb' 0 1 e = BitVec.extractLsb' 0 1 (BitVec.extractLsb' 0 18 e) := by bv_bits
+  have : BitVec.extractLsb' 0 1 e = BitVec.extractLsb' 0 1 (BitVec.extractLsb' 0 18 e) := by plumb_bv_bits
   simp only [EthTx.en, EthF.en, unpackF, this]
 
 theorem ovLane_cfg (e : BitVec 83) :
     EthTx.ovLane e = BitVec.extractLsb' 6 2 (unpackF e).cfg := by
-  simp only [EthTx.ovLane, unpackF]; bv_bits
+  simp only [EthTx.ovLane, unpackF]; plumb_bv_bits
 
 theorem free_of_cfg {e e' : BitVec 83} (hc : (unpackF e').cfg = (unpackF e).cfg) {s : BitVec 4}
     (h : ethFree e s) : ethFree e' s := by

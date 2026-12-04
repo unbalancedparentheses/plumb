@@ -40,13 +40,13 @@ noncomputable def cfgIn (sclk : Bool) (mosi : BitVec 1) : BitVec 8 :=
   1#1 ++ (if sclk then 1#1 else 0#1) ++ mosi ++ 0#5
 
 theorem cfgIn_mode (s : Bool) (m : BitVec 1) : (BitVec.extractLsb' 7 1 (cfgIn s m) == 1#1) = true := by
-  cases s <;> simp only [cfgIn] <;> bv_bits_all
+  cases s <;> simp only [cfgIn] <;> plumb_bv_bits_all
 
 theorem cfgIn_sclk (s : Bool) (m : BitVec 1) : (BitVec.extractLsb' 6 1 (cfgIn s m) == 1#1) = s := by
-  cases s <;> simp only [cfgIn] <;> bv_bits_all
+  cases s <;> simp only [cfgIn] <;> plumb_bv_bits_all
 
 theorem cfgIn_mosi (s : Bool) (m : BitVec 1) : BitVec.extractLsb' 5 1 (cfgIn s m) = m := by
-  cases s <;> simp only [cfgIn] <;> bv_bits_all
+  cases s <;> simp only [cfgIn] <;> plumb_bv_bits_all
 
 /-- The SPI loader's bookkeeping registers, overwritten. -/
 noncomputable def setCfg (st : ChipState) (p : Bool) (sh : BitVec 32) (c : BitVec 5) : ChipState :=
@@ -182,7 +182,7 @@ theorem pushBits_hiBits (w : BitVec 32) :
     BitVec.extractLsb' 0 31 (pushBits 0#32 (hiBits w)) ++ BitVec.extractLsb' 0 1 w = w := by
   simp only [pushBits, hiBits, List.ofFn_succ, List.ofFn_zero, List.foldl_cons, List.foldl_nil,
     Fin.val_zero, Fin.val_succ]
-  bv_bits_all
+  plumb_bv_bits_all
 
 theorem hostCmdEffect_setCfg (st : ChipState) (p : Bool) (sh : BitVec 32) (c : BitVec 5)
     (w : BitVec 32) : hostCmdEffect (setCfg st p sh c) w = hostCmdEffect st w := by
@@ -383,7 +383,7 @@ private theorem hostCmdEffect_imem (st : ChipState) (lane : BitVec 2) (addr : Bi
   let w := imemCmd lane addr word
   have decode : BitVec.extractLsb' 28 4 w = 1#4 ∧ BitVec.extractLsb' 24 2 w = lane ∧
       BitVec.extractLsb' 16 6 w = addr ∧ BitVec.extractLsb' 0 16 w = word := by
-    dsimp [w, imemCmd]; bv_bits_all
+    dsimp [w, imemCmd]; plumb_bv_bits_all
   obtain ⟨hop, hl, ha, hw⟩ := decode
   change hostCmdEffect st w = _
   simp [hostCmdEffect, applyHostCmd, hop, hl, ha, hw, stepRxFifo_idle]
@@ -463,7 +463,7 @@ theorem load_program_state :
 theorem hostRxCmd_decode (l : BitVec 2) (b : BitVec 8) :
     BitVec.extractLsb' 28 4 (hostRxCmd l b) = 0x5#4 ∧ BitVec.extractLsb' 24 2 (hostRxCmd l b) = l ∧
     BitVec.extractLsb' 0 8 (hostRxCmd l b) = b := by
-  simp only [hostRxCmd]; refine ⟨?_, ?_, ?_⟩ <;> bv_bits_all
+  simp only [hostRxCmd]; refine ⟨?_, ?_, ?_⟩ <;> plumb_bv_bits_all
 
 /-- The `0x5` frame pushes `b` into FIFO 0 and changes nothing else. -/
 theorem hostCmdEffect_hostRx0 (st : ChipState) (b : BitVec 8) :
@@ -486,8 +486,8 @@ theorem hostCmdEffect_softReset (st : ChipState) :
 theorem hostCmdEffect_laneEn (st : ChipState) (mask : BitVec 4) :
     hostCmdEffect st (laneEnCmd mask) =
       { st with laneEn := mask, cfgPrevClk := true, cfgShift := 0#32, cfgBitCnt := 0#5 } := by
-  have h1 : BitVec.extractLsb' 28 4 (laneEnCmd mask) = 0x2#4 := by simp only [laneEnCmd]; bv_bits_all
-  have h2 : BitVec.extractLsb' 0 4 (laneEnCmd mask) = mask := by simp only [laneEnCmd]; bv_bits_all
+  have h1 : BitVec.extractLsb' 28 4 (laneEnCmd mask) = 0x2#4 := by simp only [laneEnCmd]; plumb_bv_bits_all
+  have h2 : BitVec.extractLsb' 0 4 (laneEnCmd mask) = mask := by simp only [laneEnCmd]; plumb_bv_bits_all
   unfold hostCmdEffect applyHostCmd
   simp only [h1, h2, BitVec.reduceBEq, Bool.false_eq_true, ↓reduceIte, Bool.false_and,
     stepRxFifo_idle]
@@ -521,7 +521,7 @@ theorem uartTx_load_eth (b : BitVec 8) : (specRunEth {} (uartTxLoadStream b)).et
     obtain ⟨i, _, rfl⟩ := hw
     simp only [imemCmd]
     have : BitVec.extractLsb' 28 4 (0x1#4 ++ 0#2 ++ (0#2 : BitVec 2) ++ 0#2 ++
-        BitVec.ofNat 6 i ++ uartTx[i]) = 0x1#4 := by bv_bits
+        BitVec.ofNat 6 i ++ uartTx[i]) = 0x1#4 := by plumb_bv_bits
     rw [this]; rfl
   · rw [(hostRxCmd_decode 0#2 b).1]; rfl
   · rfl

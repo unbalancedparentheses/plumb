@@ -162,7 +162,7 @@ def stepF (f : EthF) (i : EthIn) : EthF :=
 theorem unpackF_packF (f : EthF) : unpackF (packF f) = f := by
   obtain ⟨c, p, h, hv, s, bi, bn, hf, cn, cr⟩ := f
   simp only [unpackF, packF, EthF.mk.injEq]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> bv_bits
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> plumb_bv_bits
 
 /-- **The register in run mode.** With no SPI command committing and the block enabled, one
     step of the register is `stepF` on its fields. -/
@@ -185,7 +185,7 @@ theorem ethTxStep_run_cfg (st : BitVec 83) (c : BitVec 18) (i : EthIn) :
   · simp only [EthF.en, unpackF, Bool.not_eq_true] at hen
     simp only [unpackF, ethTxStep, hen, Bool.false_eq_true, ↓reduceIte, Bool.not_false,
       Bool.or_true]
-    bv_bits
+    plumb_bv_bits
 
 /-! ## Pins -/
 
@@ -200,12 +200,12 @@ def activeF (f : EthF) : Bool := f.en && !(f.phase == 0#3) && !(f.phase == 5#3)
 
 theorem ethTxLine_eq (st : BitVec 83) : ethTxLine st = lineF (unpackF st) := by
   have h : BitVec.extractLsb' 30 1 st = BitVec.extractLsb' 0 1 (BitVec.extractLsb' 30 8 st) := by
-    bv_bits
+    plumb_bv_bits
   simp only [ethTxLine, lineF, unpackF, h]
 
 theorem ethTxActive_eq (st : BitVec 83) : ethTxActive st = activeF (unpackF st) := by
   have h : BitVec.extractLsb' 0 1 st = BitVec.extractLsb' 0 1 (BitVec.extractLsb' 0 18 st) := by
-    bv_bits
+    plumb_bv_bits
   simp only [ethTxActive, activeF, EthF.en, unpackF, h]
 
 /-! ## Bit timing -/

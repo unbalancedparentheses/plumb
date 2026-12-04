@@ -1,6 +1,7 @@
 import Std.Tactic.BVDecide
 import LambdaHDL
 import Plumb.Spec.Fifo
+import Plumb.Proofs.MuxLemmas
 import Plumb.RTL.Fifo
 import Plumb.Proofs.BitLemmas
 
@@ -29,7 +30,7 @@ theorem rxFifoStepExpr_eq_spec
     (rxFifoStepExpr (.litBV st) (.litBit push) (.litBV pushData) (.litBit pop)).opt.eval env =
       stepRxFifoBits st push pushData pop := by
   rw [LambdaHDL.Proofs.eval_opt]
-  simp only [rxFifoStepExpr, packFifoExpr, HExpr.mux4,
+  simp only [rxFifoStepExpr, packFifoExpr, eval_mux4_chain,
              Complement.complement, HAnd.hAnd, HOr.hOr, AndOp.and, OrOp.or,
              HAdd.hAdd, HSub.hSub, Add.add, Sub.sub,
              HExpr.eval, stepRxFifoBits, stepRxFifo, unpackRxFifo, packRxFifo,
@@ -62,6 +63,6 @@ theorem stepRxFifo_fifo_ordering (a b : BitVec 8) :
     rxFifoValid f3 = 1#1 ∧ rxFifoHead f3 = b ∧
     rxFifoValid f4 = 0#1 := by
   dsimp only [stepRxFifo, rxFifoValid, rxFifoHead]
-  bv_bits_all
+  plumb_bv_bits_all
 
 end Plumb.Proofs

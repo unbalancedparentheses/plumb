@@ -35,14 +35,14 @@ theorem unpackCodec_packCodec (c : CodecState) :
     unpackCodec (packCodec c) = c := by
   cases c
   simp only [unpackCodec, packCodec, CodecState.mk.injEq]
-  refine ⟨by bv_bits_all, by bv_bits_all, by bv_bits_all, by bv_bits_all, by bv_bits_all,
-          by bv_bits_all, by bv_bits_all, by bv_bits_all, by bv_bits_all, by bv_bits_all⟩
+  refine ⟨by plumb_bv_bits_all, by plumb_bv_bits_all, by plumb_bv_bits_all, by plumb_bv_bits_all, by plumb_bv_bits_all,
+          by plumb_bv_bits_all, by plumb_bv_bits_all, by plumb_bv_bits_all, by plumb_bv_bits_all, by plumb_bv_bits_all⟩
 
 /-- Unpacking then packing any 80-bit vector is the identity. -/
 theorem packCodec_unpackCodec (v : BitVec 80) :
     packCodec (unpackCodec v) = v := by
   unfold packCodec unpackCodec
-  bv_bits_all
+  plumb_bv_bits_all
 
 /-- NRZI decode is the exact left inverse of NRZI encode for all previous states and bits. -/
 theorem nrzi_decode_encode (prev bit : BitVec 1) :
@@ -212,7 +212,7 @@ theorem manchester_codec_two_step (b : BitVec 1) :
     let (c1, r1) := stepCodec true c0 CodecCmd.FEED 0#8 b
     let (c2, r2) := stepCodec true c1 CodecCmd.FEED 0#8 b
     r1.outBit = ~~~b ∧ r2.outBit = b ∧ c2.nrziState = 1#1 := by
-  have hb : b = 0#1 ∨ b = 1#1 := by bv_bits_all
+  have hb : b = 0#1 ∨ b = 1#1 := by plumb_bv_bits_all
   rcases hb with rfl | rfl <;> decide
 
 /-- **10BASE-T Ethernet Manchester + Hardware CRC-32 Single-Step Theorem:**
@@ -224,11 +224,11 @@ theorem manchester_crc32_single_step (crc poly : BitVec 32) (b : BitVec 1) :
     let (c1, r1) := stepCodec true c0 CodecCmd.FEED 0#8 b
     let (c2, r2) := stepCodec true c1 CodecCmd.FEED 0#8 b
     r1.outBit = ~~~b ∧ r2.outBit = b ∧ c2.nrziState = 1#1 ∧ c2.crc = crcStep32 crc poly b := by
-  have hb : b = 0#1 ∨ b = 1#1 := by bv_bits_all
+  have hb : b = 0#1 ∨ b = 1#1 := by plumb_bv_bits_all
   rcases hb with rfl | rfl <;>
     (simp only [stepCodec, crcStepMode, crcStep32, CodecCmd.FEED, CodecCmd.RESET, CodecCmd.RESET_32,
                 CodecCmd.POLY_LO, CodecCmd.POLY_HI, CodecCmd.POLY_B2, CodecCmd.POLY_B3, CodecCmd.MODE]
-     refine ⟨by bv_bits_all, by bv_bits_all, by bv_bits_all, by bv_bits_all⟩)
+     refine ⟨by plumb_bv_bits_all, by plumb_bv_bits_all, by plumb_bv_bits_all, by plumb_bv_bits_all⟩)
 
 /-- Pure-BitVec mirror of `codecStepExpr.eval` (definitionally equal by `rfl`!). -/
 private def codecStepPure (v : Bool) (sb : BitVec 80) (cm : BitVec 4) (d : BitVec 8) (bi : BitVec 1) : BitVec 98 :=
@@ -454,7 +454,7 @@ theorem plumbCodecMod_eq_spec
   | zero =>
     rfl
   | succ t ih =>
-    simp only [runCodecMod, stepModule, plumbCodecMod, stepRule, RegUpdate.apply, modState_mk_regs,
+    simp only [runCodecMod, stepModule, combPortCount, List.map_nil, List.sum_nil, Nat.add_zero, Nat.repeat, plumbCodecMod, stepRule, RegUpdate.apply, modState_mk_regs,
                codecTrace, List.foldl, HEnv.setVal, HEnv.lookup, HExpr.eval,
                env_setBV_bvs_self, env_setBV_bvs_ne,
                env_setBit_bits_self, env_setBit_valid_softRst, env_setBV_bits,
