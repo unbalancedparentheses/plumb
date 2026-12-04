@@ -204,6 +204,26 @@ CHECKS += [
 ]
 
 
+@dataclass
+class SessionCheck(Check):
+    """Decoded from a sigrok session file: sigrok-cli gives a decoder the samplerate of a VCD
+    only after start(), and swim needs it there."""
+    session_file: bool = True
+
+
+CHECKS += [
+    SessionCheck("STM8 SWIM host: entry, WOTF and ROTF of SWIM_CSR (open drain, STM8 modelled)",
+                 "test_census_swim", {"swim": sig("uio0")}, "swim:swim=p.swim",
+                 [r"enter sequence$", r"synchronization frame$", r"write on-the-fly$", r"byte count 0x01$",
+                  r"address 0x007f80$", r": 0xa0$", r"read on-the-fly$", r"byte count 0x01$",
+                  r"address 0x007f80$", r": 0xa0$"], "swim", 125,
+                 annotations="swim=enterseq:cmd:cmd-unknown:bytes:address:data-write:data-read:ack:nack",
+                 forbid=[r"nack$", r"unknown$"],
+                 note="entry 4 x 999.78 us + 4 x 499.90 us; low-speed bits 2.76 us, 0 low 2.50 us, "
+                      "1 low 0.26 us; the read byte is ACKed by the host"),
+]
+
+
 def run_segments(rows: List[Row]) -> List[List[Row]]:
     segs, cur = [], []
     for r in rows:
@@ -259,6 +279,12 @@ def decode(check: Check, segs: List[List[Row]], corrupt: bool, sr: List[str]) ->
             p = Path(td) / f"seg{k}.vcd"
             write_vcd(p, chans)
             cmd = sr + ["-I", "vcd:downsample=20", "-i", str(p), "-P", check.decoder]
+            if getattr(check, "session_file", False):
+                # decoders that read the samplerate in start() (swim) only get it from a session file
+                sp = p.with_suffix(".sr")
+                subprocess.run(sr + ["-I", "vcd:downsample=20", "-i", str(p), "-o", str(sp)],
+                               capture_output=True, check=True)
+                cmd = sr + ["-i", str(sp), "-P", check.decoder]
             if check.annotations:
                 cmd += ["-A", check.annotations]
             res = subprocess.run(cmd, capture_output=True, text=True)
