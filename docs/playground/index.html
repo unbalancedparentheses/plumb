@@ -1391,10 +1391,11 @@ tx_loop:
 `; Lane 1: UART RX (8N1) -> fires EVTOUT 1 upon decode!
 rx_idle:
   WAITPIN_FALL 0, 10
-  LDI r1, 8
+  LDI r1, 7
 rx_loop:
   INBIT r0, 0, 6, 0, 0
   DJNZ r1, rx_loop
+  INBIT r0, 0, 0, 0, 0
   HOST_TX r0
   EVTOUT 1
   WAITPIN_HI 0, 0

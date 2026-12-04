@@ -232,16 +232,89 @@ async def test_02_uart_rx(dut):
         await h.load_pasm(0, "uart_rx.pasm")
         await h.send_cmd(make_lane_en_cmd(0b0001))
 
-        # Idle high for 4 cycles, then send 0xD3 (LSB-first: 1,1,0,0,1,0,1,1) at 8 cyc/bit
+        # Idle high for 4 bits, then START + 0xD3 (LSB-first: 1,1,0,0,1,0,1,1) at 8 cyc/bit.
         target = 0xD3
-        bits = [1, 1, 1, 1] + [0] + [(target >> k) & 1 for k in range(8)] + [1, 1]
-        for b in bits:
+        for _ in range(32):
+            await h.step(1, 1, 0x00)
+        for b in [0] + [(target >> k) & 1 for k in range(8)]:
             for _ in range(8):
                 await h.step(1, b & 1, 0x00)
 
+        # 72 cycles after the START edge, before any STOP bit: the byte must already be
+        # published (`uartRx_frame`: cycle 70). Readback halts the lanes, so this is exact.
+        got = await h.read_host_tx(0)
+        assert got == target, f"UART RX mismatch at cycle 72 of the frame: got 0x{got:02x}, expected 0x{target:02x}"
+        for _ in range(16):  # STOP + idle
+            await h.step(1, 1, 0x00)
         got = await h.read_host_tx(0)
         assert got == target, f"UART RX mismatch: got 0x{got:02x}, expected 0x{target:02x}"
         dut._log.info(f"PASS test_02_uart_rx: decoded 0x{got:02x} ({h.cycle} cycles in Lean lockstep)")
+    finally:
+        h.close()
+
+
+def uart_frames_frac(data: List[int], period: float, phase: float, lead: int = 16, tail: int = 24):
+    """Line level on each lane cycle for 8N1 frames sent back to back (no idle between STOP and
+    the next START) by a transmitter with a fractional bit period of `period` lane cycles.
+    Frame `i` starts at time `lead + phase + 10 * period * i`; cycle `c` sees the level at time
+    `c`. Returns the samples and, per frame, the first cycle on which its START bit is seen."""
+    frame = 10 * period
+    t0 = lead + phase
+    n = int(t0 + frame * len(data)) + tail
+    line = []
+    for c in range(n):
+        x = c - t0
+        i = int(x // frame) if x >= 0 else -1
+        if i < 0 or i >= len(data):
+            line.append(1)
+            continue
+        bit = int((x - i * frame) // period)
+        line.append(0 if bit == 0 else 1 if bit >= 9 else (data[i] >> (bit - 1)) & 1)
+    edges = [-int(-(t0 + frame * i) // 1) for i in range(len(data))]  # ceil
+    return line, edges
+
+
+@cocotb.test()
+async def test_02b_uart_rx_back_to_back_fractional_baud(dut):
+    """UART RX receives frames sent back to back by a transmitter 3% fast, exact, or 3% slow.
+
+    Three frames with no gap at 7.76, 8.0 and 8.24 lane cycles per bit (several start phases),
+    in Lean lockstep. Each byte is read back from lane 0's HOST_TX register after it is
+    published and before the next one is: readback halts the lanes, so the receiver sees an
+    uninterrupted stream. A lost or misaligned frame leaves a stale or wrong byte and fails.
+    (Before the fix, the receiver returned to its loop head only at cycle 80 of a frame and lost
+    every second frame at 7.9 cycles/bit.)
+    """
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    h = LockstepHarness(dut)
+    try:
+        await h.reset()
+        await h.load_pasm(0, "uart_rx.pasm")
+        await h.send_cmd(make_lane_en_cmd(0b0001))
+
+        cases = [(7.76, 0.0), (7.76, 0.5), (8.0, 0.0), (8.24, 0.0), (8.24, 0.75)]
+        n_frames = 0
+        for period, phase in cases:
+            data = [0x5A, 0xC3, 0x0F]
+            line, edges = uart_frames_frac(data, period, phase)
+            # Read frame i back on cycle edge_i + 72: published on edge_i + 70 (`uartRx_frame`),
+            # and the next one, at >= edge_i + 77 + 70, not yet.
+            reads = {e + 72: i for i, e in enumerate(edges)}
+            for c, v in enumerate(line):
+                if c in reads:
+                    i = reads[c]
+                    got = await h.read_host_tx(0)
+                    assert got == data[i], (
+                        f"{period} cyc/bit, phase {phase}: frame {i} got 0x{got:02x}, "
+                        f"expected 0x{data[i]:02x} (frame lost or misaligned)"
+                    )
+                    n_frames += 1
+                await h.step(1, v, 0x00)
+        assert n_frames == 3 * len(cases)
+        dut._log.info(
+            f"PASS test_02b_uart_rx_back_to_back_fractional_baud: {n_frames} back-to-back frames "
+            f"at 7.76/8.0/8.24 cyc/bit ({h.cycle} cycles in Lean lockstep)"
+        )
     finally:
         h.close()
 
@@ -418,6 +491,10 @@ async def test_06_concurrent_multilane_and_mitm_fault_inject(dut):
         assert rx_byte == target, f"MitM Lane 0 UART RX expected 0x{target:02x}, got 0x{rx_byte:02x}"
         assert fault_cnt >= 1, f"MitM Lane 1 never received Event Crossbar trigger! fault_cnt={fault_cnt}"
         assert 0 in lane1_out_history[20:], "MitM Lane 1 never injected low glitch onto victim wire!"
+        # START edge on history index 16; lane 0 pulses event 1 on cycle 16 + 71 (`uartRx_frame`),
+        # lane 1 wakes from WAITEVT on the next cycle and holds the wire low for 5 cycles.
+        glitch = [i for i in range(20, len(lane1_out_history)) if lane1_out_history[i] == 0]
+        assert glitch == list(range(88, 93)), f"MitM glitch expected on cycles 88..92, saw {glitch}"
         assert spi_edges == 8, f"Concurrent Lane 3 SPI expected 8 SCLK edges, saw {spi_edges}"
         dut._log.info(
             f"PASS test_06_concurrent_multilane_and_mitm_fault_inject: "

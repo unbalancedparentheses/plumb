@@ -86,6 +86,9 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.uartTx_frames
 #print axioms Plumb.Proofs.uartRx_idle
 #print axioms Plumb.Proofs.uartRx_frame
+#print axioms Plumb.Proofs.uartRx_idle_n
+#print axioms Plumb.Proofs.uartRx_ready_by
+#print axioms Plumb.Proofs.uartRx_back_to_back
 #print axioms Plumb.Proofs.spiMaster_frame
 #print axioms Plumb.Proofs.spiMaster_idle
 #print axioms Plumb.Proofs.spiMaster_boot

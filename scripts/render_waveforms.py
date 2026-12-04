@@ -266,7 +266,7 @@ def gen_mitm_fault() -> None:
                 ("L1 MitM Out", "#fb7185", vic_out),
             ],
             [
-                (16, 88, "UART Byte 0x42 Decoded", "#38bdf8"),
+                (16, 86, "UART Byte 0x42 Decoded", "#38bdf8"),
                 (glitch_start, glitch_end, "EVTOUT -> Glitch!", "#fb7185"),
             ],
             OUT_DIR / "mitm_fault_inject.svg",
