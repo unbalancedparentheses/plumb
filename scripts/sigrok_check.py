@@ -187,6 +187,23 @@ def _xy2(axis, pin, vals):
 
 CHECKS += [_xy2("X", "uo2", [0, -32768, 4660, -21846]), _xy2("Y", "uo3", [-1, 32767, -292, 21845])]
 
+CHECKS += [
+    Check("Digital caliper output, three frames", "test_census_caliper",
+          {"clk": sig("uo0"), "data": sig("uo1")}, "caliper:clk=p.clk:data=p.data",
+          [r"^caliper-1: 12\.34mm$", r"^caliper-1: -5\.67mm$", r"^caliper-1: 1\.2345in$"], "data", 650,
+          forbid=[r"(?i)timeout"], corrupt_offset=0, note="13 us bits (650 cycles), 24-bit frames, mm and inch"),
+]
+
+GB_SPI = "spi:clk=p.clk:mosi=p.mosi:miso=p.miso:cpol=1:cpha=1"
+GB_SIGS = {"clk": sig("uo0"), "mosi": sig("uo1"), "miso": sig("ui0")}
+CHECKS += [
+    Check("Game Boy link (SPI mode 3, 8192 Hz), chip SO", "test_census_gameboy_link", GB_SIGS, GB_SPI,
+          [r"^spi-1: 01$", r"^spi-1: 55$", r"^spi-1: C3$"], "mosi", 6104, annotations="spi=mosi-data",
+          note="SC 6104 cycles = 8191.35 Hz (-0.008 %), no CS"),
+    Check("Game Boy link (SPI mode 3, 8192 Hz), partner SI", "test_census_gameboy_link", GB_SIGS, GB_SPI,
+          [r"^spi-1: 02$", r"^spi-1: AA$", r"^spi-1: 3C$"], "miso", 6104, annotations="spi=miso-data"),
+]
+
 
 def run_segments(rows: List[Row]) -> List[List[Row]]:
     segs, cur = [], []
