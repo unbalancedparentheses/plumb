@@ -1,0 +1,23 @@
+# already shipped by Plumb
+can
+i2c
+onewire_link
+rgb_led_ws281x
+spi
+swd
+uart
+usb_signalling
+# measurement or display tools, not protocols
+counter
+guess_bitrate
+jitter
+numbers_and_state
+parallel
+pwm
+seven_segment
+signature
+timing
+# need more than 8 signal lines
+ieee488
+mcs48
+z80
