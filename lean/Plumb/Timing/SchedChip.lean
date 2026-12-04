@@ -67,13 +67,14 @@ theorem chipValid_lane {sp : Spec} {ins : Nat → BitVec 8 × BitVec 8} {st : Ch
 theorem chip_cert_sound (i : Fin 4) (ins : Nat → BitVec 8 × BitVec 8)
     (hrun : ∀ k, runMode (ins k).1) (st : ChipState) (hen : enOf st i = true)
     {rom : BitVec 6 → BitVec 16} (hrom : readIMem (imemOf st i) = rom) {sp : Spec}
-    {cert : Array Node} (hc : checkCert rom sp cert = true) {n0 : Node} (hn0 : n0 ∈ cert.toList)
+    {get : Nat → Option Node} {nodes : List Node} (hc : CertOk rom sp get nodes) {n0 : Node}
+    (hn0 : n0 ∈ nodes)
     {byte : BitVec 8} (hA0 : Approx byte n0.st (laneOf st i)) {m0 : Mon} (hm0 : n0.Holds m0)
     (hv : ChipValid sp ins st i) (τ : Nat) :
-    ∃ n ∈ cert.toList, (∃ b, Approx b n.st (laneOf (chipRun ins st τ) i)) ∧
-      n.Holds (chipMon rom sp ins st i m0 τ) := by
+    ∃ n ∈ nodes, n.Desc (laneOf (chipRun ins st τ) i)
+      (chipMon rom sp ins st i m0 τ) := by
   rw [chip_lane_runF i ins hrun st hen τ, hrom]
-  exact cert_sound hc hn0 hA0 hm0 (chipValid_lane hrun hen rom hrom hv) τ
+  exact cert_soundG hc hn0 hA0 hm0 (chipValid_lane hrun hen rom hrom hv) τ
 
 /-- A physical output pin routed from lane `i` depends only on lane `i`'s `outPin` / `outOe`
     (`LaneIsolation.pin_from_lane`, with only those two fields equal). -/
@@ -111,13 +112,14 @@ def PinChanges (st : ChipState) (ins : Nat → BitVec 8 × BitVec 8) (p τ : Nat
 theorem chip_sched_edge (i : Fin 4) (ins : Nat → BitVec 8 × BitVec 8)
     (hrun : ∀ k, runMode (ins k).1) (st : ChipState) (hen : enOf st i = true)
     {rom : BitVec 6 → BitVec 16} (hrom : readIMem (imemOf st i) = rom) {sp : Spec}
-    {cert : Array Node} (hc : checkCert rom sp cert = true) {n0 : Node} (hn0 : n0 ∈ cert.toList)
+    {get : Nat → Option Node} {nodes : List Node} (hc : CertOk rom sp get nodes) {n0 : Node}
+    (hn0 : n0 ∈ nodes)
     {byte : BitVec 8} (hA0 : Approx byte n0.st (laneOf st i)) {m0 : Mon} (hm0 : n0.Holds m0)
     (hv : ChipValid sp ins st i) (p : Nat) (hp : p < 16)
     (hsrc : (selEntry st.outSel64 p).toNat / 4 = i.val) (τ : Nat) (hch : PinChanges st ins p τ) :
     (laneOf (chipRun ins st τ) i).delay = 0#8 ∧
     isWrite (rom (laneOf (chipRun ins st τ) i).pc) = true ∧
-    ∃ n ∈ cert.toList, n.st.pc = (laneOf (chipRun ins st τ) i).pc ∧ n.st.delay = 0#8 ∧
+    ∃ n ∈ nodes, n.st.pc = (laneOf (chipRun ins st τ) i).pc ∧ n.st.delay = 0#8 ∧
       n.Holds (chipMon rom sp ins st i m0 τ) := by
   have hl := chip_lane_runF i ins hrun st hen
   have hlane : (laneOf (chipRun ins st (τ + 1)) i).outPin ≠ (laneOf (chipRun ins st τ) i).outPin ∨
@@ -132,7 +134,7 @@ theorem chip_sched_edge (i : Fin 4) (ins : Nat → BitVec 8 × BitVec 8)
     · exact h this.1
     · exact h (this.2 h8)
   rw [hl (τ + 1), hl τ, hrom] at hlane
-  have := sched_edge hc hn0 hA0 hm0 (chipValid_lane hrun hen rom hrom hv) τ hlane
+  have := sched_edgeG hc hn0 hA0 hm0 (chipValid_lane hrun hen rom hrom hv) τ hlane
   rw [hl τ, hrom]
   exact this
 
@@ -143,24 +145,29 @@ theorem rtl_cert_sound (i : Fin 4) (pre : List (BitVec 8 × BitVec 8))
     (ins : Nat → BitVec 8 × BitVec 8) (hrun : ∀ k, runMode (ins k).1)
     (hen : enOf (specAfter pre) i = true)
     {rom : BitVec 6 → BitVec 16} (hrom : readIMem (imemOf (specAfter pre) i) = rom) {sp : Spec}
-    {cert : Array Node} (hc : checkCert rom sp cert = true) {n0 : Node} (hn0 : n0 ∈ cert.toList)
+    {get : Nat → Option Node} {nodes : List Node} (hc : CertOk rom sp get nodes) {n0 : Node}
+    (hn0 : n0 ∈ nodes)
     {byte : BitVec 8} (hA0 : Approx byte n0.st (laneOf (specAfter pre) i)) {m0 : Mon}
     (hm0 : n0.Holds m0) (hv : ChipValid sp ins (specAfter pre) i) (τ : Nat) :
     ∃ L, (rtlRunN ins (rtlAfter pre) τ).regs.bvs 72 (laneReg i) = packLane L ∧
-      ∃ n ∈ cert.toList, (∃ b, Approx b n.st L) ∧
-        n.Holds (chipMon rom sp ins (specAfter pre) i m0 τ) :=
+      ∃ n ∈ nodes, n.Desc L
+        (chipMon rom sp ins (specAfter pre) i m0 τ) :=
   ⟨_, rtl_lane_reg pre ins i τ,
     chip_cert_sound i ins hrun _ hen hrom hc hn0 hA0 hm0 hv τ⟩
 
 /-- **The edge schedule on the RTL's pins, any lane.** After any prefix from reset, every change of
     an RTL output pin (`{uio_out, uo_out}` bit `p`, or `uio_oe` bit `p - 8`) routed from lane `i`
     between run-mode cycles `τ` and `τ + 1` comes from a pin write lane `i` issued at `τ`, at a
-    certificate node whose intervals contain the write's segment offset and gap. -/
+    certificate node whose intervals contain the write's segment offset and gap. As in
+    `RtlLaneIsolation`, the 10BASE-T serializer is disabled after the prefix (`ethOffAfter`): while
+    it runs a frame it, not the lane, owns the lane's TX pins. -/
 theorem rtl_sched_edge (i : Fin 4) (pre : List (BitVec 8 × BitVec 8))
     (ins : Nat → BitVec 8 × BitVec 8) (hrun : ∀ k, runMode (ins k).1)
+    (hoff : ethOffAfter pre)
     (hen : enOf (specAfter pre) i = true)
     {rom : BitVec 6 → BitVec 16} (hrom : readIMem (imemOf (specAfter pre) i) = rom) {sp : Spec}
-    {cert : Array Node} (hc : checkCert rom sp cert = true) {n0 : Node} (hn0 : n0 ∈ cert.toList)
+    {get : Nat → Option Node} {nodes : List Node} (hc : CertOk rom sp get nodes) {n0 : Node}
+    (hn0 : n0 ∈ nodes)
     {byte : BitVec 8} (hA0 : Approx byte n0.st (laneOf (specAfter pre) i)) {m0 : Mon}
     (hm0 : n0.Holds m0) (hv : ChipValid sp ins (specAfter pre) i) (p : Nat) (hp : p < 16)
     (hsrc : (selEntry (specAfter pre).outSel64 p).toNat / 4 = i.val) (τ : Nat)
@@ -173,11 +180,11 @@ theorem rtl_sched_edge (i : Fin 4) (pre : List (BitVec 8 × BitVec 8))
     BitVec.extractLsb' 46 8 ((rtlRunN ins (rtlAfter pre) τ).regs.bvs 72 (laneReg i)) = 0#8 ∧
     isWrite (rom (BitVec.extractLsb' 0 6 ((rtlRunN ins (rtlAfter pre) τ).regs.bvs 72 (laneReg i)))) =
       true ∧
-    ∃ n ∈ cert.toList,
+    ∃ n ∈ nodes,
       n.st.pc = BitVec.extractLsb' 0 6 ((rtlRunN ins (rtlAfter pre) τ).regs.bvs 72 (laneReg i)) ∧
       n.st.delay = 0#8 ∧ n.Holds (chipMon rom sp ins (specAfter pre) i m0 τ) := by
-  obtain ⟨o1, e1⟩ := rtl_pins pre ins hrun (τ + 1)
-  obtain ⟨o0, e0⟩ := rtl_pins pre ins hrun τ
+  obtain ⟨o1, e1⟩ := rtl_pins pre ins hrun hoff (τ + 1)
+  obtain ⟨o0, e0⟩ := rtl_pins pre ins hrun hoff τ
   rw [o1, o0, e1, e0] at hch
   have := chip_sched_edge i ins hrun _ hen hrom hc hn0 hA0 hm0 hv p hp hsrc τ hch
   rw [rtl_lane_reg, lane_pc, lane_delay]

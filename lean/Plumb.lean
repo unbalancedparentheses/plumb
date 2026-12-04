@@ -53,3 +53,4 @@ import Plumb.Timing.Chip
 import Plumb.Timing.Sched
 import Plumb.Timing.SchedBuild
 import Plumb.Timing.SchedChip
+import Plumb.Timing.SchedKernel

@@ -276,4 +276,56 @@ def analyzeProgram (rom : BitVec 6 → BitVec 16) (sp : Spec) (cap : Nat := 2000
   if checkProgram rom sp cert then return cert
   else throw "internal: the certificate was rejected by checkProgram"
 
+/-- Merge chains of pending-delay nodes into run nodes (`Node.run`): a node with a pending delay
+    whose only successor `w` has a pending delay, no other predecessor, and the next cycle's
+    intervals, absorbs `w`. Shrinks the certificate by up to the delay lengths, for the kernel
+    (`SchedKernel`); `checkProgram` still decides whether the result is closed. -/
+instance : Inhabited Node := ⟨{ st := resetA, tag := none, lo := 0, hi := 0, glo := 0, ghi := 0, succ := [] }⟩
+
+def compressRuns (cert : Array Node) : Array Node := Id.run do
+  let n := cert.size
+  let mut indeg : Array Nat := Array.replicate n 0
+  for c in cert do
+    for j in c.succ do
+      if j < n then indeg := indeg.set! j (indeg[j]! + 1)
+  -- `next u = some w`: `w` continues `u`'s run
+  let next (u : Nat) : Option Nat :=
+    let c := cert[u]!
+    match c.succ with
+    | [w] =>
+      let d := cert[w]!
+      if w != u && w != 0 && indeg[w]! == 1 && c.st.delay != 0#8 && d.st.delay != 0#8 &&
+          d.st.delay.toNat + 1 == c.st.delay.toNat && d.st.pc == c.st.pc && d.tag == c.tag &&
+          d.lo == c.lo + 1 && d.hi == c.hi + 1 && d.glo == c.glo + 1 && d.ghi == c.ghi + 1 &&
+          d.run == 0 && c.run == 0
+      then some w else none
+    | _ => none
+  let mut member : Array Bool := Array.replicate n false
+  for u in [0:n] do
+    match next u with
+    | some w => member := member.set! w true
+    | none => pure ()
+  -- new numbering of the run heads
+  let mut ren : Array Nat := Array.replicate n 0
+  let mut k := 0
+  for u in [0:n] do
+    if !member[u]! then
+      ren := ren.set! u k
+      k := k + 1
+  let mut out : Array Node := #[]
+  for u in [0:n] do
+    if !member[u]! then
+      -- follow the run
+      let mut last := u
+      let mut r := 0
+      let mut fuel := 256
+      while fuel > 0 do
+        fuel := fuel - 1
+        match next last with
+        | some w => last := w; r := r + 1
+        | none => fuel := 0
+      let c := cert[u]!
+      out := out.push { c with run := r, succ := cert[last]!.succ.map (fun j => ren[j]!) }
+  return out
+
 end Plumb.Timing

@@ -1,6 +1,6 @@
-.PHONY: census jitter-sweep jitter-report sigrok-check mutants all lean emit sync-src smoke verify-asm timing-check check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat routed-equiv routed-equiv-mutants gl-timed gl-timed-full formal synth-ihp verify-playground submission-check fpga-ulx3s fpga-tn20k clean
+.PHONY: census jitter-sweep jitter-report sigrok-check mutants all lean emit sync-src smoke verify-asm timing-check timing-kernel check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat routed-equiv routed-equiv-mutants gl-timed gl-timed-full formal synth-ihp verify-playground submission-check fpga-ulx3s fpga-tn20k clean
 
-all: lean emit sync-src smoke verify-asm timing-check check-sorry test test-icarus fuzz-100k yosys-sat gate-sim formal
+all: lean emit sync-src smoke verify-asm timing-check timing-kernel check-sorry test test-icarus fuzz-100k yosys-sat gate-sim formal
 
 lean:
 	lake build Plumb plumb-emit plumb-golden plumb-smoke plumb-firmware plumb-timing
@@ -24,6 +24,18 @@ verify-asm:
 timing-check:
 	lake build plumb-timing
 	python3 scripts/timing_check.py
+	python3 scripts/gen_sched_certs.py --check
+
+# Kernel-checked edge-schedule certificates of every shipped program (lean/Plumb/Timing/Certs/,
+# `decide +kernel`, no compiled code trusted). Heavy: about 2.3 CPU-hours, run in parallel by lake.
+timing-kernel:
+	@mkdir -p build
+	lake build Plumb.Timing.CertsAudit 2>&1 | tee build/certs_audit.txt | grep -E "depends on axioms|error"
+	@if grep -qE 'sorryAx|ofReduceBool|error' build/certs_audit.txt; then \
+		echo "ERROR: a certificate failed or depends on more than the standard axioms"; exit 1; \
+	else \
+		echo "PASS: every shipped program's certificate is checked by the kernel."; \
+	fi
 
 check-sorry:
 	@mkdir -p build

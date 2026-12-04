@@ -307,7 +307,9 @@ locally. Every abstract successor (`asucc`: both sides of a branch on an unknown
 release of a wait, byte and empty for `HOST_RX`) must be covered by a listed successor. The
 intervals must advance exactly as the monitor does. A loop that never passes a stop would need
 `hi` to grow for ever, so no certificate exists: data-dependent loops are rejected, not
-approximated. `checkProgram` adds that node 0 covers the reset state. The certificate is built
+approximated. `checkProgram` adds that node 0 covers the reset state. A node may also stand for
+a run of consecutive pending-delay cycles (`Node.run`, at most the delay, so no instruction issues
+inside it), which keeps a long `NOP` loop to one node per iteration. The certificate is built
 by an unverified exploration (`SchedBuild.buildCert`: joins states with the same segment, `pc`,
 `delay` and registers, then labels the intervals in topological order), and only the checker is
 trusted.
@@ -320,7 +322,9 @@ trusted.
 | `clock_bounded` | The lane issues a stop at least every `maxHi cert` cycles: no unbounded loop between waits. |
 | `cert_from_reset` | `checkProgram rom sp cert = true` → all three, from the lane's reset state. |
 | `chip_cert_sound`, `chip_sched_edge` | The same for **any lane `i`** of `chipRun` in run mode, on the physical pins the output crossbar routes from lane `i` (value, and `uio_oe` for `uio` pins). The other three lanes' programs and states are arbitrary (`lane_trajectory`, `pin_from_lane`). |
-| `rtl_cert_sound`, `rtl_sched_edge` | The same on the `PlumbCore` design after any prefix from reset: the RTL register `lane{i}_st`, and `{uio_out, uo_out}` bit `p` / `uio_oe` (`rtl_lane_reg`, `rtl_pins`). |
+| `rtl_cert_sound`, `rtl_sched_edge` | The same on the `PlumbCore` design after any prefix from reset: the RTL register `lane{i}_st`, and `{uio_out, uo_out}` bit `p` / `uio_oe` (`rtl_lane_reg`, `rtl_pins`). `rtl_sched_edge` assumes the 10BASE-T serializer is disabled after the prefix (`ethOffAfter`, as in `RtlLaneIsolation`): during a serializer frame the serializer, not the lane, drives that lane's TX pins. |
+| `cert_soundG`, `sched_edgeG`, `cert_from_resetG` | The same for a certificate in any representation (`CertOk`, `ProgramOk`: a node list and a successor lookup); the chip and RTL theorems take this form. |
+| `Certs.<Program>.check`, `.ok` | For each of the 22 shipped programs: `checkProgramC (romOf words) spec cert = true`, **evaluated by the kernel** (`decide +kernel`), and the resulting `ProgramOk`. |
 
 The only hypothesis on the environment is `ValidAssum` (`ChipValid` on the chip): the FIFO holds
 a byte whenever the lane issues `HOST_RX` at an address the contract lists in `valid`. It is
@@ -371,17 +375,52 @@ What this does **not** say:
 - Not across configuration-mode cycles (the host may rewrite instruction memory or soft-reset
   lanes), as in §1.1.
 - Digital and cycle-level only: no analog effects, pad delay, skew between pins or clock jitter.
-- The schedule of a given shipped program is established by the **compiled** checker (trusting the
-  Lean compiler and the `plumb-timing` driver), not by a kernel-checked theorem about that
-  program. The theorems above are kernel-checked for every program and certificate; the per-program
-  verdict `checkProgram rom sp cert = true` is computed by compiled code. The printed schedule is
-  read off the checked certificate, but the printing is not proved.
+- The printed schedules (`firmware/timing/schedules/`) come from the compiled `plumb-timing`, and
+  the printing is not proved. The verdict itself does not depend on compiled code (next paragraph).
 
-**Axioms.** The lane-level theorems (`asucc_sound`, `pins_hold`, `cert_sound`, `clock_bounded`,
-`sched_edge`, `cert_from_reset`) and the chip ones (`chip_cert_sound`, `chip_sched_edge`) use only
-`propext`, `Classical.choice`, `Quot.sound`. `rtl_cert_sound` and `rtl_sched_edge` also inherit the
-`bv_decide` axiom `Lean.ofReduceBool` through the whole-chip refinement `chip_refines` (via
-`rtl_lane_reg`, `rtl_pins`), like every `rtl_` theorem (`AxiomAudit.lean`, `make check-sorry`).
+**Kernel-checked verdicts** (`lean/Plumb/Timing/SchedKernel.lean`, `lean/Plumb/Timing/Certs/`).
+`make timing-check` is the fast path: the compiled checker. For a theorem that trusts no compiled
+code, `scripts/gen_sched_certs.py` writes each shipped program's certificate as Lean data (one
+natural number per node, in chunks of 64 so the kernel's list lookup stays short) and proves
+`checkProgramC … = true` by `decide +kernel`. A large certificate is split into parts of 8
+chunks, each its own module, so `lake` checks them in parallel (`checkProgramC_of_parts`).
+`make timing-kernel` (part of `make all`, not of CI's `make lean`) builds all of them and prints
+their axioms (`Plumb.Timing.CertsAudit`): about 2.3 CPU-hours of kernel time in all, 7.7 minutes
+on 32 cores. `make timing-check` checks the generated modules are up to date with the programs
+(`gen_sched_certs.py --check`). All 22 pass; none was too slow to include. Kernel time per program
+(sum over its parts, and the longest part, which bounds the wall time; measured with every module
+of every program building at once, so contended):
+
+| Program | Nodes | Parts | Kernel time, total (longest part) |
+| --- | ---: | ---: | ---: |
+| `UartRx` | 36 | 1 | 3 s (3 s) |
+| `ManchesterRx` | 39 | 1 | 5 s (5 s) |
+| `UartTx` | 42 | 1 | 3 s (3 s) |
+| `SpiMaster` | 59 | 1 | 6 s (6 s) |
+| `I2cMaster` | 118 | 1 | 10 s (10 s) |
+| `UsbLsRx` | 153 | 1 | 14 s (14 s) |
+| `UsbLsHid` | 177 | 1 | 11 s (11 s) |
+| `Eth10basetS0` | 182 | 1 | 15 s (15 s) |
+| `ManchesterTx` | 186 | 1 | 14 s (14 s) |
+| `Eth10basetS1` | 281 | 1 | 49 s (49 s) |
+| `Ws2812Tx` | 449 | 1 | 90 s (90 s) |
+| `Eth10basetRxBridge` | 452 | 1 | 99 s (99 s) |
+| `SwdHost` | 496 | 1 | 51 s (51 s) |
+| `Eth10basetStreamFcs` | 712 | 2 | 149 s (107 s) |
+| `Eth10basetFcs` | 961 | 2 | 207 s (137 s) |
+| `UsbLsTx` | 979 | 2 | 162 s (82 s) |
+| `UsbLsHid8Tx` | 1,066 | 3 | 199 s (110 s) |
+| `Can20Tx` | 1,167 | 3 | 338 s (224 s) |
+| `Eth10basetStreamTx` | 1,769 | 4 | 312 s (99 s) |
+| `MitmInjector` | 2,052 | 5 | 848 s (236 s) |
+| `OnewireMaster` | 4,527 | 9 | 2607 s (447 s) |
+| `Eth10basetTx` | 12,999 | 26 | 2992 s (270 s) |
+
+**Axioms.** Every theorem in this subsection, lane, chip and RTL, uses only `propext`,
+`Classical.choice`, `Quot.sound` (`AxiomAudit.lean`, `make check-sorry`), and every
+`Certs.<Program>.ok` only `propext`, `Quot.sound` (`CertsAudit.lean`, `make timing-kernel`). The
+RTL corollaries reach the RTL through `chip_refines`, which is now kernel-only, so they no longer
+depend on `Lean.ofReduceBool`. `decide +kernel` adds no axiom.
 
 ---
 

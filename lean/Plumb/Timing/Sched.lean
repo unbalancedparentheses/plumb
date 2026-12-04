@@ -62,28 +62,51 @@ open Plumb.Spec Plumb.Firmware
 
 /-! ## Order and forgetting on abstract states -/
 
-/-- `x ⊑ y`: `y` describes everything `x` describes. -/
+/-- `x ⊑ y`: `y` describes everything `x` describes. (Written with `Nat` equality tests rather
+    than `DecidableEq`, so the kernel evaluates it quickly: `Plumb.Timing.SchedKernel`.) -/
 def AVal.le : AVal → AVal → Bool
   | _, .top => true
-  | x, y => decide (x = y)
+  | .const u, .const v => u.toNat == v.toNat
+  | .rx k, .rx k' => k == k'
+  | _, _ => false
 
 def ABit.le : ABit → ABit → Bool
   | _, .top => true
-  | x, y => decide (x = y)
+  | .const u, .const v => u.toNat == v.toNat
+  | .rxBit k, .rxBit k' => k == k'
+  | _, _ => false
 
 theorem AVal.le_sound {byte : BitVec 8} {x y : AVal} {v : BitVec 8} (h : x.le y = true)
     (hx : x.Approx byte v) : y.Approx byte v := by
   cases y with
   | top => trivial
-  | const w => cases x <;> simp_all [AVal.le]
-  | rx k => cases x <;> simp_all [AVal.le]
+  | const w =>
+    cases x with
+    | const u =>
+      simp only [AVal.le, beq_iff_eq] at h
+      have : u = w := BitVec.eq_of_toNat_eq h
+      subst this; exact hx
+    | _ => simp [AVal.le] at h
+  | rx k =>
+    cases x with
+    | rx k' => simp only [AVal.le, beq_iff_eq] at h; subst h; exact hx
+    | _ => simp [AVal.le] at h
 
 theorem ABit.le_sound {byte : BitVec 8} {x y : ABit} {v : BitVec 1} (h : x.le y = true)
     (hx : x.Approx byte v) : y.Approx byte v := by
   cases y with
   | top => trivial
-  | const w => cases x <;> simp_all [ABit.le]
-  | rxBit k => cases x <;> simp_all [ABit.le]
+  | const w =>
+    cases x with
+    | const u =>
+      simp only [ABit.le, beq_iff_eq] at h
+      have : u = w := BitVec.eq_of_toNat_eq h
+      subst this; exact hx
+    | _ => simp [ABit.le] at h
+  | rxBit k =>
+    cases x with
+    | rxBit k' => simp only [ABit.le, beq_iff_eq] at h; subst h; exact hx
+    | _ => simp [ABit.le] at h
 
 /-- A property of the four indices of a 4-entry table. -/
 def all4 (f : BitVec 2 → Bool) : Bool := f 0#2 && f 1#2 && f 2#2 && f 3#2
@@ -831,7 +854,12 @@ def monRun (rom : BitVec 6 → BitVec 16) (sp : Spec) (inp : Nat → LaneIn) (s 
 /-! ## Certificates -/
 
 /-- One node: an abstract state, the segment it belongs to, the segment offsets `[lo, hi]` and
-    the gaps `[glo, ghi]` at which the lane can be in it, and candidate successor nodes. -/
+    the gaps `[glo, ghi]` at which the lane can be in it, and candidate successor nodes.
+
+    A node with `run = r > 0` stands for the `r + 1` consecutive cycles of a pending delay
+    (`Node.at n k`, `k ≤ r`: `delay - k`, intervals shifted by `k`), so a long `NOP` or `WAITR`
+    costs one node instead of one per cycle; it needs `r < delay`, so no instruction issues inside
+    the run. The compiled checker uses `run = 0` throughout; `SchedKernel` certificates use runs. -/
 structure Node where
   st   : AState
   tag  : Option (BitVec 6)
@@ -840,10 +868,47 @@ structure Node where
   glo  : Nat
   ghi  : Nat
   succ : List Nat
+  run  : Nat := 0
 
 /-- The node's tag and intervals describe the monitor. -/
 def Node.Holds (n : Node) (m : Mon) : Prop :=
   n.tag = m.tag ∧ n.lo ≤ m.c ∧ m.c ≤ n.hi ∧ n.glo ≤ m.g ∧ m.g ≤ n.ghi
+
+/-- Cycle `k` of a node's run: `k` fewer delay cycles pending, intervals `k` later. -/
+def Node.at (n : Node) (k : Nat) : Node :=
+  { n with st := { n.st with delay := n.st.delay - BitVec.ofNat 8 k },
+           lo := n.lo + k, hi := n.hi + k, glo := n.glo + k, ghi := n.ghi + k, run := 0 }
+
+theorem Node.at_zero_st (n : Node) : (n.at 0).st = n.st := by
+  simp [Node.at]
+
+theorem Node.at_zero_holds {n : Node} {m : Mon} : (n.at 0).Holds m ↔ n.Holds m := by
+  simp [Node.at, Node.Holds]
+
+theorem Node.at_pc (n : Node) (k : Nat) : (n.at k).st.pc = n.st.pc := rfl
+
+/-- A run is well formed: no instruction issues inside it. -/
+def Node.runOk (n : Node) : Bool := n.run == 0 || decide (n.run < n.st.delay.toNat)
+
+theorem Node.delay_at_ne {n : Node} (h : n.runOk = true) {k : Nat} (hk : k ≤ n.run)
+    (hr : 0 < n.run) : (n.at k).st.delay ≠ 0#8 := by
+  simp only [Node.runOk, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+  have hlt : n.run < n.st.delay.toNat := by omega
+  have hd := n.st.delay.isLt
+  simp only [Node.at]
+  intro he
+  have := congrArg BitVec.toNat he
+  simp only [BitVec.toNat_sub, BitVec.toNat_ofNat, BitVec.toNat_ofNat] at this
+  rw [Nat.mod_eq_of_lt (show k < 2 ^ 8 by omega)] at this
+  omega
+
+theorem Node.at_succ_st (n : Node) (k : Nat) :
+    { (n.at k).st with delay := (n.at k).st.delay - 1#8 } = (n.at (k + 1)).st := by
+  simp only [Node.at, AState.mk.injEq, and_true, true_and]
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_sub, BitVec.toNat_ofNat]
+  omega
+
 
 /-- The intervals of `n'` contain those of `n` advanced by one cycle, as `monNext` does. -/
 def edgeOk (rom : BitVec 6 → BitVec 16) (sp : Spec) (n n' : Node) : Bool :=
@@ -875,19 +940,39 @@ theorem edgeOk_sound {rom : BitVec 6 → BitVec 16} {sp : Spec} {n n' : Node} {m
       obtain ⟨⟨⟨⟨e, a1⟩, a2⟩, a3⟩, a4⟩ := h
       exact ⟨e.trans ht, by omega, by omega, by omega, by omega⟩
 
-/-- Node `n` is closed: every abstract successor is covered by a listed successor node, with
-    intervals and tag stepped. -/
-def nodeOk (rom : BitVec 6 → BitVec 16) (sp : Spec) (cert : Array Node) (n : Node) : Bool :=
-  match asucc rom sp.valid n.st with
+
+/-- Node `n` is closed: its run is well formed, and every abstract successor of the run's last
+    cycle is covered by a listed successor node (looked up with `get`), with intervals and tag
+    stepped. -/
+def nodeOkG (rom : BitVec 6 → BitVec 16) (sp : Spec) (get : Nat → Option Node) (n : Node) : Bool :=
+  n.runOk &&
+  let e := n.at n.run
+  match asucc rom sp.valid e.st with
   | none => false
   | some l => l.all fun a' => n.succ.any fun j =>
-      match cert[j]? with
-      | some n' => ALe a' n'.st && edgeOk rom sp n n'
+      match get j with
+      | some n' => ALe a' n'.st && edgeOk rom sp e n'
       | none => false
+
+/-- `nodeOkG` with the successors looked up in an array. -/
+def nodeOk (rom : BitVec 6 → BitVec 16) (sp : Spec) (cert : Array Node) (n : Node) : Bool :=
+  nodeOkG rom sp (fun j => cert[j]?) n
 
 /-- **The certificate checker.** Every node is closed. -/
 def checkCert (rom : BitVec 6 → BitVec 16) (sp : Spec) (cert : Array Node) : Bool :=
   cert.toList.all (nodeOk rom sp cert)
+
+/-- A closed certificate, in any representation: a node list `nodes`, every node closed for the
+    successor lookup `get`, and `get` only returns nodes of the list. `checkCert` establishes it for
+    an array (`checkCert_ok`); `Plumb.Timing.SchedKernel` for a chunked list the kernel can index
+    quickly. -/
+def CertOk (rom : BitVec 6 → BitVec 16) (sp : Spec) (get : Nat → Option Node) (nodes : List Node) :
+    Prop :=
+  nodes.all (nodeOkG rom sp get) = true ∧ ∀ j n', get j = some n' → n' ∈ nodes
+
+theorem checkCert_ok {rom : BitVec 6 → BitVec 16} {sp : Spec} {cert : Array Node}
+    (h : checkCert rom sp cert = true) : CertOk rom sp (fun j => cert[j]?) cert.toList :=
+  ⟨h, fun _ _ hj => Array.mem_toList_iff.mpr (Array.mem_of_getElem? hj)⟩
 
 /-- The FIFO assumption: whenever the lane issues the instruction at an address in `sp.valid`
     (a `HOST_RX`), the FIFO holds a byte. Vacuous for `sp.valid = []`. -/
@@ -896,52 +981,93 @@ def ValidAssum (rom : BitVec 6 → BitVec 16) (sp : Spec) (inp : Nat → LaneIn)
   ∀ τ, (runF rom inp s τ).delay = 0#8 → sp.valid.contains (runF rom inp s τ).pc = true →
     (inp τ).hostRxVld = 1#1
 
-/-- **Certificate soundness, for every program.** If `checkCert rom sp cert = true` and the start
-    state `s` is described by node `n0` whose intervals and tag describe the start monitor `m0`,
-    then on **every** cycle `τ`, for every input sequence satisfying `ValidAssum`, some node
+/-- Node `n` describes lane state `s` and monitor `m`: on some cycle `k` of its run. -/
+def Node.Desc (n : Node) (s : LaneState) (m : Mon) : Prop :=
+  ∃ k ≤ n.run, (∃ b, Approx b (n.at k).st s) ∧ (n.at k).Holds m
+
+theorem Node.desc_of {n : Node} {s : LaneState} {m : Mon} {b : BitVec 8} (hA : Approx b n.st s)
+    (hm : n.Holds m) : n.Desc s m :=
+  ⟨0, Nat.zero_le _, ⟨b, by rw [Node.at_zero_st]; exact hA⟩, Node.at_zero_holds.mpr hm⟩
+
+/-- **Certificate soundness, for every program.** If the certificate is closed (`CertOk`) and the
+    start state `s` is described by node `n0` whose intervals and tag describe the start monitor
+    `m0`, then on **every** cycle `τ`, for every input sequence satisfying `ValidAssum`, some node
     describes the lane state `runF rom inp s τ` and the monitor `monRun … τ`. -/
+theorem cert_soundG {rom : BitVec 6 → BitVec 16} {sp : Spec} {get : Nat → Option Node}
+    {nodes : List Node} (hc : CertOk rom sp get nodes) {n0 : Node} (hn0 : n0 ∈ nodes)
+    {s : LaneState} {byte : BitVec 8} (hA0 : Approx byte n0.st s) {m0 : Mon} (hm0 : n0.Holds m0)
+    {inp : Nat → LaneIn} (hv : ValidAssum rom sp inp s) :
+    ∀ τ, ∃ n ∈ nodes, n.Desc (runF rom inp s τ) (monRun rom sp inp s m0 τ) := by
+  intro τ
+  induction τ with
+  | zero => exact ⟨n0, hn0, Node.desc_of hA0 hm0⟩
+  | succ τ ih =>
+    obtain ⟨n, hn, k, hk, ⟨b, hA⟩, hm⟩ := ih
+    have hok : nodeOkG rom sp get n = true := List.all_eq_true.mp hc.1 n hn
+    unfold nodeOkG at hok
+    simp only [Bool.and_eq_true] at hok
+    obtain ⟨hrun, hok⟩ := hok
+    rcases Nat.lt_or_ge k n.run with hlt | hge
+    · -- inside the run: one more delay cycle, same node
+      have hne : (n.at k).st.delay ≠ 0#8 := Node.delay_at_ne hrun hk (by omega)
+      have hl : asucc rom sp.valid (n.at k).st =
+          some [{ (n.at k).st with delay := (n.at k).st.delay - 1#8 }] := by
+        unfold asucc astep
+        simp [hne]
+      obtain ⟨a', ha', b', hA'⟩ := asucc_sound (i := inp τ) hl hA (fun hd hc' => hv τ hd hc')
+      rw [List.mem_singleton] at ha'
+      subst ha'
+      refine ⟨n, hn, k + 1, hlt, ⟨b', ?_⟩, ?_⟩
+      · rw [runF_succ', ← Node.at_succ_st]; exact hA'
+      · have hd : (runF rom inp s τ).delay ≠ 0#8 := by rw [hA.delay]; exact hne
+        obtain ⟨ht, h1, h2, h3, h4⟩ := hm
+        simp only [monRun, monNext]
+        have : ((runF rom inp s τ).delay == 0#8) = false := by simpa using hd
+        simp only [this, Bool.false_and, Bool.false_eq_true, if_false]
+        simp only [Node.at, Node.Holds] at ht h1 h2 h3 h4 ⊢
+        exact ⟨ht, by omega, by omega, by omega, by omega⟩
+    · -- the run's last cycle: step through the certificate edges
+      have hkr : k = n.run := by omega
+      subst hkr
+      split at hok
+      · simp at hok
+      rename_i l hl
+      obtain ⟨a', ha', b', hA'⟩ := asucc_sound (i := inp τ) hl hA (fun hd hc' => hv τ hd hc')
+      have hany := List.all_eq_true.mp hok a' ha'
+      obtain ⟨j, -, hj⟩ := List.any_eq_true.mp hany
+      split at hj
+      · rename_i n' hn'
+        simp only [Bool.and_eq_true] at hj
+        refine ⟨n', hc.2 j n' hn', Node.desc_of (b := b') ?_ ?_⟩
+        · rw [runF_succ']; exact approx_mono hj.1 hA'
+        · have he := edgeOk_sound hj.2 hm
+          simp only [monRun]
+          rw [hA.pc, hA.delay]
+          exact he
+      · simp at hj
+
+/-- The array version (`run = 0` or not). -/
 theorem cert_sound {rom : BitVec 6 → BitVec 16} {sp : Spec} {cert : Array Node}
     (hc : checkCert rom sp cert = true) {n0 : Node} (hn0 : n0 ∈ cert.toList)
     {s : LaneState} {byte : BitVec 8} (hA0 : Approx byte n0.st s) {m0 : Mon} (hm0 : n0.Holds m0)
     {inp : Nat → LaneIn} (hv : ValidAssum rom sp inp s) :
-    ∀ τ, ∃ n ∈ cert.toList, (∃ b, Approx b n.st (runF rom inp s τ)) ∧
-      n.Holds (monRun rom sp inp s m0 τ) := by
-  intro τ
-  induction τ with
-  | zero => exact ⟨n0, hn0, ⟨byte, hA0⟩, hm0⟩
-  | succ τ ih =>
-    obtain ⟨n, hn, ⟨b, hA⟩, hm⟩ := ih
-    have hok : nodeOk rom sp cert n = true := List.all_eq_true.mp hc n hn
-    unfold nodeOk at hok
-    split at hok
-    · simp at hok
-    rename_i l hl
-    obtain ⟨a', ha', b', hA'⟩ := asucc_sound (i := inp τ) hl hA (fun hd hc' => hv τ hd hc')
-    have hany := List.all_eq_true.mp hok a' ha'
-    obtain ⟨j, -, hj⟩ := List.any_eq_true.mp hany
-    split at hj
-    · rename_i n' hn'
-      simp only [Bool.and_eq_true] at hj
-      refine ⟨n', ?_, ⟨b', ?_⟩, ?_⟩
-      · exact Array.mem_toList_iff.mpr (Array.mem_of_getElem? hn')
-      · rw [runF_succ']; exact approx_mono hj.1 hA'
-      · have he := edgeOk_sound hj.2 hm
-        simp only [monRun]
-        rw [hA.pc, hA.delay]
-        exact he
-    · simp at hj
+    ∀ τ, ∃ n ∈ cert.toList, n.Desc (runF rom inp s τ) (monRun rom sp inp s m0 τ) :=
+  cert_soundG (checkCert_ok hc) hn0 hA0 hm0 hv
 
 /-- The largest segment offset any node allows. -/
-def maxHi (cert : Array Node) : Nat := cert.toList.foldl (fun m n => max m n.hi) 0
+def maxHiL (nodes : List Node) : Nat := nodes.foldl (fun m n => max m (n.hi + n.run)) 0
 
-theorem le_foldl_max (l : List Node) (m0 : Nat) : m0 ≤ l.foldl (fun m n => max m n.hi) m0 := by
+/-- `maxHiL` of an array. -/
+def maxHi (cert : Array Node) : Nat := maxHiL cert.toList
+
+theorem le_foldl_max (l : List Node) (m0 : Nat) :
+    m0 ≤ l.foldl (fun m n => max m (n.hi + n.run)) m0 := by
   induction l generalizing m0 with
   | nil => exact Nat.le_refl _
   | cons x xs ih => exact Nat.le_trans (Nat.le_max_left _ _) (ih _)
 
-theorem hi_le_maxHi {cert : Array Node} {n : Node} (hn : n ∈ cert.toList) : n.hi ≤ maxHi cert := by
-  unfold maxHi
-  generalize cert.toList = l at hn
+theorem hi_le_maxHiL {l : List Node} {n : Node} (hn : n ∈ l) : n.hi + n.run ≤ maxHiL l := by
+  unfold maxHiL
   induction l with
   | nil => simp at hn
   | cons x xs ih =>
@@ -953,41 +1079,71 @@ theorem hi_le_maxHi {cert : Array Node} {n : Node} (hn : n ∈ cert.toList) : n.
         clear ih this h
         generalize xs = ys
         have key : ∀ (ys : List Node) (a b : Nat), a ≤ b →
-            ys.foldl (fun m n => max m n.hi) a ≤ ys.foldl (fun m n => max m n.hi) b := by
+            ys.foldl (fun m n => max m (n.hi + n.run)) a ≤
+              ys.foldl (fun m n => max m (n.hi + n.run)) b := by
           intro ys
           induction ys with
           | nil => intro a b h; exact h
           | cons y ys ihy =>
             intro a b h
-            exact ihy _ _ (by show max a y.hi ≤ max b y.hi; omega)
+            exact ihy _ _ (by show max a (y.hi + y.run) ≤ max b (y.hi + y.run); omega)
         exact key ys 0 _ (Nat.zero_le _))
 
-/-- **No unbounded loop between waits.** Under `cert_sound`'s hypotheses the segment offset
-    never exceeds `maxHi cert`: the lane issues a stop instruction (a wait, a `HOST_RX`, a listed
-    head) at least once every `maxHi cert` cycles, on every input. -/
+theorem hi_le_maxHi {cert : Array Node} {n : Node} (hn : n ∈ cert.toList) :
+    n.hi + n.run ≤ maxHi cert :=
+  hi_le_maxHiL hn
+
+/-- **No unbounded loop between waits.** Under `cert_soundG`'s hypotheses the segment offset
+    never exceeds `maxHiL nodes`: the lane issues a stop instruction (a wait, a `HOST_RX`, a halt, a
+    listed head) at least once every `maxHiL nodes` cycles, on every input. -/
+theorem clock_boundedG {rom : BitVec 6 → BitVec 16} {sp : Spec} {get : Nat → Option Node}
+    {nodes : List Node} (hc : CertOk rom sp get nodes) {n0 : Node} (hn0 : n0 ∈ nodes)
+    {s : LaneState} {byte : BitVec 8} (hA0 : Approx byte n0.st s) {m0 : Mon} (hm0 : n0.Holds m0)
+    {inp : Nat → LaneIn} (hv : ValidAssum rom sp inp s) (τ : Nat) :
+    (monRun rom sp inp s m0 τ).c ≤ maxHiL nodes := by
+  obtain ⟨n, hn, k, hk, -, hm⟩ := cert_soundG hc hn0 hA0 hm0 hv τ
+  have := hi_le_maxHiL hn
+  have h2 := hm.2.2.1
+  simp only [Node.at] at h2
+  omega
+
 theorem clock_bounded {rom : BitVec 6 → BitVec 16} {sp : Spec} {cert : Array Node}
     (hc : checkCert rom sp cert = true) {n0 : Node} (hn0 : n0 ∈ cert.toList)
     {s : LaneState} {byte : BitVec 8} (hA0 : Approx byte n0.st s) {m0 : Mon} (hm0 : n0.Holds m0)
     {inp : Nat → LaneIn} (hv : ValidAssum rom sp inp s) (τ : Nat) :
-    (monRun rom sp inp s m0 τ).c ≤ maxHi cert := by
-  obtain ⟨n, hn, -, hm⟩ := cert_sound hc hn0 hA0 hm0 hv τ
-  exact Nat.le_trans hm.2.2.1 (hi_le_maxHi hn)
+    (monRun rom sp inp s m0 τ).c ≤ maxHi cert :=
+  clock_boundedG (checkCert_ok hc) hn0 hA0 hm0 hv τ
 
-/-- **The edge schedule, for every program.** Under `cert_sound`'s hypotheses: if the lane's
+/-- A node describing a state with no pending delay is at the start of its run, so the node
+    itself describes it. -/
+theorem Node.desc_delay0 {n : Node} (hr : n.runOk = true) {s : LaneState} {m : Mon}
+    (hd : n.Desc s m) (h0 : s.delay = 0#8) :
+    n.st.pc = s.pc ∧ n.st.delay = 0#8 ∧ n.Holds m := by
+  obtain ⟨k, hk, ⟨b, hA⟩, hm⟩ := hd
+  have hz : (n.at k).st.delay = 0#8 := hA.delay.symm.trans h0
+  have hk0 : k = 0 := by
+    rcases Nat.eq_zero_or_pos n.run with h | h
+    · omega
+    · exact absurd hz (Node.delay_at_ne hr hk h)
+  subst hk0
+  rw [Node.at_zero_st] at hA hz
+  exact ⟨hA.pc.symm, hz, Node.at_zero_holds.mp hm⟩
+
+/-- **The edge schedule, for every program.** Under `cert_soundG`'s hypotheses: if the lane's
     output pins or output enables change between cycle `τ` and `τ + 1`, then at `τ` the lane issued
     a pin write (`SETPIN` / `SETOE` / `OUTBIT` / `HOST_IO` sub 3) at its `pc`, and some node at that
     address with no pending delay has the segment's tag, an interval `[lo, hi]` containing the
     write's segment offset `c` and an interval `[glo, ghi]` containing the gap `g` since the
     previous write (or the segment start). Every edge the lane drives is emitted at a scheduled
     offset; when `lo = hi` that offset is exact. -/
-theorem sched_edge {rom : BitVec 6 → BitVec 16} {sp : Spec} {cert : Array Node}
-    (hc : checkCert rom sp cert = true) {n0 : Node} (hn0 : n0 ∈ cert.toList)
+theorem sched_edgeG {rom : BitVec 6 → BitVec 16} {sp : Spec} {get : Nat → Option Node}
+    {nodes : List Node} (hc : CertOk rom sp get nodes) {n0 : Node} (hn0 : n0 ∈ nodes)
     {s : LaneState} {byte : BitVec 8} (hA0 : Approx byte n0.st s) {m0 : Mon} (hm0 : n0.Holds m0)
     {inp : Nat → LaneIn} (hv : ValidAssum rom sp inp s) (τ : Nat)
     (hch : (runF rom inp s (τ + 1)).outPin ≠ (runF rom inp s τ).outPin ∨
       (runF rom inp s (τ + 1)).outOe ≠ (runF rom inp s τ).outOe) :
     (runF rom inp s τ).delay = 0#8 ∧ isWrite (rom (runF rom inp s τ).pc) = true ∧
-    ∃ n ∈ cert.toList, n.st.pc = (runF rom inp s τ).pc ∧ n.st.delay = 0#8 ∧
+    ∃ n ∈ nodes, n.st.pc = (runF rom inp s τ).pc ∧ n.st.delay = 0#8 ∧
       n.Holds (monRun rom sp inp s m0 τ) := by
   have hw : (runF rom inp s τ).delay = 0#8 ∧ isWrite (rom (runF rom inp s τ).pc) = true := by
     refine Classical.byContradiction fun hn => ?_
@@ -996,8 +1152,24 @@ theorem sched_edge {rom : BitVec 6 → BitVec 16} {sp : Spec} {cert : Array Node
     rcases hch with h | h
     · exact h this.1
     · exact h this.2
-  obtain ⟨n, hn, ⟨b, hA⟩, hm⟩ := cert_sound hc hn0 hA0 hm0 hv τ
-  exact ⟨hw.1, hw.2, n, hn, hA.pc.symm, hA.delay.symm.trans hw.1, hm⟩
+  obtain ⟨n, hn, hd⟩ := cert_soundG hc hn0 hA0 hm0 hv τ
+  have hr : n.runOk = true := by
+    have := List.all_eq_true.mp hc.1 n hn
+    unfold nodeOkG at this
+    simp only [Bool.and_eq_true] at this
+    exact this.1
+  exact ⟨hw.1, hw.2, n, hn, Node.desc_delay0 hr hd hw.1⟩
+
+theorem sched_edge {rom : BitVec 6 → BitVec 16} {sp : Spec} {cert : Array Node}
+    (hc : checkCert rom sp cert = true) {n0 : Node} (hn0 : n0 ∈ cert.toList)
+    {s : LaneState} {byte : BitVec 8} (hA0 : Approx byte n0.st s) {m0 : Mon} (hm0 : n0.Holds m0)
+    {inp : Nat → LaneIn} (hv : ValidAssum rom sp inp s) (τ : Nat)
+    (hch : (runF rom inp s (τ + 1)).outPin ≠ (runF rom inp s τ).outPin ∨
+      (runF rom inp s (τ + 1)).outOe ≠ (runF rom inp s τ).outOe) :
+    (runF rom inp s τ).delay = 0#8 ∧ isWrite (rom (runF rom inp s τ).pc) = true ∧
+    ∃ n ∈ cert.toList, n.st.pc = (runF rom inp s τ).pc ∧ n.st.delay = 0#8 ∧
+      n.Holds (monRun rom sp inp s m0 τ) :=
+  sched_edgeG (checkCert_ok hc) hn0 hA0 hm0 hv τ hch
 
 /-! ## From reset -/
 
@@ -1013,46 +1185,78 @@ theorem approx_reset (byte : BitVec 8) : Approx byte resetA ({} : LaneState) := 
 /-- The start monitor: no segment yet, clocks at 0. -/
 def mon0 : Mon := ⟨none, 0, 0⟩
 
+/-- Node `n0` describes the reset state with the start monitor. -/
+def startOk (n0 : Node) : Bool :=
+  ALe resetA n0.st && n0.tag == none && n0.lo == 0 && n0.glo == 0
+
+theorem startOk_sound {n0 : Node} (h : startOk n0 = true) :
+    Approx 0#8 n0.st ({} : LaneState) ∧ n0.Holds mon0 := by
+  simp only [startOk, Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨⟨hle, ht⟩, hlo⟩, hglo⟩ := h
+  exact ⟨approx_mono hle (approx_reset 0#8), ⟨ht, by simp [mon0, hlo], by simp [mon0],
+    by simp [mon0, hglo], by simp [mon0]⟩⟩
+
+/-- A certificate for a program started from reset, in any representation: closed, with a node
+    describing the reset state and the start monitor. -/
+def ProgramOk (rom : BitVec 6 → BitVec 16) (sp : Spec) (get : Nat → Option Node)
+    (nodes : List Node) : Prop :=
+  CertOk rom sp get nodes ∧ ∃ n0 ∈ nodes, Approx 0#8 n0.st ({} : LaneState) ∧ n0.Holds mon0
+
 /-- A certificate for a program started from reset: closed, and node 0 is the reset state with
     the start monitor. -/
 def checkProgram (rom : BitVec 6 → BitVec 16) (sp : Spec) (cert : Array Node) : Bool :=
   checkCert rom sp cert &&
     match cert[0]? with
-    | some n0 => ALe resetA n0.st && n0.tag == none && n0.lo == 0 && n0.glo == 0
+    | some n0 => startOk n0
     | none => false
+
+theorem checkProgram_ok {rom : BitVec 6 → BitVec 16} {sp : Spec} {cert : Array Node}
+    (h : checkProgram rom sp cert = true) : ProgramOk rom sp (fun j => cert[j]?) cert.toList := by
+  unfold checkProgram at h
+  simp only [Bool.and_eq_true] at h
+  refine ⟨checkCert_ok h.1, ?_⟩
+  have h2 := h.2
+  split at h2
+  · rename_i n0 hn0
+    exact ⟨n0, Array.mem_toList_iff.mpr (Array.mem_of_getElem? hn0), startOk_sound h2⟩
+  · simp at h2
 
 theorem checkProgram_start {rom : BitVec 6 → BitVec 16} {sp : Spec} {cert : Array Node}
     (h : checkProgram rom sp cert = true) :
     checkCert rom sp cert = true ∧ ∃ n0 ∈ cert.toList, Approx 0#8 n0.st ({} : LaneState) ∧
-      n0.Holds mon0 := by
-  unfold checkProgram at h
-  simp only [Bool.and_eq_true] at h
-  refine ⟨h.1, ?_⟩
-  have h2 := h.2
-  split at h2
-  · rename_i n0 hn0
-    simp only [Bool.and_eq_true, beq_iff_eq] at h2
-    obtain ⟨⟨⟨hle, ht⟩, hlo⟩, hglo⟩ := h2
-    exact ⟨n0, Array.mem_toList_iff.mpr (Array.mem_of_getElem? hn0),
-      approx_mono hle (approx_reset 0#8), ⟨ht, by simp [mon0, hlo], by simp [mon0],
-        by simp [mon0, hglo], by simp [mon0]⟩⟩
-  · simp at h2
+      n0.Holds mon0 :=
+  ⟨by unfold checkProgram at h; simp only [Bool.and_eq_true] at h; exact h.1,
+   (checkProgram_ok h).2⟩
+
+/-- **From reset, any certificate representation.** If `ProgramOk rom sp get nodes`, a lane
+    running `rom` from its reset state satisfies `cert_soundG`, `sched_edgeG` and `clock_boundedG`
+    from cycle 0, with the start monitor `mon0`. -/
+theorem cert_from_resetG {rom : BitVec 6 → BitVec 16} {sp : Spec} {get : Nat → Option Node}
+    {nodes : List Node} (h : ProgramOk rom sp get nodes) {inp : Nat → LaneIn}
+    (hv : ValidAssum rom sp inp ({} : LaneState)) :
+    (∀ τ, ∃ n ∈ nodes, n.Desc (runF rom inp {} τ) (monRun rom sp inp {} mon0 τ)) ∧
+    (∀ τ, (runF rom inp {} (τ + 1)).outPin ≠ (runF rom inp {} τ).outPin ∨
+      (runF rom inp {} (τ + 1)).outOe ≠ (runF rom inp {} τ).outOe →
+      (runF rom inp {} τ).delay = 0#8 ∧ isWrite (rom (runF rom inp {} τ).pc) = true ∧
+      ∃ n ∈ nodes, n.st.pc = (runF rom inp {} τ).pc ∧ n.st.delay = 0#8 ∧
+        n.Holds (monRun rom sp inp {} mon0 τ)) ∧
+    (∀ τ, (monRun rom sp inp {} mon0 τ).c ≤ maxHiL nodes) := by
+  obtain ⟨hc, n0, hn0, hA0, hm0⟩ := h
+  exact ⟨cert_soundG hc hn0 hA0 hm0 hv, fun τ hch => sched_edgeG hc hn0 hA0 hm0 hv τ hch,
+    clock_boundedG hc hn0 hA0 hm0 hv⟩
 
 /-- **From reset.** If `checkProgram rom sp cert = true`, a lane running `rom` from its reset state
     satisfies `cert_sound` and `sched_edge` from cycle 0, with the start monitor `mon0`. -/
 theorem cert_from_reset {rom : BitVec 6 → BitVec 16} {sp : Spec} {cert : Array Node}
     (h : checkProgram rom sp cert = true) {inp : Nat → LaneIn}
     (hv : ValidAssum rom sp inp ({} : LaneState)) :
-    (∀ τ, ∃ n ∈ cert.toList, (∃ b, Approx b n.st (runF rom inp {} τ)) ∧
-      n.Holds (monRun rom sp inp {} mon0 τ)) ∧
+    (∀ τ, ∃ n ∈ cert.toList, n.Desc (runF rom inp {} τ) (monRun rom sp inp {} mon0 τ)) ∧
     (∀ τ, (runF rom inp {} (τ + 1)).outPin ≠ (runF rom inp {} τ).outPin ∨
       (runF rom inp {} (τ + 1)).outOe ≠ (runF rom inp {} τ).outOe →
       (runF rom inp {} τ).delay = 0#8 ∧ isWrite (rom (runF rom inp {} τ).pc) = true ∧
       ∃ n ∈ cert.toList, n.st.pc = (runF rom inp {} τ).pc ∧ n.st.delay = 0#8 ∧
         n.Holds (monRun rom sp inp {} mon0 τ)) ∧
-    (∀ τ, (monRun rom sp inp {} mon0 τ).c ≤ maxHi cert) := by
-  obtain ⟨hc, n0, hn0, hA0, hm0⟩ := checkProgram_start h
-  exact ⟨cert_sound hc hn0 hA0 hm0 hv, fun τ hch => sched_edge hc hn0 hA0 hm0 hv τ hch,
-    clock_bounded hc hn0 hA0 hm0 hv⟩
+    (∀ τ, (monRun rom sp inp {} mon0 τ).c ≤ maxHi cert) :=
+  cert_from_resetG (checkProgram_ok h) hv
 
 end Plumb.Timing
