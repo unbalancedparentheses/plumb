@@ -153,6 +153,27 @@ CHECKS += [
 ]
 
 
+# census fork C (single wire)
+CHECKS += [
+    Check("Stepper STEP/DIR, 5 up, 3 down, 2 up", "test_census_stepper_motor",
+          {"step": sig("uo0"), "dir": sig("uo1")}, "stepper_motor:step=p.step:dir=p.dir",
+          [r": 1 steps$", r": 2 steps$", r": 3 steps$", r": 4 steps$", r": 5 steps$", r": 4 steps$",
+           r": 3 steps$", r": 2 steps$", r": 3 steps$"], "step", 500, corrupt_offset=500,
+          note="10,000 steps/s, STEP high 5 us, DIR setup 5 us"),
+    Check("4-bit Gray encoder, 20 up, 7 down, 3 up", "test_census_graycode",
+          {f"d{k}": sig(f"uo{k}") for k in range(4)}, "graycode:d0=p.d0:d1=p.d1:d2=p.d2:d3=p.d3",
+          [rf"^graycode-1: {n}$" for n in list(range(21)) + list(range(19, 12, -1)) + [14, 15]],
+          "d0+d1", 1000, annotations="graycode=count:increment",
+          forbid=[r"^graycode-1: ([+-][02-9]|\+-|±)"],
+          note="one step per 20 us; every change is one line (the negative control flips two)"),
+    Check("Wiegand 26-bit (H10301, FC 123, card 4567)", "test_census_wiegand",
+          {"d0": sig("uio0"), "d1": sig("uio1")}, "wiegand:d0=p.d0:d1=p.d1:bitwidth_ms=1",
+          [r"^wiegand-1: 26 bits 10111101100010001110101110$"], "d0", 2500, corrupt_offset=5000,
+          annotations="wiegand=state", forbid=[r"invalid"],
+          note="open collector, pulses 50 us, interval 500 us"),
+]
+
+
 def run_segments(rows: List[Row]) -> List[List[Row]]:
     segs, cur = [], []
     for r in rows:
