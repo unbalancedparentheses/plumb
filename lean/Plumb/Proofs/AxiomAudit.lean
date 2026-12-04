@@ -53,6 +53,7 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Concrete.concrete_ws2812_compiles
 #print axioms Plumb.Concrete.concrete_ws2812_rom_exact
 #print axioms Plumb.Proofs.route16Expr_eq_spec
+#print axioms Plumb.Proofs.mux16Expr_eq_chain
 #print axioms Plumb.Proofs.route16_identity
 #print axioms Plumb.Proofs.setSel64_readback
 #print axioms Plumb.Proofs.eventXbarExpr_eq_spec
@@ -70,6 +71,7 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.stepRxFifo_cnt_le_4
 #print axioms Plumb.Proofs.stepRxFifo_fifo_ordering
 #print axioms Plumb.Proofs.laneStepExpr_eq_spec
+#print axioms Plumb.Proofs.laneStepExpr_eq_chain
 #print axioms Plumb.Proofs.plumbLaneMod_eq_spec
 #print axioms Plumb.Proofs.delay_preserves_state
 #print axioms Plumb.Proofs.uartTx_waveform_exact

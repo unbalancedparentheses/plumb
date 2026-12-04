@@ -290,6 +290,42 @@ private theorem laneStepPure_eq_spec
          simp only [packLane, sub9_borrow_eq_ult, bool_not_eq_zero_8, bool_not_eq_zero_4,
           djnz_pc_eq, codec_or_lo, codec_or_hi, codec_or_cond])
 
+/-- The tree opcode select (`opTree`, emitted into `PlumbLaneStep`) picks the same next state as
+    the original comparison chain (`opChain`), in every environment. -/
+theorem opTree_eq_chain (env : HEnv) (op : HExpr (.bv 4))
+    (x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 : HExpr (.bv 72)) :
+    (opTree op [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15]).eval env =
+      (opChain op [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15]).eval env := by
+  simp only [opTree, opChain, HExpr.eval_indexedMux, HExpr.priorityMux, List.foldr, HExpr.eval]
+  rcases BitLemmas.bv4_cases (op.eval env) with h | h | h | h | h | h | h | h |
+                h | h | h | h | h | h | h | h <;> simp only [h] <;> rfl
+
+/-- Two opcode selects that agree on every 16-entry table give lane next-state expressions that
+    agree in every environment. -/
+theorem laneStepExprWith_congr
+    (s1 s2 : HExpr (.bv 4) → List (HExpr (.bv 72)) → HExpr (.bv 72))
+    (h : ∀ (env : HEnv) (op : HExpr (.bv 4))
+      (x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 : HExpr (.bv 72)),
+      (s1 op [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15]).eval env =
+      (s2 op [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15]).eval env)
+    (env : HEnv) (en : HExpr .bit) (stateBits : HExpr (.bv 72)) (inst : HExpr (.bv 16))
+    (inPin evtIn : HExpr (.bv 4)) (hostRx : HExpr (.bv 8)) (hostRxVld : HExpr (.bv 1))
+    (crespBits : HExpr (.bv 18)) :
+    (laneStepExprWith s1 en stateBits inst inPin evtIn hostRx hostRxVld crespBits).eval env =
+      (laneStepExprWith s2 en stateBits inst inPin evtIn hostRx hostRxVld crespBits).eval env := by
+  unfold laneStepExprWith
+  simp only [HExpr.eval, h]
+
+/-- The emitted lane next state (`laneStepExpr`, tree opcode select) equals the original
+    comparison-chain version (`laneStepExprChain`) in every environment. -/
+theorem laneStepExpr_eq_chain (env : HEnv) (en : HExpr .bit) (stateBits : HExpr (.bv 72))
+    (inst : HExpr (.bv 16)) (inPin evtIn : HExpr (.bv 4)) (hostRx : HExpr (.bv 8))
+    (hostRxVld : HExpr (.bv 1)) (crespBits : HExpr (.bv 18)) :
+    (laneStepExpr en stateBits inst inPin evtIn hostRx hostRxVld crespBits).eval env =
+      (laneStepExprChain en stateBits inst inPin evtIn hostRx hostRxVld crespBits).eval env :=
+  laneStepExprWith_congr opTree opChain opTree_eq_chain env en stateBits inst inPin evtIn hostRx
+    hostRxVld crespBits
+
 /--
 **Master LambdaHDL Combinational Refinement Theorem (`laneStepExpr_eq_spec`)**:
 Proves `LambdaHDL`'s optimized `laneStepExpr.opt` (emitted directly to `PlumbLaneStep`)
@@ -308,8 +344,8 @@ theorem laneStepExpr_eq_spec (env : HEnv)
       stepLaneBits (en.eval env) (stateBits.eval env) (inst.eval env)
         (inPin.eval env) (evtIn.eval env) (hostRx.eval env)
         (hostRxVld.eval env) (crespBits.eval env) := by
-  rw [LambdaHDL.Proofs.eval_opt]
-  dsimp only [laneStepExpr, packLaneExpr, setBit4Expr, getBit4Expr,
+  rw [LambdaHDL.Proofs.eval_opt, laneStepExpr_eq_chain]
+  dsimp only [laneStepExprChain, laneStepExprWith, opChain, packLaneExpr, setBit4Expr, getBit4Expr,
               HExpr.priorityMux, List.foldr, HExpr.eval]
   simp only [eval_mux4_chain, HExpr.eval, Complement.complement, HAnd.hAnd, HOr.hOr, HXor.hXor,
     AndOp.and, OrOp.or, XorOp.xor, HAdd.hAdd, HSub.hSub, Add.add, Sub.sub]

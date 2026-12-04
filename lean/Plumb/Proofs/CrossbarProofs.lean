@@ -42,11 +42,27 @@ private theorem mux16_bv_eq (bits : BitVec 16) (sel : BitVec 4) :
                 rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     (simp only [BitVec.reduceBEq, Bool.false_eq_true, ↓reduceIte, BitVec.reduceToNat]; plumb_bv_bits)
 
+/-- The reference comparison chain evaluates to `Plumb.Spec.mux16`. -/
+theorem mux16ExprChain_eq_spec (env : HEnv) (bits : HExpr (.bv 16)) (sel : HExpr (.bv 4)) :
+    (mux16ExprChain bits sel).eval env = mux16 (bits.eval env) (sel.eval env) := by
+  dsimp only [mux16ExprChain, HExpr.priorityMux, List.foldr, HExpr.eval]
+  exact mux16_bv_eq (bits.eval env) (sel.eval env)
+
+/-- The balanced-tree `mux16Expr` (emitted into `PlumbPinXbar`) computes exactly what the original
+    comparison chain `mux16ExprChain` computes, in every environment. -/
+theorem mux16Expr_eq_chain (env : HEnv) (bits : HExpr (.bv 16)) (sel : HExpr (.bv 4)) :
+    (mux16Expr bits sel).eval env = (mux16ExprChain bits sel).eval env := by
+  simp only [mux16Expr, mux16ExprChain, HExpr.eval_indexedMux, HExpr.priorityMux, List.foldr,
+    HExpr.eval]
+  generalize sel.eval env = s
+  rcases BitLemmas.bv4_cases s with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+                rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+
 /-- `LambdaHDL` `mux16Expr` evaluates identically to `Plumb.Spec.mux16` for ALL environments. -/
 theorem mux16Expr_eq_spec (env : HEnv) (bits : HExpr (.bv 16)) (sel : HExpr (.bv 4)) :
     (mux16Expr bits sel).eval env = mux16 (bits.eval env) (sel.eval env) := by
-  dsimp only [mux16Expr, HExpr.priorityMux, List.foldr, HExpr.eval]
-  exact mux16_bv_eq (bits.eval env) (sel.eval env)
+  rw [mux16Expr_eq_chain]
+  exact mux16ExprChain_eq_spec env bits sel
 
 private theorem cat16_assoc (b15 b14 b13 b12 b11 b10 b9 b8 b7 b6 b5 b4 b3 b2 b1 b0 : BitVec 1) :
     b15 ++ (b14 ++ (b13 ++ (b12 ++ (b11 ++ (b10 ++ (b9 ++ (b8 ++

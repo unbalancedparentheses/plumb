@@ -4,6 +4,31 @@
 
 ---
 
+## [Unreleased] — 2026-12-04 — Smaller pin crossbar and lane opcode select (`HExpr.indexedMux`)
+
+- **Pin crossbar** (`PlumbPinXbar`, 3 instances): each 16-to-1 output mux was a first-match chain
+  of 15 comparisons; it is now a balanced tree of binary muxes on the four select bits
+  (`mux16Expr := indexedMux sel ...`). Per instance, IHP slow corner: 6,959 to 3,724 µm²
+  (−46%), 2.04 to 0.73 ns.
+- **Lane opcode select** (`PlumbLaneStep`, 4 instances): the 16-way next-state select over the
+  opcode is a balanced tree too (`opTree`, through `laneStepExprWith`). The event crossbar is
+  four 4-bit ORs and is left as it is.
+- **Proofs.** The original blocks are kept as references (`mux16ExprChain`, `laneStepExprChain`)
+  and the emitted ones are proved equal to them in every environment, kernel-only
+  (`mux16Expr_eq_chain`, `opTree_eq_chain`, `laneStepExpr_eq_chain`, all `propext`,
+  `Classical.choice`, `Quot.sound`). `route16Expr_eq_spec` / `laneStepExpr_eq_spec` keep their
+  statements and go through the references, so `chip_refines` is unchanged and still kernel-only.
+- **Yosys:** old and new `src/` checked equal by a SAT miter per combinational module.
+- **Area / timing** (`make synth-ihp`, slow 1.08 V / 125 °C):
+
+  | | area µm² | delay ns | slack ns @ 50 MHz |
+  |---|---|---|---|
+  | main before the LambdaHDL bump | 478,999 | 13.33 | +6.67 |
+  | LambdaHDL bump alone | 462,497 | 21.00 | −1.00 |
+  | this change | 453,098 | 13.77 | +6.23 |
+
+  Typical corner: 479,991 to 453,718 µm² (−26,273, 2.1% of the 8x4 tile), 8.85 ns.
+
 ## [Unreleased] — 2026-12-04 — LambdaHDL bumped to main (`e60dab4`)
 
 - **Pin:** `lakefile.lean` moves from `v0.14.0` (`b63c716`) to LambdaHDL main
