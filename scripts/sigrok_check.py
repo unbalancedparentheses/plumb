@@ -152,6 +152,24 @@ CHECKS += [
           note="250 kbit/s (200 cycles/bit), BREAK 176 us, MAB 16 us, BREAK to BREAK >= 1204 us"),
 ]
 
+# census fork A (sync serial)
+CHECKS += [
+    Check("Microwire host, 93C46 x16: EWEN, WRITE, status poll, READ", "test_census_microwire",
+          {"cs": sig("uio0"), "sk": sig("uio1"), "si": sig("uio2"), "so": sig("uio3")},
+          "microwire:cs=p.cs:sk=p.sk:si=p.si:so=p.so,eeprom93xx:addresssize=6:wordsize=16",
+          [r"Write enable", r"Write word", r"Address: 0x0005", r"Data: 0xbeef", r"Busy", r"Ready",
+           r"Read word", r"Address: 0x0005", r"Data: 0xbeef"], "si", 50,
+          annotations="microwire=status-check-ready:status-check-busy:warning,eeprom93xx",
+          forbid=[r"(?i)not enough|not high|start bit low|clock high|sk high|warning"],
+          note="SK 1 MHz (50 cycles, 500 ns high / 500 ns low)"),
+    Check("MDIO clause 22 STA: write, two reads (PHY modelled)", "test_census_mdio",
+          {"mdc": sig("uio1"), "mdio": sig("uio0")}, "mdio:mdc=p.mdc:mdio=p.mdio",
+          [r"WRITE: BEEF PHYAD: 01 REGAD: 04$", r"READ:  BEEF PHYAD: 01 REGAD: 04$",
+           r"READ:  0141 PHYAD: 01 REGAD: 02$"], "mdio", 20, annotations="mdio=decode:frame-error",
+          forbid=[r"(?i)error|invalid|short|illegal"],
+          note="MDC 2.5 MHz (20 cycles), 32-bit preamble, PHY drives read data 300 ns after MDC rises"),
+]
+
 
 def run_segments(rows: List[Row]) -> List[List[Row]]:
     segs, cur = [], []
