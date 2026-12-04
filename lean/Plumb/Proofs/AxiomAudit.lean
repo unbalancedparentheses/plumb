@@ -175,8 +175,7 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.RtlLane.rtl_codec_winner
 #print axioms Plumb.Proofs.RtlLane.rtl_block_exact_timing
 -- Verified timing checker (`Plumb.Timing`): soundness for every program, results by `decide`.
--- The lane-level theorems use only propext / Classical.choice / Quot.sound; the chip/RTL
--- corollaries also inherit the bv_decide axioms of the existing chip refinement.
+-- These, and their chip/RTL corollaries, use only propext / Classical.choice / Quot.sound.
 #print axioms Plumb.Timing.astep_sound
 #print axioms Plumb.Timing.seg_sound
 #print axioms Plumb.Timing.analyzeRx_sound
