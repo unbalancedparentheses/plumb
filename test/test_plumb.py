@@ -44,6 +44,9 @@ from rp2350_loader import (
     make_readback_lane_cmd,
     make_soft_reset_cmd,
     make_stream_en_cmd,
+    make_eth_tx_cmd,
+    make_verify_override_cmd,
+    decode_status,
 )
 
 # Clock period and the point after each rising edge where outputs are sampled and the
@@ -686,6 +689,8 @@ async def test_07_constrained_random_4lane_lockstep(dut):
                 else:
                     imm = rng.randint(0, 255)
                 inst = ((op & 0xF) << 12) | ((rd & 3) << 10) | ((rs & 3) << 8) | (imm & 0xFF)
+                if addr == 23:  # end in an unconditional JMP so the load-time checker accepts it
+                    inst = 0x9000 | (imm % 24)
                 await h.send_cmd(make_imem_cmd(lane, addr, inst))
 
         # Randomly permute input and output pin crossbars!
@@ -2273,6 +2278,7 @@ async def test_output_crossbar_all_routes(dut):
         for lane in range(4):
             program = ["SETOE 15, 15"]
             program.extend(f"SETPIN {(pattern >> (4 * lane)) & 15}, 15" for pattern in patterns)
+            program.append("halt: JMP halt")  # the load-time checker requires a final JMP
             for addr, word in enumerate(plumb_asm.assemble("\n".join(program))):
                 await h.send_cmd(make_imem_cmd(lane, addr, word))
         await h.send_cmd(make_lane_en_cmd(0xF))
@@ -2287,5 +2293,160 @@ async def test_output_crossbar_all_routes(dut):
                 expected = ((pattern >> offset) | (pattern << (16 - offset))) & 0xFFFF
                 assert oe == 0xFF
                 assert uio << 8 | uo == expected, (offset, hex(pattern), hex(uio << 8 | uo))
+    finally:
+        h.close()
+
+
+# ---------------------------------------------------------------------------------------------
+# 10BASE-T at line rate through the hardware TX serializer (`PlumbEthTxStep`, SPI command 0x9).
+# ---------------------------------------------------------------------------------------------
+
+
+def manchester_decode_edges(trace: List[Tuple[int, int, int]], bit_cycles: int):
+    """Independent edge-timing 10BASE-T decoder. `trace` is (tx+, tx-, oe) per 20 ns cycle.
+    Clock recovery from the mid-bit transitions: after a mid-bit edge at m, the next mid-bit edge
+    is the first edge in [m + bit_cycles - 1, m + bit_cycles + 1]; an edge in between is a
+    bit-boundary edge. Returns (bits, mid-bit edge times, end index of the last bit)."""
+    driven = [i for i, (_, _, oe) in enumerate(trace) if oe]
+    lo, hi = driven[0], driven[-1]
+    for i in range(lo, hi + 1):
+        p, n, oe = trace[i]
+        assert oe and p != n, f"non-differential or undriven level inside the frame at cycle {i}"
+    edges = [i for i in range(lo + 1, hi + 1) if trace[i][0] != trace[i - 1][0]]
+    # First mid-bit edge: the preamble starts with bit 1 (low then high), so the first edge is mid-bit.
+    mids = [edges[0]]
+    bits = [trace[edges[0]][0]]
+    while True:
+        m = mids[-1]
+        nxt = [e for e in edges if m + bit_cycles - 1 <= e <= m + bit_cycles + 1]
+        if not nxt:
+            break
+        mids.append(nxt[0])
+        bits.append(trace[nxt[0]][0])  # IEEE 802.3: level after the mid-bit edge is the bit
+    return bits, mids, edges, (lo, hi)
+
+
+@cocotb.test()
+async def test_20_eth_serializer_10mbps(dut):
+    """One Ethernet frame at the 10BASE-T line rate through the hardware serializer
+    (`PlumbEthTxStep`, half-bits of 3 and 2 cycles at 50 MHz): `eth_10m_serializer_tx` on lane 0
+    hands it one byte per 40 cycles with `HOST_TX`. Decoded from the pin edges alone by an
+    independent Manchester decoder: preamble and SFD, the frame bytes, the FCS (zlib CRC-32) and
+    the CRC residue; every bit exactly 100 ns, TX- the complement of TX+ throughout, TP_IDL at
+    least 250 ns, then the pins released. The frame is written to build/eth_serializer_10m.pcap
+    for an outside decoder (tshark)."""
+    import zlib
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())  # 50 MHz
+    h = LockstepHarness(dut)
+    try:
+        await h.reset()
+        await h.load_pasm(0, "eth_10m_serializer_tx.pasm")
+        # Route lane 0's logical outputs 0/1 (serializer TX+/TX-) to uio[0]/uio[1].
+        await h.send_cmd(make_out_xbar_cmd(8, 0))
+        await h.send_cmd(make_out_xbar_cmd(9, 1))
+        await h.send_cmd(make_eth_tx_cmd(True, fcs=True, src_mask=0b0001, ov_lane=0, h1=3, h2=2))
+        await h.send_cmd(make_lane_en_cmd(0x1))
+
+        trace = []
+        for _ in range(3400):
+            _, uio_o, uio_oe = await h.step(1, 0x00, 0x00)
+            oe = (uio_oe & 0x3) == 0x3
+            assert (uio_oe & 0x3) in (0, 3)
+            trace.append((uio_o & 1, (uio_o >> 1) & 1, int(oe)))
+
+        bits, mids, edges, (lo, hi) = manchester_decode_edges(trace, 5)
+        assert len(bits) % 8 == 0, f"{len(bits)} bits is not whole bytes"
+        raw = bytes(sum(bits[i * 8 + b] << b for b in range(8)) for i in range(len(bits) // 8))
+        assert raw[:8] == b"\x55" * 7 + b"\xd5", f"bad preamble/SFD {raw[:8].hex()}"
+        frame = raw[8:]
+        expect = b"\xff" * 6 + b"\x02PLUMB" + b"\x88\xb5" + bytes(range(46))
+        assert frame[:-4] == expect, f"bad frame {frame.hex()}"
+        assert zlib.crc32(frame[:-4]).to_bytes(4, "little") == frame[-4:], "bad FCS"
+        assert zlib.crc32(frame) == 0x2144DF1C, "CRC-32 residue (0xDEBB20E3 reflected/complemented)"
+        # Timing: every bit exactly 5 cycles = 100 ns; edges only on the 2/3-cycle grid.
+        periods = {mids[i + 1] - mids[i] for i in range(len(mids) - 1)}
+        assert periods == {5}, f"bit periods {periods}"
+        gaps = sorted({edges[i + 1] - edges[i] for i in range(len(edges) - 1)})
+        # TP_IDL: TX+ high from the end of the last bit to the release.
+        idle_hi = 0
+        for i in range(hi, lo, -1):
+            if trace[i][0] == 1:
+                idle_hi += 1
+            else:
+                break
+        assert idle_hi * 20 >= 250, f"TP_IDL high only {idle_hi * 20} ns"
+        assert all(oe == 0 for _, _, oe in trace[hi + 1:]), "pins not released after TP_IDL"
+        pcap = ROOT / "build" / "eth_serializer_10m.pcap"
+        pcap.parent.mkdir(parents=True, exist_ok=True)
+        import struct
+        with open(pcap, "wb") as f:
+            f.write(struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1))
+            f.write(struct.pack("<IIII", 0, 0, len(frame), len(frame)))
+            f.write(frame)
+        dut._log.info(
+            f"PASS test_20: {len(frame)}-byte frame + preamble at 10 Mbit/s, FCS {frame[-4:].hex()}, "
+            f"edge gaps {gaps} cycles, TP_IDL high {idle_hi * 20} ns, driven cycles {lo}..{hi}, "
+            f"pcap {pcap}")
+    finally:
+        h.close()
+
+
+@cocotb.test()
+async def test_21_onchip_load_checker(dut):
+    """The load-time checker (`PlumbVerifier`, `Plumb.Spec.checkProgram`) in strict mode: a good
+    program is verified and runs; programs with a jump past the end, a reserved word, or no final
+    `JMP` are rejected, read back the offending address, and their lanes stay idle even when the
+    host enables them. The debug override (`0xA`) then lets them run and shows in the readback."""
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    h = LockstepHarness(dut)
+    try:
+        await h.reset()
+
+        async def status(lane: int) -> dict:
+            await h.send_cmd(make_readback_lane_cmd(lane, status=True))
+            uo, _, _ = await h.step(1, 0x80, 0x00)
+            return decode_status(uo)
+
+        good = await h.load_pasm(0, "uart_tx.pasm")
+        bad = {
+            # SETPIN would drive uo_out[4]; the JMP target 9 is past the 3-word program.
+            1: (plumb_asm.assemble("SETOE 1, 1\nSETPIN 1, 1\nJMP 9"), 2),
+            # CODEC command 0xF is reserved.
+            2: ([plumb_asm.assemble("SETOE 15, 15")[0], 0xE00F, 0x9000], 1),
+            # Falls off the end: the last word is not an unconditional JMP.
+            3: (plumb_asm.assemble("SETOE 15, 15\nSETPIN 15, 15"), 1),
+        }
+        for lane, (words, _) in bad.items():
+            for addr, inst in enumerate(words):
+                await h.send_cmd(make_imem_cmd(lane, addr, inst))
+
+        st = await status(0)
+        assert st == {"verified": True, "override": False, "addr": len(good) - 1}, st
+        for lane, (_, addr) in bad.items():
+            st = await status(lane)
+            assert st == {"verified": False, "override": False, "addr": addr}, (lane, st)
+
+        # Strict mode: enabling all four lanes enables only the verified one.
+        await h.send_cmd(make_soft_reset_cmd())
+        await h.send_cmd(make_lane_en_cmd(0xF))
+        for _ in range(200):
+            uo, _, oe = await h.step(1, 0x00, 0x00)
+            assert (uo >> 4) & 1 == 0, "rejected lane 1 drove its pin"
+            assert oe == 0, "rejected lanes 2/3 enabled their outputs"
+        assert uo & 1 == 1, "verified lane 0 (uart_tx) is not idling high"
+
+        # Debug override: sticky, visible in every status readback, lets the lanes start.
+        await h.send_cmd(make_verify_override_cmd())
+        st = await status(3)
+        assert st == {"verified": False, "override": True, "addr": 1}, st
+        await h.send_cmd(make_soft_reset_cmd())
+        await h.send_cmd(make_lane_en_cmd(0xF))
+        seen_oe = 0
+        for _ in range(20):
+            _, _, oe = await h.step(1, 0x00, 0x00)
+            seen_oe |= oe
+        assert seen_oe & 0xF0 == 0xF0, f"override did not start lane 3 (uio_oe seen 0x{seen_oe:02x})"
+        dut._log.info("PASS test_21: good program verified and running; 3 bad programs rejected with "
+                      "their addresses, lanes idle; override visible and effective")
     finally:
         h.close()

@@ -13,8 +13,9 @@ namespace Plumb.RTL
 
 open LambdaHDL HExpr
 
-/-- 16-to-1 single-bit multiplexer in `LambdaHDL` `HExpr`. -/
-def mux16Expr (bits : HExpr (.bv 16)) (sel : HExpr (.bv 4)) : HExpr (.bv 1) :=
+/-- Reference 16-to-1 single-bit multiplexer: a first-match comparison chain (the original
+    `PlumbPinXbar` mux; `mux16Expr` is proved equal to it). -/
+def mux16ExprChain (bits : HExpr (.bv 16)) (sel : HExpr (.bv 4)) : HExpr (.bv 1) :=
   priorityMux
     [ (sel === .litBV 0x0#4, .bvSlice bits 0  1)
     , (sel === .litBV 0x1#4, .bvSlice bits 1  1)
@@ -32,6 +33,11 @@ def mux16Expr (bits : HExpr (.bv 16)) (sel : HExpr (.bv 4)) : HExpr (.bv 1) :=
     , (sel === .litBV 0xD#4, .bvSlice bits 13 1)
     , (sel === .litBV 0xE#4, .bvSlice bits 14 1)
     ] (.bvSlice bits 15 1)
+
+/-- 16-to-1 single-bit multiplexer as a balanced tree of binary muxes on the four select bits
+    (`HExpr.indexedMux`). Equal to `mux16ExprChain` (`mux16Expr_eq_chain`), about half the area. -/
+def mux16Expr (bits : HExpr (.bv 16)) (sel : HExpr (.bv 4)) : HExpr (.bv 1) :=
+  indexedMux sel fun i => .bvSlice bits i.toNat 1
 
 /-- Full 16×16 Pin Crossbar in `LambdaHDL` `HExpr`. -/
 def route16Expr (src : HExpr (.bv 16)) (sel64 : HExpr (.bv 64)) : HExpr (.bv 16) :=

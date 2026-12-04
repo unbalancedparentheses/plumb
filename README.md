@@ -47,8 +47,8 @@ nix develop
 #   1. Lean model, proofs (87 audited theorems, no sorry), SystemVerilog + FIRRTL emission
 #   2. Sync Tiny Tapeout src/ and lint with `verilator --lint-only -Wall`
 #   3. Assembler output matches the Lean reference programs; all 21 programs fit
-#   4. 22 cocotb tests in lockstep with Lean, on Verilator and Icarus
-#   5. 100,668-cycle differential fuzzer, Verilator vs Lean
+#   4. 24 cocotb tests in lockstep with Lean, on Verilator and Icarus
+#   5. 101,064-cycle differential fuzzer, Verilator vs Lean
 #   6. 7 Yosys SAT equivalence checks (LambdaHDL output, src/, gate netlist)
 #   7. Gate-level simulation with randomized flip-flop power-up
 #   8. SymbiYosys PDR: 21 unbounded safety properties

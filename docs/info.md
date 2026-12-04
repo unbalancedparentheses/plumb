@@ -31,6 +31,7 @@ Instead of fixed UART, SPI, or I2C peripherals, Plumb executes small 16-bit cycl
    - `0x5` / `0x7`: Push host-to-lane 4-deep RX FIFO byte / select `uo_out` readback lane
    - `0x6`: Soft-reset lane, FIFO & codec state while preserving loaded IMEM
    - `0x8`: Enable/disable non-halting live streaming mode (`stream_en`) for zero-pause `0x5` pushes while `cfg_mode = 0`
+   - `0x9`: Configure the 10BASE-T transmit serializer (lanes feed it bytes with `HOST_TX`; it sends preamble, SFD, Manchester at 10 Mbit/s and the FCS on one lane's TX+/TX- outputs; see `docs/ISA.md`)
 3. Drop `ui_in[7] = 0` to run all enabled lanes concurrently in cycle-exact lockstep (and optionally stream live `0x5` payloads on `ui_in[6:5]` when `stream_en = 1`).
 
 ## External hardware

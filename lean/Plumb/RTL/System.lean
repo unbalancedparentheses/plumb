@@ -4,6 +4,8 @@ import Plumb.RTL.Crossbar
 import Plumb.RTL.Codec
 import Plumb.RTL.Lane
 import Plumb.RTL.Fifo
+import Plumb.RTL.EthTx
+import Plumb.RTL.Verifier
 
 /-!
 # LambdaHDL Full-Chip 4-Lane ASIC Hierarchy (`Plumb.RTL.System`)
@@ -16,6 +18,10 @@ statically checked, true-hierarchy `HDesign`:
 - 3 × `PlumbPinXbar` hierarchical instances (`u_in_xbar`, `u_out_xbar`, `u_oe_xbar`)
 - 1 × `PlumbEventXbar` hierarchical instance (`u_evt_xbar`)
 - 1 × `PlumbCodecStep` hierarchical instance (`u_codec_step`) + priority arbiter (`Lane 0 > 1 > 2 > 3`)
+- 1 × `PlumbEthTxStep` 10BASE-T transmit serializer (`u_eth`, register `eth_st`) that overrides
+  one lane's TX+/TX- outputs while a frame is on the wire (`Plumb.Spec.EthTx`)
+- 1 × `PlumbVerifier` hierarchical instance (`u_verifier`): load-time program checker; a lane can
+  only be enabled if its program passed (`Plumb.RTL.Verifier`)
 - 32-bit SPI Host Configuration & Non-Halting Live Streaming Loader via Guarded Atomic Rules (`HRule`)
 - Formal hardware safety assertion (`HAssert`: `cfg_mode => uio_oe == 0`)
 
@@ -61,6 +67,13 @@ def plumbCoreMod : HModule :=
   let cfgPrev := bitRef  "cfg_prev_clk"
   let cfgSh   := bvRef 31 "cfg_shift"
   let cfgCnt  := bvRef 5  "cfg_bit_cnt"
+  let ethSt   := bvRef 83 "eth_st"
+  let ck0     := bvRef 21 "ck0_st"
+  let ck1     := bvRef 21 "ck1_st"
+  let ck2     := bvRef 21 "ck2_st"
+  let ck3     := bvRef 21 "ck3_st"
+  let bypass  := bitRef   "bypass"
+  let rbStat  := bitRef   "rb_status"
 
   -- Stage-1 combinational wires (depend only on inputs + registers, ready before combLUTs & submods)
   let cfgMode    := bitRef "cfg_mode"
@@ -138,12 +151,15 @@ def plumbCoreMod : HModule :=
   let l3Next    := bvRef 72 "u_lane3_next_state"
   let physOut   := bvRef 16 "u_out_xbar_out"
   let physOe    := bvRef 16 "u_oe_xbar_out"
+  let ckNext    := bvRef 21 "u_verifier_next_state"
+  let ckAllowV  := bvRef 4  "u_verifier_allow"
+  let ckStat    := bvRef 8  "u_verifier_status"
 
   -- Host SPI readback byte mux
   let rbByte := mux4 rbLane
     (bvSlice l0 63 8) (bvSlice l1 63 8) (bvSlice l2 63 8) (bvSlice l3 63 8)
 
-  let uoOutExpr  := HExpr.mux cfgMode rbByte (bvSlice physOut 0 8)
+  let uoOutExpr  := HExpr.mux cfgMode (HExpr.mux rbStat ckStat rbByte) (bvSlice physOut 0 8)
   let uioOutExpr := bvSlice physOut 8 8
   let uioOeExpr  := HExpr.mux cfgMode (litBV 0#8) (bvSlice physOe 8 8)
 
@@ -169,8 +185,8 @@ def plumbCoreMod : HModule :=
       , { name := "en2",         ty := .bit,   expr := ~~~cfgMode &&& (.bvSlice laneEn 2 1 === .litBV 1#1) }
       , { name := "en3",         ty := .bit,   expr := ~~~cfgMode &&& (.bvSlice laneEn 3 1 === .litBV 1#1) }
       , { name := "phys_in",     ty := .bv 16, expr := uioIn ++ uiIn }
-      , { name := "all_out",     ty := .bv 16, expr := bvCat (bvCat (bvSlice l3 38 4) (bvSlice l2 38 4)) (bvCat (bvSlice l1 38 4) (bvSlice l0 38 4)) }
-      , { name := "all_oe",      ty := .bv 16, expr := bvCat (bvCat (bvSlice l3 42 4) (bvSlice l2 42 4)) (bvCat (bvSlice l1 42 4) (bvSlice l0 42 4)) }
+      , { name := "all_out",     ty := .bv 16, expr := ethOverrideExpr ethSt (bvCat (bvCat (bvSlice l3 38 4) (bvSlice l2 38 4)) (bvCat (bvSlice l1 38 4) (bvSlice l0 38 4))) (ethTxPairExpr ethSt) }
+      , { name := "all_oe",      ty := .bv 16, expr := ethOverrideExpr ethSt (bvCat (bvCat (bvSlice l3 42 4) (bvSlice l2 42 4)) (bvCat (bvSlice l1 42 4) (bvSlice l0 42 4))) (litBV 3#2) }
       ]
     regs    :=
       [ { name := "lane0_st",     ty := .bv 72, init := 0#72 }
@@ -190,6 +206,13 @@ def plumbCoreMod : HModule :=
       , { name := "cfg_prev_clk", ty := .bit,   init := false }
       , { name := "cfg_shift",    ty := .bv 31, init := 0#31 }
       , { name := "cfg_bit_cnt",  ty := .bv 5,  init := 0#5 }
+      , { name := "eth_st",       ty := .bv 83, init := 0#83 }
+      , { name := "ck0_st",       ty := .bv 21, init := 0#21 }
+      , { name := "ck1_st",       ty := .bv 21, init := 0#21 }
+      , { name := "ck2_st",       ty := .bv 21, init := 0#21 }
+      , { name := "ck3_st",       ty := .bv 21, init := 0#21 }
+      , { name := "bypass",       ty := .bit,   init := false }
+      , { name := "rb_status",    ty := .bit,   init := false }
       ]
     mems    :=
       [ { name := "imem0", kind := .combLUT, addrWidth := 6, dataWidth := 16
@@ -304,6 +327,36 @@ def plumbCoreMod : HModule :=
           inWires  := [ { portName := "src", ty := .bv 16, expr := bvRef 16 "all_oe" }
                       , { portName := "sel64", ty := .bv 64, expr := outSel } ]
           outPorts := [ { name := "out", ty := .bv 16 } ] }
+      , { instName := "u_eth", moduleName := "PlumbEthTxStep"
+          inWires  := [ { portName := "state_in", ty := .bv 83, expr := ethSt }
+                      , { portName := "run",      ty := .bit,   expr := ~~~cfgMode }
+                      , { portName := "cfg_wr",   ty := .bit,   expr := cfgCommit &&& (cfgOp === .litBV 0x9#4) }
+                      , { portName := "cfg_data", ty := .bv 18, expr := .bvSlice cfgNextW 0 18 }
+                      , { portName := "soft_rst", ty := .bit,   expr := softRst }
+                      , { portName := "lane_en",  ty := .bv 4,  expr := laneEn }
+                      , { portName := "vld",      ty := .bv 4,  expr := bvCat (bvCat (bvSlice l3 71 1) (bvSlice l2 71 1)) (bvCat (bvSlice l1 71 1) (bvSlice l0 71 1)) }
+                      , { portName := "d0",       ty := .bv 8,  expr := .bvSlice l0 63 8 }
+                      , { portName := "d1",       ty := .bv 8,  expr := .bvSlice l1 63 8 }
+                      , { portName := "d2",       ty := .bv 8,  expr := .bvSlice l2 63 8 }
+                      , { portName := "d3",       ty := .bv 8,  expr := .bvSlice l3 63 8 } ]
+          outPorts := [ { name := "next_state", ty := .bv 83 } ] }
+      , { instName := "u_verifier", moduleName := "PlumbVerifier"
+          inWires  := [ { portName := "ck0",    ty := .bv 21, expr := ck0 }
+                      , { portName := "ck1",    ty := .bv 21, expr := ck1 }
+                      , { portName := "ck2",    ty := .bv 21, expr := ck2 }
+                      , { portName := "ck3",    ty := .bv 21, expr := ck3 }
+                      , { portName := "pc0",    ty := .bv 6,  expr := .bvSlice l0 0 6 }
+                      , { portName := "pc1",    ty := .bv 6,  expr := .bvSlice l1 0 6 }
+                      , { portName := "pc2",    ty := .bv 6,  expr := .bvSlice l2 0 6 }
+                      , { portName := "pc3",    ty := .bv 6,  expr := .bvSlice l3 0 6 }
+                      , { portName := "bypass", ty := .bit,   expr := bypass }
+                      , { portName := "wlane",  ty := .bv 2,  expr := cfgImemLane }
+                      , { portName := "waddr",  ty := .bv 6,  expr := .bvSlice cfgNextW 16 6 }
+                      , { portName := "wword",  ty := .bv 16, expr := .bvSlice cfgNextW 0 16 }
+                      , { portName := "rblane", ty := .bv 2,  expr := rbLane } ]
+          outPorts := [ { name := "next_state", ty := .bv 21 }
+                      , { name := "allow",      ty := .bv 4  }
+                      , { name := "status",     ty := .bv 8  } ] }
       ]
     rules   :=
       [ { name    := "rule_fifo_step"
@@ -334,7 +387,19 @@ def plumbCoreMod : HModule :=
             , .setReg "cfg_bit_cnt" (.bv 5)  (.litBV 0#5) ] }
       , { name    := "rule_cfg_lane_en"
           guard   := cfgCommit &&& (cfgOp === .litBV 0x2#4)
-          updates := [ .setReg "lane_en" (.bv 4) (.bvSlice cfgNextW 0 4) ] }
+          updates := [ .setReg "lane_en" (.bv 4) (.bvSlice cfgNextW 0 4 &&& ckAllowV) ] }
+      , { name    := "rule_cfg_imem_check"
+          guard   := cfgImemWen
+          updates :=
+            [ .setReg "ck0_st" (.bv 21) (HExpr.mux (cfgImemLane === .litBV 0#2) ckNext ck0)
+            , .setReg "ck1_st" (.bv 21) (HExpr.mux (cfgImemLane === .litBV 1#2) ckNext ck1)
+            , .setReg "ck2_st" (.bv 21) (HExpr.mux (cfgImemLane === .litBV 2#2) ckNext ck2)
+            , .setReg "ck3_st" (.bv 21) (HExpr.mux (cfgImemLane === .litBV 3#2) ckNext ck3)
+            , .setReg "lane_en" (.bv 4)
+                (laneEn &&& ~~~(mux4 cfgImemLane (litBV 1#4) (litBV 2#4) (litBV 4#4) (litBV 8#4))) ] }
+      , { name    := "rule_cfg_bypass"
+          guard   := cfgCommit &&& (cfgOp === .litBV 0xA#4)
+          updates := [ .setReg "bypass" .bit (bypass ||| (.bvSlice cfgNextW 0 1 === .litBV 1#1)) ] }
       , { name    := "rule_cfg_out_xbar"
           guard   := cfgCommit &&& (cfgOp === .litBV 0x3#4)
           updates := [ .setReg "out_sel64" (.bv 64) (setSel64Expr outSel (.bvSlice cfgNextW 16 4) (.bvSlice cfgNextW 0 4)) ] }
@@ -351,7 +416,9 @@ def plumbCoreMod : HModule :=
             , .setReg "codec_st" (.bv 80) (.litBV initCodecBits) ] }
       , { name    := "rule_cfg_rb_lane"
           guard   := cfgCommit &&& (cfgOp === .litBV 0x7#4)
-          updates := [ .setReg "rb_lane" (.bv 2) (.bvSlice cfgNextW 0 2) ] }
+          updates :=
+            [ .setReg "rb_lane" (.bv 2) (.bvSlice cfgNextW 0 2)
+            , .setReg "rb_status" .bit (.bvSlice cfgNextW 2 1 === .litBV 1#1) ] }
       , { name    := "rule_cfg_stream_en"
           guard   := cfgCommit &&& (cfgOp === .litBV 0x8#4)
           updates := [ .setReg "stream_en" .bit (.bvSlice cfgNextW 0 1 === .litBV 1#1) ] }
@@ -363,6 +430,9 @@ def plumbCoreMod : HModule :=
             , .setReg "lane2_st" (.bv 72) l2Next
             , .setReg "lane3_st" (.bv 72) l3Next
             , .setReg "codec_st" (.bv 80) codecNext ] }
+      , { name    := "rule_eth_step"
+          guard   := .litBit true
+          updates := [ .setReg "eth_st" (.bv 83) (bvRef 83 "u_eth_next_state") ] }
       ]
     outputs :=
       [ { name := "uo_out",  ty := .bv 8, expr := uoOutExpr }
@@ -382,6 +452,8 @@ def plumbDesign : HDesign :=
       , plumbCodecStepMod
       , plumbRxFifoMod
       , plumbLaneStepMod
+      , plumbEthTxStepMod
+      , plumbVerifierMod
       , plumbCoreMod ] }
 
 end Plumb.RTL

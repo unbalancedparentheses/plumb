@@ -21,7 +21,7 @@ conventional tools.
 
 Status, stated plainly:
 
-- **Proved in Lean** (no `sorry`; the whole-chip refinement and the RTL theorems built on it are kernel-checked from Lean's three standard axioms only; some other proofs use `bv_decide` and also trust Lean's compiled SAT-certificate checker, see *Trusted base* in §4.1): the whole `PlumbCore` RTL matches the
+- **Proved in Lean** (no `sorry`; every theorem except two universal CRC residue properties is kernel-checked from Lean's three standard axioms only, see *Trusted base* in §4.1): the whole `PlumbCore` RTL matches the
   chip model on every cycle, from reset, for any inputs; each block refines the ISA model;
   properties of the CRC and line codecs; safety properties of the top level; and cycle-exact
   waveforms for the shipped UART, SPI, I2C and WS2812B programs. For UART TX the proof reaches
@@ -100,6 +100,16 @@ The design choices, and why:
 | Hardware CRC / NRZI / bit-stuff / Manchester | Per block | No | No | One shared unit |
 | Pin routing | Fixed pinmux | Fixed GPIO | Contiguous pin windows | Full crossbar |
 | Lane-to-lane signalling | No | Interrupt latency | 8 IRQ flags | 4-channel, next cycle |
+| Load-time program check | No | No | No | Per lane, proved sound |
+
+**Compared with an on-chip certificate kernel.** MarcosAsh's design has an on-chip certificate
+kernel that rejects uncertified firmware. Plumb's checker is different in kind, and weaker in
+what it checks: it checks one fixed, simple property with no certificate from the host, so it
+cannot express timing, protocol or information-flow properties that a certificate could carry. What
+Plumb adds is the link between the gates and the property: the hardware is emitted from an
+expression proved equal to `checkProgram`, the RTL register is tied to the spec through the
+whole-chip refinement, and `checkProgram` is proved sound for every execution, all in the Lean
+kernel. We have not compared areas or proofs with that design in detail.
 
 ## 3. Protocols
 
@@ -114,7 +124,8 @@ means lockstep simulation against the Lean model plus an independent decoder (Se
 | I2C master, open drain, 100 kHz (400 kHz by changing two words) | 1 | 35 | Proved for every SCL rate; tested at both |
 | WS2812B LEDs, datasheet timing, frames of any length | 1 | 27 | Proved; tested |
 | Low-speed USB 1.1 HID keyboard (stretch goal) | 2 (RX + TX) | 37 + 64 | Tested; codec steps proved |
-| Ethernet frames, Manchester at 1 Mbit/s (not yet 10BASE-T speed), payload streamed from host | 2 (TX + FCS) | 52 + 49 | Tested; CRC-32 residue proved |
+| Ethernet TX at the 10BASE-T line rate (10 Mbit/s) through the hardware serializer | 1 | 39 | Whole frame proved end to end on the RTL's pins for the shipped feeder (its `HOST_TX` cadence by the verified timing checker; preamble, SFD, data, CRC-32 FCS, TP_IDL); tested (decoded from pin edges, FCS checked, opens in Wireshark) |
+| Ethernet frames, Manchester at 1 Mbit/s in lane firmware, payload streamed from host | 2 (TX + FCS) | 52 + 49 | Tested; CRC-32 residue proved |
 | Manchester Ethernet RX at 1 Mbit/s with CRC check, bridged to another lane | 2 | 44 + 10 | Tested |
 | CAN 2.0A, open drain, 500 kbit/s, bit-stuffing, ACK slot read back | 1 | 61 | Tested |
 | Dallas 1-Wire master, standard speed | 1 | 38 | Tested |
@@ -129,15 +140,21 @@ Notes on the two stretch goals:
   host. It has not yet enumerated on a real PC. Its bit period was 24 cycles, which is
   1.5 Mbit/s only at a 36 MHz clock; it is now 33 cycles (1.515 Mbit/s at 50 MHz, within USB's
   ±1.5%), and the simulated host checks every transition lands on the bit grid. Real enumeration also needs descriptors and addressing, which will come from the host.
-- **Ethernet: not yet at 10BASE-T speed.** The transmitter builds correct Ethernet II + IPv4 + UDP
-  frames, Manchester-coded with a hardware CRC-32 FCS, with the payload streamed by the host
-  while the lanes run; the decoded frames open in Wireshark with a valid FCS
-  ([`plumb_10baset_stream_janestreet.pcap`](./captures/plumb_10baset_stream_janestreet.pcap)).
-  But it spends 25 cycles per half-bit, which at 50 MHz is 1 Mbit/s. 10BASE-T needs 50 ns
+- **Ethernet: 10BASE-T line rate through a hardware serializer.** 10BASE-T needs 50 ns
   half-bits, 2.5 cycles at 50 MHz, which a one-instruction-per-cycle bit loop cannot reach. A
-  real network card therefore cannot receive it. Reaching 10 Mbit/s needs a hardware serializer
-  in the codec. Earlier versions of this repository described the transmitter as 10 Mbit/s;
-  that was wrong by a factor of ten.
+  small serializer (`PlumbEthTxStep`, SPI command `0x9`, 83 flip-flops, 0.8% of the tile) takes
+  bytes from a lane's ordinary `HOST_TX`, adds preamble and SFD, Manchester-codes at half-bits of
+  3 and 2 cycles (exactly 100 ns per bit at 50 MHz; bit-boundary edges 10 ns early, mid-bit edges
+  exactly periodic), appends the CRC-32 FCS, TP_IDL and the inter-frame gap, and drives one
+  lane's TX+/TX- while the frame is on the wire. `eth_10m_serializer_tx.pasm` feeds it one byte
+  every 40 cycles; `test_20` decodes the frame from the pin edges with an independent decoder,
+  checks the FCS and every bit period, and the frame opens in Wireshark with a good FCS. The
+  host SPI stream (one byte per 64 cycles at most) cannot keep up with 10 Mbit/s, so line-rate
+  payloads come from lane programs. Receive stays at 1 Mbit/s in lane firmware. The older
+  firmware-only transmitter (Ethernet II + IPv4 + UDP, payload streamed by the host,
+  [`plumb_10baset_stream_janestreet.pcap`](./captures/plumb_10baset_stream_janestreet.pcap))
+  still runs at 1 Mbit/s. Earlier versions of this repository described that transmitter as
+  10 Mbit/s; that was wrong by a factor of ten.
 
 Real-world timing. The I2C, WS2812B, CAN and 1-Wire programs run at the rates real devices
 expect at the 50 MHz design clock, and sigrok's own decoders read them from the test captures
@@ -207,8 +224,14 @@ stuff bit leaves the CRC unchanged; with stuffing disabled it is never raised.
 
 **Whole chip.** `chip_refines` and `chip_outputs_refine` (`ChipRefinement.lean`): from reset,
 for any stream of inputs with `rst_n` high, the `PlumbCore` RTL's state is related to the
-whole-chip model `stepChip`, and its `uo_out`, `uio_out` and `uio_oe` equal the model's on every
-cycle. Proving it found no mismatch.
+whole-chip model `stepChipEth` (`stepChip` plus the 10BASE-T serializer register), and its
+`uo_out`, `uio_out` and `uio_oe` equal the model's (`chipOutputsEth`) on every cycle. The
+serializer only reads chip state, so `(stepChipEth S ..).chip = stepChip S.chip ..` by
+definition. Each RTL output pin carries either the spec chip's pin or, when the serializer owns
+its source, the serializer's TX+ / TX- (`rtl_pin_eth`); the lane-isolation and firmware
+theorems hold with the serializer enabled, for every pin it cannot take. On the RTL's TX+ pin
+every preamble, data and FCS bit is `~b` for `h1` cycles then `b` for `h2` (`rtl_eth_bit_cell`;
+5 cycles, 100 ns at 50 MHz with the shipped 3/2). Proving it found no mismatch.
 
 **Shipped firmware.** The programs in `firmware/programs/` are defined in Lean, and
 `make verify-asm` checks the `.pasm` files assemble to exactly those words. For every byte
@@ -259,25 +282,39 @@ the way firmware is written today.
 - **Loading.** Proved from power-on reset only for UART TX; the other programs start from a
   loaded chip. Asserting `rst_n` mid-run is not modelled.
 - **Other programs.** USB, CAN, 1-Wire, Manchester and the fault injector have no waveform
-  proofs; Ethernet has bit-timing proofs only. Only UART TX is composed all the way to the RTL's
+  proofs; the 10BASE-T frame is proved on the RTL's pins for the shipped feeder, its
+  `HOST_TX` cadence by the verified timing checker (from a loaded, configured chip). Only UART TX is composed all the way to the RTL's
   pins; SPI, UART RX and WS2812B stop at the chip model's pins. I2C is proved on one lane, but
   lane 0's output enables reach no pin (only lanes 2 and 3 drive `uio_oe`), so its open-drain
   lift needs lane 2 or 3.
 - **Verilog emission.** LambdaHDL's Verilog backend is not proved correct. Its output is checked
   against the gate netlist by SAT, and against the Lean model by simulation.
-- **Trusted base.** The whole-chip refinement `chip_refines` / `chip_outputs_refine`, and with it
-  every RTL theorem built on it except the three boot-path ones below, depends only on `propext`,
-  `Classical.choice` and `Quot.sound`: the bit-vector steps on that path are kernel-checked
-  (`bv_bits` / `bv_bits_all` in `Plumb.Proofs.BitLemmas`, `bv_omega`, `decide`), not `bv_decide`.
-  `make check-sorry` prints how many headline theorems still trust Lean's compiled SAT-proof
-  checker (`Lean.ofReduceBool`, via `bv_decide`): 22 of 153. They are
-  `rtl_load_program`, `rtl_uartTx_from_reset`, `rtl_uartTx_boot_line` and the chip-level boot
-  theorems under them (`frame_step`, `load_program`, `uartTx_load`, `chip_uartTx_from_reset`), through two
-  `bv_decide` calls in `BootToPins.lean` (`pushBits_hiBits`, reassembling a 32-bit word from the
-  SPI shift register, and the 4-way split of a 2-bit lane index in `loadProgram_fold`); the
-  universal USB CRC16 and Ethernet CRC-32 residue theorems; the reference-program waveform
-  theorems in `FirmwareProofs.lean` (`*_waveform_exact`); the SWD host theorems; and
-  `asm_encode_decode`. `AxiomAudit.lean` prints the full axiom footprint of each theorem.
+- **Trusted base.** Every headline theorem but two depends only on `propext`, `Classical.choice`
+  and `Quot.sound`: the whole-chip refinement `chip_refines` / `chip_outputs_refine`, every RTL
+  theorem including the boot path from reset (`rtl_load_program`, `rtl_uartTx_from_reset`,
+  `rtl_uartTx_boot_line`), the shipped and reference firmware waveforms, the SWD host, and the
+  assembler bijection. Their bit-vector steps are kernel-checked (`bv_bits`, `bv_bits_all`,
+  `bv_bits_goal` in `Plumb.Proofs.BitLemmas`, named `plumb_bv_bits*` since LambdaHDL ships its own
+  `bv_bits`; `bv_omega`, `decide`), not `bv_decide`.
+  `make check-sorry` prints how many headline theorems still trust Lean's compiler
+  (`Lean.ofReduceBool` via `bv_decide`, or `native_decide`): 2 of 199, the universal USB
+  CRC16 and Ethernet CRC-32 residue theorems (`usb_crc16_universal_residue`,
+  `eth_crc32_universal_residue`), spec-level properties of the codec, not on the RTL path.
+  `plumbDesign_wf` is `rfl`: the kernel runs LambdaHDL's checker on the whole design.
+  `AxiomAudit.lean` prints the full
+  axiom footprint of each theorem.
+
+**Only checked programs run.** Each lane has a small load-time checker in hardware
+(`PlumbVerifier`) that reads the program one word per `0x1` write and keeps a `verified` bit. In
+strict mode, the default, a lane can be enabled only if its program is verified, and every write
+to its memory disables it. `checkProgram_iff` shows the checker decides `ProgramSafe` (1 to 64
+words, no reserved encodings, every jump target inside the program, last word an unconditional
+`JMP`), and `safe_pc_in_bounds` shows a lane running such a program keeps its PC inside it and
+fetches only legal words, for every input and every number of cycles. Through the extended
+`chip_refines`, the RTL checker register equals the spec's (`rtl_checker_matches`), and on the
+emitted RTL an enabled lane runs only a checked program while the override is off
+(`rtl_runs_only_checked`, `rtl_rejected_lane_idle`). The override (`0xA`) exists for debugging,
+lasts until reset, and is reported in every status readback.
 
 ### 4.2 What is checked by tools
 
@@ -293,7 +330,7 @@ the way firmware is written today.
 
 ### 4.3 What is tested
 
-- **Lockstep simulation.** 22 cocotb tests compare `(uo_out, uio_out, uio_oe)` to the compiled
+- **Lockstep simulation.** 24 cocotb tests compare `(uo_out, uio_out, uio_oe)` to the compiled
   Lean model on every cycle, and also check the wire with independent Python models and
   decoders (UART, SPI, an I2C slave that measures the bus timing, WS2812B against the datasheet,
   a 1-Wire slave timed in microseconds, a USB host, an Ethernet frame/FCS checker, a CAN receiver
@@ -303,7 +340,7 @@ the way firmware is written today.
 - **Outside decoders.** `make sigrok-check` records the pins of every test and decodes them
   with sigrok's protocol decoders; each check also corrupts one bit and must then fail
   ([`SIGROK.md`](./SIGROK.md)).
-- **Differential fuzzing.** 100,668 cycles of constrained-random programs, Verilator against the
+- **Differential fuzzing.** 101,064 cycles of constrained-random programs, Verilator against the
   Lean model, covering every opcode, ALU operation, codec command, branch, wait mode and host
   loader command (`test/fuzz_100k.cpp`).
 - **Browser simulator.** The JavaScript engine in Plumb Studio is checked cycle-for-cycle against

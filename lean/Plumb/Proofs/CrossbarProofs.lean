@@ -40,20 +40,36 @@ private theorem mux16_bv_eq (bits : BitVec 16) (sel : BitVec 4) :
   unfold mux16
   rcases BitLemmas.bv4_cases sel with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
                 rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    (simp only [BitVec.reduceBEq, Bool.false_eq_true, ↓reduceIte, BitVec.reduceToNat]; bv_bits)
+    (simp only [BitVec.reduceBEq, Bool.false_eq_true, ↓reduceIte, BitVec.reduceToNat]; plumb_bv_bits)
+
+/-- The reference comparison chain evaluates to `Plumb.Spec.mux16`. -/
+theorem mux16ExprChain_eq_spec (env : HEnv) (bits : HExpr (.bv 16)) (sel : HExpr (.bv 4)) :
+    (mux16ExprChain bits sel).eval env = mux16 (bits.eval env) (sel.eval env) := by
+  dsimp only [mux16ExprChain, HExpr.priorityMux, List.foldr, HExpr.eval]
+  exact mux16_bv_eq (bits.eval env) (sel.eval env)
+
+/-- The balanced-tree `mux16Expr` (emitted into `PlumbPinXbar`) computes exactly what the original
+    comparison chain `mux16ExprChain` computes, in every environment. -/
+theorem mux16Expr_eq_chain (env : HEnv) (bits : HExpr (.bv 16)) (sel : HExpr (.bv 4)) :
+    (mux16Expr bits sel).eval env = (mux16ExprChain bits sel).eval env := by
+  simp only [mux16Expr, mux16ExprChain, HExpr.eval_indexedMux, HExpr.priorityMux, List.foldr,
+    HExpr.eval]
+  generalize sel.eval env = s
+  rcases BitLemmas.bv4_cases s with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+                rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
 
 /-- `LambdaHDL` `mux16Expr` evaluates identically to `Plumb.Spec.mux16` for ALL environments. -/
 theorem mux16Expr_eq_spec (env : HEnv) (bits : HExpr (.bv 16)) (sel : HExpr (.bv 4)) :
     (mux16Expr bits sel).eval env = mux16 (bits.eval env) (sel.eval env) := by
-  dsimp only [mux16Expr, HExpr.priorityMux, List.foldr, HExpr.eval]
-  exact mux16_bv_eq (bits.eval env) (sel.eval env)
+  rw [mux16Expr_eq_chain]
+  exact mux16ExprChain_eq_spec env bits sel
 
 private theorem cat16_assoc (b15 b14 b13 b12 b11 b10 b9 b8 b7 b6 b5 b4 b3 b2 b1 b0 : BitVec 1) :
     b15 ++ (b14 ++ (b13 ++ (b12 ++ (b11 ++ (b10 ++ (b9 ++ (b8 ++
     (b7 ++ (b6 ++ (b5 ++ (b4 ++ (b3 ++ (b2 ++ (b1 ++ b0)))))))))))))) =
     b15 ++ b14 ++ b13 ++ b12 ++ b11 ++ b10 ++ b9 ++ b8 ++
     b7 ++ b6 ++ b5 ++ b4 ++ b3 ++ b2 ++ b1 ++ b0 := by
-  bv_bits
+  plumb_bv_bits
 
 /-- `LambdaHDL` `route16Expr` (and its optimized IR emitted to `PlumbPinXbar`) matches
     `Plumb.Spec.route16` for ALL 16-bit inputs and ALL 64-bit routing tables! -/
@@ -68,7 +84,7 @@ theorem route16Expr_eq_spec (env : HEnv) (src : HExpr (.bv 16)) (sel64 : HExpr (
 theorem route16_identity (src : BitVec 16) :
     route16 src identitySel64 = src := by
   unfold route16 identitySel64 mux16
-  bv_bits
+  plumb_bv_bits
 
 /-- Crossbar channel isolation: mutating any source bit other than `sel` leaves `mux16` unchanged. -/
 theorem mux16_isolation (bits1 bits2 : BitVec 16) (sel : BitVec 4)
@@ -85,7 +101,7 @@ theorem setSel64_readback (sel64 : BitVec 64) (idx val : BitVec 4) :
            idx = 0x8#4 ∨ idx = 0x9#4 ∨ idx = 0xA#4 ∨ idx = 0xB#4 ∨
            idx = 0xC#4 ∨ idx = 0xD#4 ∨ idx = 0xE#4 ∨ idx = 0xF#4 := BitLemmas.bv4_cases idx
   rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-                rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> bv_bits_all
+                rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> plumb_bv_bits_all
 
 /-- `LambdaHDL` `eventXbarExpr` (and its optimized IR emitted to `PlumbEventXbar`)
     matches `Plumb.Spec.eventXbar` for ALL environments! -/
@@ -100,6 +116,6 @@ theorem eventXbar_preserves_pulse (e0 e1 e2 e3 mask : BitVec 4)
     (h : (e0 &&& mask) = mask) :
     (eventXbar e0 e1 e2 e3 &&& mask) = mask := by
   unfold eventXbar
-  bv_bits_all
+  plumb_bv_bits_all
 
 end Plumb.Proofs

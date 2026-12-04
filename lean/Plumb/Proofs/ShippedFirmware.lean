@@ -65,11 +65,11 @@ theorem uartTx_frame (b : BitVec 8) (inp : Nat → LaneIn) (s : LaneState) (hs :
   · intro t ht
     iterate 86 (
       rcases t with _ | t
-      · simp [runF_zero, pinOut, oeOut, uartTxWave, hp, ho, setBit4] <;> bv_bits_all
+      · simp [runF_zero, pinOut, oeOut, uartTxWave, hp, ho, setBit4] <;> plumb_bv_bits_all
       lane_step [uartTx_words, hrx, hvld])
     omega
   · iterate 85 (lane_step [uartTx_words, hrx, hvld])
-    simp [runF_zero, uartTxReady, pinOut, oeOut, hp, ho, setBit4] <;> bv_bits_all
+    simp [runF_zero, uartTxReady, pinOut, oeOut, hp, ho, setBit4] <;> plumb_bv_bits_all
 
 set_option maxRecDepth 20000 in
 /-- **UART TX, idle.** With nothing in the host FIFO the program polls for 3 cycles and returns
@@ -198,7 +198,7 @@ theorem uartRx_frame (b : BitVec 8) (inp : Nat → LaneIn) (s : LaneState) (hs :
   refine ⟨?_, ?_⟩
   · iterate 70 (lane_step [uartRx_words, hp, hstart])
     simp only [runF_zero]
-    bv_bits_all
+    plumb_bv_bits_all
   by_cases h71 : BitVec.extractLsb' 0 1 (inp 71).inPin = 1#1
   · simp only [h71, if_true]
     refine ⟨?_, ?_⟩
@@ -337,16 +337,16 @@ theorem spiMaster_frame (b m : BitVec 8) (inp : Nat → LaneIn) (s : LaneState) 
     iterate 49 (
       rcases t with _ | t
       · simp [runF_zero, pinOut, spiCsWave, spiSclkWave, spiMosiWave, hcs, hck, setBit4] <;>
-          bv_bits_all
+          plumb_bv_bits_all
       lane_step [spiMaster_words, hrx, hvld])
     omega
   · iterate 47 (lane_step [spiMaster_words, hrx, hvld])
     simp only [runF_zero]
-    bv_bits_all
+    plumb_bv_bits_all
   · iterate 47 (lane_step [spiMaster_words, hrx, hvld])
     simp [runF_zero]
   · iterate 48 (lane_step [spiMaster_words, hrx, hvld])
-    simp [runF_zero, spiReady, pinOut, setBit4] <;> bv_bits_all
+    simp [runF_zero, spiReady, pinOut, setBit4] <;> plumb_bv_bits_all
 
 set_option maxRecDepth 20000 in
 /-- **SPI master, idle.** With nothing in the host FIFO the program polls for 3 cycles and
@@ -448,11 +448,11 @@ theorem i2c_cellA (lo hi x k : BitVec 8) (d : BitVec 1) (inp : Nat → LaneIn) (
   · intro j hj
     iterate 19 (
       rcases j with _ | j
-      · simp [runF_zero, i2cObs, pinOut, oeOut, hp0, hp1, ho0, ho1, setBit4] <;> bv_bits_all
+      · simp [runF_zero, i2cObs, pinOut, oeOut, hp0, hp1, ho0, ho1, setBit4] <;> plumb_bv_bits_all
       lane_step [i2cMasterAt_words])
     omega
   · iterate 18 (lane_step [i2cMasterAt_words])
-    simp [runF_zero, i2cAt, shl1, pinOut, oeOut, hp0, hp1, ho0, ho1, setBit4] <;> bv_bits_all
+    simp [runF_zero, i2cAt, shl1, pinOut, oeOut, hp0, hp1, ho0, ho1, setBit4] <;> plumb_bv_bits_all
 
 
 -- `n` instruction cycles of the I2C program from an `i2cAt` state, with every cycle's outputs:
@@ -463,11 +463,11 @@ macro "i2c_piece" n:num m:num "[" xs:Lean.Parser.Tactic.simpLemma,* "]" : tactic
   · intro j hj
     iterate $m (
       rcases j with _ | j
-      · simp [runF_zero, i2cObs, pinOut, oeOut, *, setBit4] <;> bv_bits_all
+      · simp [runF_zero, i2cObs, pinOut, oeOut, *, setBit4] <;> plumb_bv_bits_all
       lane_step [i2cMasterAt_words, $xs,*])
     omega
   · iterate $n (lane_step [i2cMasterAt_words, $xs,*])
-    simp [runF_zero, i2cAt, i2cReady, shl1, pinOut, oeOut, *, setBit4] <;> bv_bits_all))
+    simp [runF_zero, i2cAt, i2cReady, shl1, pinOut, oeOut, *, setBit4] <;> plumb_bv_bits_all))
 
 set_option hygiene false in
 macro "i2c_intro" : tactic => `(tactic| (
@@ -583,7 +583,7 @@ theorem i2c_stopC (lo hi y : BitVec 8) (inp : Nat → LaneIn) (s : LaneState)
   · intro j hj
     iterate 3 (
       rcases j with _ | j
-      · simp [runF_zero, i2cObs, pinOut, oeOut, *, setBit4] <;> bv_bits_all
+      · simp [runF_zero, i2cObs, pinOut, oeOut, *, setBit4] <;> plumb_bv_bits_all
       lane_step [i2cMasterAt_words])
     omega
   · iterate 1 (lane_step [i2cMasterAt_words])
@@ -806,7 +806,7 @@ theorem i2cMaster_frame (lo hi b : BitVec 8) (inp : Nat → LaneIn) (s : LaneSta
   have c8 := hlast.2
   rw [← runF_add] at c8
   have hz : shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (~~~b)))))))) = 0#8 := by
-    simp only [shl1]; bv_bits_all
+    simp only [shl1]; plumb_bv_bits_all
   rw [hz] at c8
   have hT := i2c_tail lo hi _ (fun t => inp (t + (7 + hi.toNat + (22 + lo.toNat + hi.toNat) +
     (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) +
@@ -821,7 +821,7 @@ theorem i2cMaster_frame (lo hi b : BitVec 8) (inp : Nat → LaneIn) (s : LaneSta
     omega
   have hb7 : BitVec.extractLsb' 7 1
       (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (~~~b)))))))) = i2cSdaBit b 7 := by
-    simp only [shl1, i2cSdaBit]; bv_bits_all
+    simp only [shl1, i2cSdaBit]; plumb_bv_bits_all
   rw [hb7] at wT
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [show 7 + hi.toNat = 6 + hi.toNat + 1 by omega]
@@ -836,55 +836,55 @@ theorem i2cMaster_frame (lo hi b : BitVec 8) (inp : Nat → LaneIn) (s : LaneSta
   · intro k hk j hj
     rcases k with _|_|_|_|_|_|_|_|k
     · have hw := i2c_bits (by decide) c0 j hj
-      have hb : BitVec.extractLsb' 7 1 (~~~b) = i2cSdaBit b 0 := by simp only [i2cSdaBit]; bv_bits_all
+      have hb : BitVec.extractLsb' 7 1 (~~~b) = i2cSdaBit b 0 := by simp only [i2cSdaBit]; plumb_bv_bits_all
       rw [hb] at hw
       simpa [i2cSdaPrev] using hw
     · have hw := i2c_bits (by decide) c1 j hj
       have hb : BitVec.extractLsb' 7 1 (shl1 (~~~b)) = i2cSdaBit b 1 := by
-        simp only [shl1, i2cSdaBit]; bv_bits_all
+        simp only [shl1, i2cSdaBit]; plumb_bv_bits_all
       have hd : BitVec.extractLsb' 7 1 (~~~b) = i2cSdaPrev b 1 := by
-        simp only [i2cSdaPrev, i2cSdaBit]; bv_bits_all
+        simp only [i2cSdaPrev, i2cSdaBit]; plumb_bv_bits_all
       rw [hb, hd] at hw
       rw [show 7 + hi.toNat + (22 + lo.toNat + hi.toNat) * (0 + 1) + j =
         7 + hi.toNat + (22 + lo.toNat + hi.toNat) + j by omega]
       exact hw
     · have hw := i2c_bits (by decide) c2 j hj
       have hb : BitVec.extractLsb' 7 1 (shl1 (shl1 (~~~b))) = i2cSdaBit b 2 := by
-        simp only [shl1, i2cSdaBit]; bv_bits_all
+        simp only [shl1, i2cSdaBit]; plumb_bv_bits_all
       have hd : BitVec.extractLsb' 7 1 (shl1 (~~~b)) = i2cSdaPrev b 2 := by
-        simp only [shl1, i2cSdaPrev, i2cSdaBit]; bv_bits_all
+        simp only [shl1, i2cSdaPrev, i2cSdaBit]; plumb_bv_bits_all
       rw [hb, hd] at hw
       rw [show 7 + hi.toNat + (22 + lo.toNat + hi.toNat) * (0 + 1 + 1) + j = 7 + hi.toNat + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + j by omega]
       exact hw
     · have hw := i2c_bits (by decide) c3 j hj
       have hb : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (~~~b)))) = i2cSdaBit b 3 := by
-        simp only [shl1, i2cSdaBit]; bv_bits_all
+        simp only [shl1, i2cSdaBit]; plumb_bv_bits_all
       have hd : BitVec.extractLsb' 7 1 (shl1 (shl1 (~~~b))) = i2cSdaPrev b 3 := by
-        simp only [shl1, i2cSdaPrev, i2cSdaBit]; bv_bits_all
+        simp only [shl1, i2cSdaPrev, i2cSdaBit]; plumb_bv_bits_all
       rw [hb, hd] at hw
       rw [show 7 + hi.toNat + (22 + lo.toNat + hi.toNat) * (0 + 1 + 1 + 1) + j = 7 + hi.toNat + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + j by omega]
       exact hw
     · have hw := i2c_bits (by decide) c4 j hj
       have hb : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (~~~b))))) = i2cSdaBit b 4 := by
-        simp only [shl1, i2cSdaBit]; bv_bits_all
+        simp only [shl1, i2cSdaBit]; plumb_bv_bits_all
       have hd : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (~~~b)))) = i2cSdaPrev b 4 := by
-        simp only [shl1, i2cSdaPrev, i2cSdaBit]; bv_bits_all
+        simp only [shl1, i2cSdaPrev, i2cSdaBit]; plumb_bv_bits_all
       rw [hb, hd] at hw
       rw [show 7 + hi.toNat + (22 + lo.toNat + hi.toNat) * (0 + 1 + 1 + 1 + 1) + j = 7 + hi.toNat + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + j by omega]
       exact hw
     · have hw := i2c_bits (by decide) c5 j hj
       have hb : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (shl1 (~~~b)))))) = i2cSdaBit b 5 := by
-        simp only [shl1, i2cSdaBit]; bv_bits_all
+        simp only [shl1, i2cSdaBit]; plumb_bv_bits_all
       have hd : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (~~~b))))) = i2cSdaPrev b 5 := by
-        simp only [shl1, i2cSdaPrev, i2cSdaBit]; bv_bits_all
+        simp only [shl1, i2cSdaPrev, i2cSdaBit]; plumb_bv_bits_all
       rw [hb, hd] at hw
       rw [show 7 + hi.toNat + (22 + lo.toNat + hi.toNat) * (0 + 1 + 1 + 1 + 1 + 1) + j = 7 + hi.toNat + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + j by omega]
       exact hw
     · have hw := i2c_bits (by decide) c6 j hj
       have hb : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (~~~b))))))) = i2cSdaBit b 6 := by
-        simp only [shl1, i2cSdaBit]; bv_bits_all
+        simp only [shl1, i2cSdaBit]; plumb_bv_bits_all
       have hd : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (shl1 (~~~b)))))) = i2cSdaPrev b 6 := by
-        simp only [shl1, i2cSdaPrev, i2cSdaBit]; bv_bits_all
+        simp only [shl1, i2cSdaPrev, i2cSdaBit]; plumb_bv_bits_all
       rw [hb, hd] at hw
       rw [show 7 + hi.toNat + (22 + lo.toNat + hi.toNat) * (0 + 1 + 1 + 1 + 1 + 1 + 1) + j = 7 + hi.toNat + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + j by omega]
       exact hw
@@ -893,9 +893,9 @@ theorem i2cMaster_frame (lo hi b : BitVec 8) (inp : Nat → LaneIn) (s : LaneSta
             (BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (~~~b))))))))) j := by
         rw [runF_add]; exact hlast.1 j hj
       have hb : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (~~~b)))))))) = i2cSdaBit b 7 := by
-        simp only [shl1, i2cSdaBit]; bv_bits_all
+        simp only [shl1, i2cSdaBit]; plumb_bv_bits_all
       have hd : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (~~~b))))))) = i2cSdaPrev b 7 := by
-        simp only [shl1, i2cSdaPrev, i2cSdaBit]; bv_bits_all
+        simp only [shl1, i2cSdaPrev, i2cSdaBit]; plumb_bv_bits_all
       rw [hb, hd] at hw
       rw [show 7 + hi.toNat + (22 + lo.toNat + hi.toNat) * (0 + 1 + 1 + 1 + 1 + 1 + 1 + 1) + j = 7 + hi.toNat + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + (22 + lo.toNat + hi.toNat) + j by omega]
       exact hw
@@ -941,7 +941,7 @@ private theorem ldi_fields (rd : BitVec 2) (imm : BitVec 8) :
     BitVec.extractLsb' 12 4 (Encode.ldi rd imm) = Op.LDI ∧
     BitVec.extractLsb' 10 2 (Encode.ldi rd imm) = rd ∧
     BitVec.extractLsb' 0 8 (Encode.ldi rd imm) = imm := by
-  simp only [Encode.ldi, Encode.mk, Op.LDI]; refine ⟨?_, ?_, ?_⟩ <;> bv_bits_all
+  simp only [Encode.ldi, Encode.mk, Op.LDI]; refine ⟨?_, ?_, ?_⟩ <;> plumb_bv_bits_all
 
 set_option maxRecDepth 20000 in
 set_option maxHeartbeats 4000000 in
@@ -995,18 +995,18 @@ macro "ws_steps" n:num m:num "[" xs:Lean.Parser.Tactic.simpLemma,* "]" : tactic 
   obtain ⟨hpc, hd, hr0, hr1, hp, ho⟩ := hs
   simp only [pinOut, oeOut] at hpc hd hr0 hr1 hp ho
   subst hpc hd hr0 hr1
-  have hbit : BitVec.extractLsb' 7 1 r0 = 0#1 ∨ BitVec.extractLsb' 7 1 r0 = 1#1 := by bv_bits_all
+  have hbit : BitVec.extractLsb' 7 1 r0 = 0#1 ∨ BitVec.extractLsb' 7 1 r0 = 1#1 := by plumb_bv_bits_all
   rcases hbit with hb | hb <;>
   refine ⟨?_, ?_⟩
   all_goals first
     | (intro j hj
        iterate $m (
          rcases j with _ | j
-         · simp [runF_zero, pinOut, oeOut, wsWave, hp, ho, hb, setBit4, $xs,*] <;> bv_bits_all
+         · simp [runF_zero, pinOut, oeOut, wsWave, hp, ho, hb, setBit4, $xs,*] <;> plumb_bv_bits_all
          lane_step [ws2812Tx_words, hb, $xs,*])
        omega)
     | (iterate $n (lane_step [ws2812Tx_words, hb, $xs,*])
-       simp [runF_zero, wsCell, wsReady, wsLoop, shl1, pinOut, oeOut, ho, setBit4, *] <;> bv_bits_all)))
+       simp [runF_zero, wsCell, wsReady, wsLoop, shl1, pinOut, oeOut, ho, setBit4, *] <;> plumb_bv_bits_all)))
 
 set_option maxRecDepth 40000 in
 set_option maxHeartbeats 8000000 in
@@ -1248,32 +1248,32 @@ theorem ws_byte (x : BitVec 8) (inp : Nat → LaneIn) (s : LaneState) (n : Nat)
     simpa using hw
   · have hw := ws_bits (by decide) c1 j hj
     have hb : BitVec.extractLsb' 7 1 (shl1 x) = BitVec.extractLsb' 6 1 x := by
-      simp only [shl1]; bv_bits_all
+      simp only [shl1]; plumb_bv_bits_all
     rw [hb] at hw; rw [show n + 62 * (0 + 1) + j = n + 62 + j by omega]; exact hw
   · have hw := ws_bits (by decide) c2 j hj
     have hb : BitVec.extractLsb' 7 1 (shl1 (shl1 x)) = BitVec.extractLsb' 5 1 x := by
-      simp only [shl1]; bv_bits_all
+      simp only [shl1]; plumb_bv_bits_all
     rw [hb] at hw; rw [show n + 62 * (0 + 1 + 1) + j = n + 62 + 62 + j by omega]; exact hw
   · have hw := ws_bits (by decide) c3 j hj
     have hb : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 x))) = BitVec.extractLsb' 4 1 x := by
-      simp only [shl1]; bv_bits_all
+      simp only [shl1]; plumb_bv_bits_all
     rw [hb] at hw; rw [show n + 62 * (0 + 1 + 1 + 1) + j = n + 62 + 62 + 62 + j by omega]; exact hw
   · have hw := ws_bits (by decide) c4 j hj
     have hb : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 x)))) = BitVec.extractLsb' 3 1 x := by
-      simp only [shl1]; bv_bits_all
+      simp only [shl1]; plumb_bv_bits_all
     rw [hb] at hw
     rw [show n + 62 * (0 + 1 + 1 + 1 + 1) + j = n + 62 + 62 + 62 + 62 + j by omega]; exact hw
   · have hw := ws_bits (by decide) c5 j hj
     have hb : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (shl1 x))))) =
         BitVec.extractLsb' 2 1 x := by
-      simp only [shl1]; bv_bits_all
+      simp only [shl1]; plumb_bv_bits_all
     rw [hb] at hw
     rw [show n + 62 * (0 + 1 + 1 + 1 + 1 + 1) + j = n + 62 + 62 + 62 + 62 + 62 + j by omega]
     exact hw
   · have hw := ws_bits (by decide) c6 j hj
     have hb : BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 x)))))) =
         BitVec.extractLsb' 1 1 x := by
-      simp only [shl1]; bv_bits_all
+      simp only [shl1]; plumb_bv_bits_all
     rw [hb] at hw
     rw [show n + 62 * (0 + 1 + 1 + 1 + 1 + 1 + 1) + j = n + 62 + 62 + 62 + 62 + 62 + 62 + j by omega]
     exact hw
@@ -1282,7 +1282,7 @@ theorem ws_byte (x : BitVec 8) (inp : Nat → LaneIn) (s : LaneState) (n : Nat)
 private theorem ws_bit0 (x : BitVec 8) :
     BitVec.extractLsb' 7 1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 (shl1 x))))))) =
       BitVec.extractLsb' 0 1 x := by
-  simp only [shl1]; bv_bits_all
+  simp only [shl1]; plumb_bv_bits_all
 
 /-- The cycle on which the program takes byte `i` of a frame from the host FIFO, counted from
     the loop head: cycle 0 for the first byte, and for later ones cycle 42 of the last bit cell

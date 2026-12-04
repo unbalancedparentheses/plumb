@@ -1,4 +1,5 @@
 import Plumb.Timing.Check
+import Plumb.Timing.HostTx
 import Plumb.Timing.Fixtures
 
 /-!
@@ -7,8 +8,14 @@ import Plumb.Timing.Fixtures
 ```
 plumb-timing rx pin=0 head=0 data=8 stop=1 plo=7.9 phi=8.5 WORD...
 plumb-timing tx pin=0 head=3 bit=8 data=8 stop=1 WORD...
+plumb-timing hosttx head=38 bit=5 WORD...
 plumb-timing fixtures
 ```
+
+`hosttx` runs the `HOST_TX` cadence checker (`Plumb.Timing.HostTx`) from the reset lane state to
+the parking loop at `head`, prints every `HOST_TX` (cycle, byte), and passes if the run parks
+and the cadence fits a serializer with bit period `bit` cycles (`checkHostTx` on the printed
+events, sound by `checkHostTx_sound`, and `cadenceOk`).
 
 `fixtures` prints each fixture in `Plumb.Timing.Fixtures` (stem, then its words in hex) for
 `scripts/verify_asm_match.py`.
@@ -196,7 +203,8 @@ def getKV (args : List String) (k : String) : Option String :=
 
 def usage : String :=
   "usage: plumb-timing rx pin=P head=H data=N stop=S plo=Q phi=Q WORD...\n" ++
-  "       plumb-timing tx pin=P head=H bit=B data=N stop=S WORD..."
+  "       plumb-timing tx pin=P head=H bit=B data=N stop=S WORD...\n" ++
+  "       plumb-timing hosttx head=H bit=B [fuel=F] WORD..."
 
 def main (argv : List String) : IO UInt32 := do
   let fail (m : String) : IO UInt32 := do IO.eprintln m; IO.eprintln usage; pure 2
@@ -238,5 +246,26 @@ def main (argv : List String) : IO UInt32 := do
       IO.println (if ok then "PASS (checkTx = true; sound by Plumb.Timing.checkTx_sound)"
                   else "FAIL (checkTx = false)")
       pure (if ok then 0 else 1)
+    else if kind == "hosttx" then
+      let c : HostTxContract := { head, fuel := nat "fuel" 4000 }
+      let bit := nat "bit" 5
+      IO.println s!"hosttx contract: run from reset to the parking loop at {head.toNat}, \
+        serializer bit period {bit} cycles (byte j+1 while byte j is on the wire)"
+      match analyzeHostTx rom c with
+      | none =>
+        IO.println "  the run from reset does not reach the head with every HOST_TX byte known"
+        IO.println "FAIL (analyzeHostTx = none)"
+        pure 1
+      | some ps =>
+        let evs := schedOf 0 ps
+        IO.println s!"  {ps.length} cycles to the head, {evs.length} HOST_TX:"
+        for (t, v) in evs do
+          IO.println s!"    cycle {t}: 0x{(hex4 (BitVec.ofNat 16 v.toNat)).drop 2}"
+        let ok := checkHostTx rom c evs && cadenceOk bit evs
+        if !parks rom head then IO.println "  the head is not an unconditional JMP to itself"
+        IO.println (if ok then "PASS (checkHostTx = true, cadenceOk = true; sound by \
+          Plumb.Timing.checkHostTx_sound, Plumb.Proofs.EthFeeder.sched_implies_SchedHyp)"
+          else "FAIL (checkHostTx / cadenceOk = false)")
+        pure (if ok then 0 else 1)
     else fail s!"unknown contract kind {kind}"
   | [] => fail "missing contract kind"

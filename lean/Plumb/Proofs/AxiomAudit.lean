@@ -11,12 +11,15 @@ import Plumb.Proofs.ShippedFirmware
 import Plumb.Proofs.SwdHost
 import Plumb.Proofs.ChipFirmware
 import Plumb.Proofs.ChipRefinement
+import Plumb.Proofs.VerifierSound
 import Plumb.Proofs.RtlFirmware
 import Plumb.Proofs.BootToPins
 import Plumb.Proofs.StretchProofs
 import Plumb.Proofs.ExactTiming
 import Plumb.Proofs.LaneIsolation
 import Plumb.Proofs.RtlLaneIsolation
+import Plumb.Proofs.RtlEthTx
+import Plumb.Proofs.EthFeeder
 import Plumb.Timing.Results
 import Plumb.Timing.Chip
 
@@ -51,6 +54,7 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Concrete.concrete_ws2812_compiles
 #print axioms Plumb.Concrete.concrete_ws2812_rom_exact
 #print axioms Plumb.Proofs.route16Expr_eq_spec
+#print axioms Plumb.Proofs.mux16Expr_eq_chain
 #print axioms Plumb.Proofs.route16_identity
 #print axioms Plumb.Proofs.setSel64_readback
 #print axioms Plumb.Proofs.eventXbarExpr_eq_spec
@@ -68,6 +72,7 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.stepRxFifo_cnt_le_4
 #print axioms Plumb.Proofs.stepRxFifo_fifo_ordering
 #print axioms Plumb.Proofs.laneStepExpr_eq_spec
+#print axioms Plumb.Proofs.laneStepExpr_eq_chain
 #print axioms Plumb.Proofs.plumbLaneMod_eq_spec
 #print axioms Plumb.Proofs.delay_preserves_state
 #print axioms Plumb.Proofs.uartTx_waveform_exact
@@ -130,10 +135,58 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.chip_ws2812Tx_frame
 #print axioms Plumb.Proofs.Chip.init_rel
 #print axioms Plumb.Proofs.Chip.chip_step_rel
+#print axioms Plumb.Proofs.Chip.chip_step_rel_eth
 #print axioms Plumb.Proofs.Chip.chip_step_outputs
+#print axioms Plumb.Proofs.Chip.init_rel_eth
 #print axioms Plumb.Proofs.Chip.run_rel
+#print axioms Plumb.Proofs.Chip.run_rel_eth
+#print axioms Plumb.Proofs.EthTx.eth_child
+#print axioms Plumb.Proofs.EthTx.ethTxNext_off
+#print axioms Plumb.Proofs.EthTx.chipOutputsEth_off
+-- 10BASE-T serializer behaviour, enabled (EthTxTiming, EthTxPins, RtlEthTx)
+#print axioms Plumb.Proofs.EthTx.ethTxStep_run
+#print axioms Plumb.Proofs.EthTx.bit_cell
+#print axioms Plumb.Proofs.EthTx.bit_cell_10M
+#print axioms Plumb.Proofs.EthTx.start_bitStart
+#print axioms Plumb.Proofs.EthTx.chipRunEth_chip
+#print axioms Plumb.Proofs.EthTx.chipRunEth_eth
+#print axioms Plumb.Proofs.EthTx.pin_eth
+#print axioms Plumb.Proofs.RtlEth.rtl_pins_eth
+#print axioms Plumb.Proofs.RtlEth.rtl_pin_eth
+#print axioms Plumb.Proofs.RtlEth.rtl_pin_free
+#print axioms Plumb.Proofs.RtlEth.rtl_eth_bit_cell
+#print axioms Plumb.Proofs.RtlEth.rtl_eth_bit_10M
+-- 10BASE-T whole-frame emission (EthTxFrame, RtlEthTx)
+#print axioms Plumb.Proofs.EthTx.crc32_check
+#print axioms Plumb.Proofs.EthTx.ethCrcStep_eq_crcStep32
+#print axioms Plumb.Proofs.EthTx.byte_run
+#print axioms Plumb.Proofs.EthTx.idl_all
+#print axioms Plumb.Proofs.EthTx.frame_emission
+#print axioms Plumb.Proofs.EthTx.SchedHyp.frame
+#print axioms Plumb.Proofs.RtlEth.rtl_eth_drive
+#print axioms Plumb.Proofs.RtlEth.rtl_eth_frame
+-- HOST_TX cadence checker and the shipped 10BASE-T feeder end to end (HostTx, EthFeeder)
+#print axioms Plumb.Timing.astepX_sound
+#print axioms Plumb.Timing.checkHostTx_sound
+#print axioms Plumb.Proofs.EthFeeder.feeder_hostTx
+#print axioms Plumb.Proofs.EthFeeder.chip_hostTx_push
+#print axioms Plumb.Proofs.EthFeeder.sched_implies_SchedHyp
+#print axioms Plumb.Proofs.EthFeeder.feeder_schedHyp
+#print axioms Plumb.Proofs.EthFeeder.rtl_eth_feeder_frame
+#print axioms Plumb.Proofs.RtlFirmware.rtl_uo_lane0_bit
 #print axioms Plumb.Proofs.Chip.chip_refines
 #print axioms Plumb.Proofs.Chip.chip_outputs_refine
+-- On-chip load-time program checker (`Plumb.Proofs.VerifierSound`)
+#print axioms Plumb.Proofs.ckStepExpr_eval
+#print axioms Plumb.Proofs.Verifier.checkProgram_iff
+#print axioms Plumb.Proofs.Verifier.stepLane_pc
+#print axioms Plumb.Proofs.Verifier.safe_pc_in_bounds
+#print axioms Plumb.Proofs.Verifier.chip_safe_run
+#print axioms Plumb.Proofs.Verifier.chip_runs_only_checked
+#print axioms Plumb.Proofs.Verifier.chip_rejected_lane_idle
+#print axioms Plumb.Proofs.Verifier.rtl_checker_matches
+#print axioms Plumb.Proofs.Verifier.rtl_runs_only_checked
+#print axioms Plumb.Proofs.Verifier.rtl_rejected_lane_idle
 -- Firmware to the RTL's pins (whole-chip refinement composed with the chip-level firmware proofs)
 #print axioms Plumb.Proofs.RtlFirmware.rtl_uo_eq
 #print axioms Plumb.Proofs.RtlFirmware.rtl_uartTx_frame
@@ -175,8 +228,7 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.RtlLane.rtl_codec_winner
 #print axioms Plumb.Proofs.RtlLane.rtl_block_exact_timing
 -- Verified timing checker (`Plumb.Timing`): soundness for every program, results by `decide`.
--- The lane-level theorems use only propext / Classical.choice / Quot.sound; the chip/RTL
--- corollaries also inherit the bv_decide axioms of the existing chip refinement.
+-- These, and their chip/RTL corollaries, use only propext / Classical.choice / Quot.sound.
 #print axioms Plumb.Timing.astep_sound
 #print axioms Plumb.Timing.seg_sound
 #print axioms Plumb.Timing.analyzeRx_sound

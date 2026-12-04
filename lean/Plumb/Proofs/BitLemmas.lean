@@ -1,13 +1,15 @@
 /-!
 # Kernel-checked bit-vector helpers (`Plumb.Proofs.BitLemmas`)
 
-Small lemmas and one tactic that replace `bv_decide` on the refinement path. `bv_decide` trusts
+Small lemmas and tactics that replace `bv_decide` in Plumb's proofs. `bv_decide` trusts
 Lean's compiled LRAT checker (`Lean.ofReduceBool`); everything here is checked by the kernel and
 depends only on `propext`, `Classical.choice` and `Quot.sound`.
 
 * `bv_bits` proves an equation between bit-vectors built from `++`, `extractLsb'`, `>>>` by a
   constant and literals: it unrolls `BitVec.eq_of_getLsbD_eq` into one goal per bit index (the
   width is a literal), and `simp` evaluates every index condition on numerals.
+* `bv_bits_all` does the same for `∧`/`∨` combinations and uses the hypotheses; `bv_bits_goal`
+  is goal-only and also unfolds `let`-bound locals.
 * `bv4_cases` enumerates the 16 values of a `BitVec 4` (`bv_omega`, i.e. `omega` on `toNat`).
 -/
 
@@ -45,10 +47,10 @@ end Plumb.Proofs.BitLemmas
 
 /-- Prove a bit-vector equation by checking every bit index separately (the width must be a
     literal). Kernel-checked; no `bv_decide`. Extra simp lemmas can be passed: `bv_bits [foo]`. -/
-syntax "bv_bits" (" [" Lean.Parser.Tactic.simpLemma,* "]")? : tactic
+syntax "plumb_bv_bits" (" [" Lean.Parser.Tactic.simpLemma,* "]")? : tactic
 macro_rules
-  | `(tactic| bv_bits) => `(tactic| bv_bits [])
-  | `(tactic| bv_bits [$ls,*]) => `(tactic| (
+  | `(tactic| plumb_bv_bits) => `(tactic| plumb_bv_bits [])
+  | `(tactic| plumb_bv_bits [$ls,*]) => `(tactic| (
       apply BitVec.eq_of_getLsbD_eq
       simp -index only [Plumb.Proofs.BitLemmas.forall_lt_succ, Plumb.Proofs.BitLemmas.forall_lt_zero,
         BitVec.getLsbD_append, BitVec.getLsbD_extractLsb', BitVec.getLsbD_ushiftRight,
@@ -56,18 +58,48 @@ macro_rules
         BitVec.extractLsb'_toNat, $ls,*]
       simp))
 
-/-- Like `bv_bits`, for any propositional combination of bit-vector equations (`∧`, `∨`, `¬`),
-    using the bit-vector equations in the local context: every equation, in the goal and in the
-    hypotheses, is split into one equation per bit, then `simp_all` closes the Boolean goal. -/
-syntax "bv_bits_all" (" [" Lean.Parser.Tactic.simpLemma,* "]")? : tactic
+/-- One pass of `bv_bits_all`: turn every bit-vector equation in the goal and the hypotheses into
+    one equation per bit, and push `getLsbD` through `++`, `extractLsb'`, `>>>` and bitwise ops. -/
+syntax "bv_bits_split" (" [" Lean.Parser.Tactic.simpLemma,* "]")? : tactic
 macro_rules
-  | `(tactic| bv_bits_all) => `(tactic| bv_bits_all [])
-  | `(tactic| bv_bits_all [$ls,*]) => `(tactic| (
+  | `(tactic| bv_bits_split) => `(tactic| bv_bits_split [])
+  | `(tactic| bv_bits_split [$ls,*]) => `(tactic| (
+      try simp only [beq_iff_eq, beq_eq_false_iff_ne, ne_eq] at *
       try simp only [Plumb.Proofs.BitLemmas.eq_iff_bits, Plumb.Proofs.BitLemmas.forall_lt_succ,
         Plumb.Proofs.BitLemmas.forall_lt_zero] at *
+      -- `-index`: after `simp` has normalized `BitVec (1+1)` to `BitVec 2` in a term's type but
+      -- not in its `HAppend` instance, the indexed lookup of `getLsbD_append` misses.
       try simp -index only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb',
         BitVec.getLsbD_ushiftRight, BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_xor,
         BitVec.getLsbD_not, BitVec.getElem_append, BitVec.getElem_extractLsb', BitVec.getElem_and,
         BitVec.getElem_or, BitVec.getElem_xor, BitVec.getElem_not, BitVec.getElem_ushiftRight,
-        Nat.reduceAdd, Nat.reduceSub, Nat.reduceLT, ↓reduceIte, ↓reduceDIte, $ls,*] at *
-      simp_all))
+        Nat.reduceAdd, Nat.reduceSub, Nat.reduceLT, ↓reduceIte, ↓reduceDIte, $ls,*] at *))
+
+/-- Like `bv_bits`, for any propositional combination of bit-vector equations (`∧`, `∨`, `¬`),
+    using the bit-vector equations in the local context: every equation, in the goal and in the
+    hypotheses, is split into one equation per bit, then `simp_all` closes the Boolean goal. If
+    `simp_all` only exposes more bit-vector structure (say by reducing a `match`), split again. -/
+syntax "plumb_bv_bits_all" (" [" Lean.Parser.Tactic.simpLemma,* "]")? : tactic
+macro_rules
+  | `(tactic| plumb_bv_bits_all) => `(tactic| plumb_bv_bits_all [])
+  | `(tactic| plumb_bv_bits_all [$ls,*]) => `(tactic| (
+      bv_bits_split [$ls,*]
+      first
+        | (simp_all; done)
+        | (try simp_all
+           bv_bits_split [$ls,*]
+           simp_all)))
+
+/-- Goal-only variant of `bv_bits_all` that also unfolds `let`-bound locals (`zetaDelta`), for
+    goals stated about `let` names introduced earlier in a tactic proof. -/
+syntax "bv_bits_goal" : tactic
+macro_rules
+  | `(tactic| bv_bits_goal) => `(tactic| (
+      simp only [beq_iff_eq, beq_eq_false_iff_ne, ne_eq,
+        Plumb.Proofs.BitLemmas.eq_iff_bits, Plumb.Proofs.BitLemmas.forall_lt_succ,
+        Plumb.Proofs.BitLemmas.forall_lt_zero]
+      simp -index +zetaDelta only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb',
+        BitVec.getLsbD_ushiftRight, BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_xor,
+        BitVec.getLsbD_not, Nat.reduceAdd, Nat.reduceSub, Nat.reduceLT, ↓reduceIte]
+      simp +zetaDelta
+      done))

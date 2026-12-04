@@ -192,6 +192,7 @@
 
 <div class="demo-bar">
   <span class="lbl">Flagship Demos:</span>
+  <button class="demo-btn" data-demo="eth10m">10BASE-T at 10 Mbit/s (hardware serializer)</button>
   <button class="demo-btn active" data-demo="ethstream">🚀 Live-Stream 10BASE-T NIC (Custom UDP!)</button>
   <button class="demo-btn" data-demo="eth10baset">🌐 10BASE-T 4-Lane UDP ("PLUMB!")</button>
   <button class="demo-btn" data-demo="can20">🚗 CAN 2.0A Open-Drain (5b Stuff+CRC15)</button>
@@ -426,8 +427,38 @@ function stepRxFifo(f, push, pushData, pop) {
     cnt: (canPush && !canPop) ? (f.cnt + 1) : ((!canPush && canPop) ? (f.cnt - 1) : f.cnt)
   };
 }
+// On-chip load-time program checker (Plumb.Spec.Verifier): one 21-bit state per lane.
+function makeCk() { return { cnt: 0, err: 0, addr: 0, maxTgt: 0, lastJmp: 0 }; }
+function ckWordLegal(w) {
+  const op = (w >>> 12) & 0xF;
+  return !(op === 0xE && (w & 0xF) === 0xF) && !(op === 0xD && ((w >>> 10) & 3) === 3);
+}
+function ckStep(st, a, w) {
+  const b = a === 0 ? makeCk() : st;
+  if (b.err) return b;
+  if (!(a === b.cnt && ckWordLegal(w))) return { ...b, err: 1, addr: a };
+  const op = (w >>> 12) & 0xF, tgt = w & 0x3F;
+  const bigger = (op === 0x9 || op === 0xA) && b.maxTgt < tgt;
+  return { cnt: (b.cnt + 1) & 0x7F, err: 0, addr: bigger ? a : b.addr,
+           maxTgt: bigger ? tgt : b.maxTgt, lastJmp: (op === 0x9 && ((w >>> 10) & 3) === 0) ? 1 : 0 };
+}
+function ckVerified(st) { return st.err === 0 && st.lastJmp === 1 && st.maxTgt < st.cnt; }
+function ckAllow(st, pc, bypass) { return bypass || (ckVerified(st) && pc < st.cnt); }
+function ckStatus(st, bypass) {
+  const v = ckVerified(st);
+  const addr = (!v && (st.err || st.lastJmp)) ? st.addr : ((st.cnt - 1) & 0x3F);
+  return ((v ? 1 : 0) << 7) | ((bypass ? 1 : 0) << 6) | addr;
+}
+function allowMask(st) {
+  let m = 0;
+  for (let i = 0; i < 4; i++) if (ckAllow(st.ck[i], st.lanes[i].pc, st.bypass)) m |= 1 << i;
+  return m;
+}
 function makeChip() {
   return {
+    ck: [makeCk(), makeCk(), makeCk(), makeCk()],
+    bypass: 0,
+    rbStatus: 0,
     lanes: [makeLane(), makeLane(), makeLane(), makeLane()],
     imem: [new Uint16Array(64), new Uint16Array(64), new Uint16Array(64), new Uint16Array(64)],
     codec: makeCodec(),
@@ -439,8 +470,68 @@ function makeChip() {
     streamEn: 0,
     cfgPrevClk: 0,
     cfgShift: 0 >>> 0,
-    cfgBitCnt: 0
+    cfgBitCnt: 0,
+    eth: makeEth()
   };
+}
+
+// 10BASE-T transmit serializer (PlumbEthTxStep, SPI cmd 0x9), mirroring Plumb.Spec.EthTx.
+function makeEth() {
+  return { cfg:0, phase:0, hold:0, holdV:0, sh:0, bitIx:0, byteN:0, half:0, cnt:0, crc:0 };
+}
+function ethActive(e) { return (e.cfg & 1) === 1 && e.phase !== 0 && e.phase !== 5; }
+function ethLine(e) { return e.phase === 4 ? 1 : (e.half === 0 ? ((~e.sh) & 1) : (e.sh & 1)); }
+function ethOverride(e, base, v) {
+  if (!ethActive(e)) return base;
+  const sh = ((e.cfg >>> 6) & 3) * 4;
+  return ((base & ~(3 << sh)) | ((v & 3) << sh)) & 0xFFFF;
+}
+function stepEth(e, run, cfgWr, cfgData, softRst, laneEn, vld, d) {
+  if (cfgWr) return Object.assign({}, e, { cfg: cfgData & 0x3FFFF });
+  const en = e.cfg & 1, fcsEn = (e.cfg >>> 1) & 1, mask = (e.cfg >>> 2) & 0xF;
+  const h1 = (e.cfg >>> 8) & 31, h2 = (e.cfg >>> 13) & 31;
+  if (softRst || !en) return Object.assign(makeEth(), { cfg: e.cfg });
+  if (!run) return e;
+  const p = mask & laneEn & vld;
+  const push = p !== 0;
+  const pd = (p & 1) ? d[0] : (p & 2) ? d[1] : (p & 4) ? d[2] : d[3];
+  const idle = e.phase === 0, isPre = e.phase === 1, isData = e.phase === 2, isFcs = e.phase === 3, isIdl = e.phase === 4;
+  const tick = e.cnt === 0;
+  const endBit = !idle && tick && e.half === 1 && !isIdl;
+  const endByte = endBit && e.bitIx === 7;
+  let crc1 = e.crc >>> 0;
+  if (endBit && isData) {
+    const fb = ((e.sh & 1) ^ (e.crc & 1)) === 1;
+    crc1 = fb ? (((e.crc >>> 1) ^ 0xEDB88320) >>> 0) : (e.crc >>> 1);
+  }
+  const shr = (e.sh >>> 1) & 0x7F;
+  const preDone = isPre && e.byteN === 7;
+  const wantData = isData || preDone;
+  const consume = endByte && wantData && e.holdV === 1;
+  const dataEnd = endByte && wantData && e.holdV === 0;
+  const fcsNext = isFcs && e.byteN !== 3;
+  const fcsEnd = endByte && isFcs && e.byteN === 3;
+  const idlDone = isIdl && tick && e.byteN === 4;
+  const gapDone = endByte && e.phase === 5 && e.byteN === 11;
+  const start = idle && e.holdV === 1;
+  const loadFcs = (dataEnd && fcsEn) || (endByte && fcsNext);
+  const phase = start ? 1 : consume ? 2 : (dataEnd && fcsEn) ? 3 : (dataEnd || fcsEnd) ? 4
+    : idlDone ? 5 : gapDone ? 0 : e.phase;
+  const sh = start ? 0x55 : endByte
+    ? ((isPre && e.byteN === 6) ? 0xD5 : (isPre && e.byteN !== 7) ? 0x55 : consume ? e.hold
+       : loadFcs ? ((~crc1) & 0xFF) : shr)
+    : endBit ? shr : e.sh;
+  const crc = start ? 0xFFFFFFFF : loadFcs ? (crc1 >>> 8) : crc1;
+  const bitIx = (start || idlDone) ? 0 : endBit ? ((e.bitIx + 1) & 7) : e.bitIx;
+  const byteN = (start || dataEnd || fcsEnd || consume || idlDone) ? 0
+    : (endByte || (isIdl && tick)) ? ((e.byteN + 1) & 15) : e.byteN;
+  const half = (start || idlDone) ? 0 : (!idle && tick) ? (e.half ^ 1) : e.half;
+  const cnt = (start || idlDone) ? ((h1 - 1) & 31)
+    : (!idle && tick) ? ((e.half === 0 ? h2 - 1 : h1 - 1) & 31)
+    : !idle ? ((e.cnt - 1) & 31) : e.cnt;
+  const accept = push && (e.holdV === 0 || consume);
+  return { cfg: e.cfg, phase, hold: accept ? pd : e.hold, holdV: accept ? 1 : consume ? 0 : e.holdV,
+           sh, bitIx, byteN, half, cnt, crc: crc >>> 0 };
 }
 
 function route16(in16, selArr) {
@@ -643,13 +734,14 @@ function stepLane(en, s, inst, inPin, evtIn, hostRx, hostRxVld, cresp) {
 }
 
 function chipOutputs(st, cfgMode) {
-  const allOut = (st.lanes[3].outPin << 12) | (st.lanes[2].outPin << 8) | (st.lanes[1].outPin << 4) | st.lanes[0].outPin;
-  const allOe  = (st.lanes[3].outOe  << 12) | (st.lanes[2].outOe  << 8) | (st.lanes[1].outOe  << 4) | st.lanes[0].outOe;
+  const line = ethLine(st.eth);
+  const allOut = ethOverride(st.eth, (st.lanes[3].outPin << 12) | (st.lanes[2].outPin << 8) | (st.lanes[1].outPin << 4) | st.lanes[0].outPin, ((line ^ 1) << 1) | line);
+  const allOe  = ethOverride(st.eth, (st.lanes[3].outOe  << 12) | (st.lanes[2].outOe  << 8) | (st.lanes[1].outOe  << 4) | st.lanes[0].outOe, 3);
   const physOut = route16(allOut, st.outSel);
   const physOe  = route16(allOe, st.outSel);
   const rbByte  = st.lanes[st.rbLane].hostTx;
   return {
-    uoOut:  cfgMode ? rbByte : (physOut & 0xFF),
+    uoOut:  cfgMode ? (st.rbStatus ? ckStatus(st.ck[st.rbLane], st.bypass) : rbByte) : (physOut & 0xFF),
     uioOut: (physOut >>> 8) & 0xFF,
     uioOe:  cfgMode ? 0 : ((physOe >>> 8) & 0xFF)
   };
@@ -660,8 +752,10 @@ function applyHostCmd(st, w) {
   if (cmd === 1) {
     const lane = (w >>> 24) & 3, addr = (w >>> 16) & 0x3F, inst = w & 0xFFFF;
     st.imem[lane][addr] = inst;
+    st.ck[lane] = ckStep(st.ck[lane], addr, inst);
+    st.laneEn &= ~(1 << lane) & 0xF;
   } else if (cmd === 2) {
-    st.laneEn = w & 0xF;
+    st.laneEn = w & 0xF & allowMask(st);
   } else if (cmd === 3) {
     st.outSel[(w >>> 16) & 0xF] = w & 0xF;
   } else if (cmd === 4) {
@@ -671,8 +765,11 @@ function applyHostCmd(st, w) {
     st.codec = makeCodec();
   } else if (cmd === 7) {
     st.rbLane = w & 3;
+    st.rbStatus = (w >>> 2) & 1;
   } else if (cmd === 8) {
     st.streamEn = w & 1;
+  } else if (cmd === 0xA) {
+    st.bypass = st.bypass | (w & 1);
   }
 }
 
@@ -698,6 +795,9 @@ function stepChip(st, rstN, uiIn, uioIn) {
   const nextCfgShift = !spiActive ? 0 : (rising ? (st.cfgBitCnt === 31 ? 0 : shifted) : st.cfgShift);
   const nextCfgCnt = !spiActive ? 0 : (rising ? (st.cfgBitCnt === 31 ? 0 : ((st.cfgBitCnt + 1) & 31)) : st.cfgBitCnt);
 
+  const vld = st.lanes.reduce((a, l, i) => a | ((l.hostTxVld & 1) << i), 0);
+  st.eth = stepEth(st.eth, !cfgMode, Boolean(cfgMode && wordDone && cmdOp === 9), shifted & 0x3FFFF,
+    Boolean(cfgMode && wordDone && cmdOp === 6), st.laneEn, vld, st.lanes.map(l => l.hostTx));
   if (cfgMode) {
     if (wordDone) applyHostCmd(st, shifted);
     for (let i = 0; i < 4; i++) {
@@ -747,6 +847,69 @@ function stepChip(st, rstN, uiIn, uioIn) {
 // PRELOADED FLAGSHIP DEMOS (Exact repo .pasm firmware!)
 // ============================================================================
 const DEMOS = {
+  eth10m: {
+    desc: '10BASE-T at 10 Mbit/s: lane 0 feeds the hardware serializer (SPI cmd 0x9) one byte per 40 cycles; it adds preamble/SFD, Manchester at 3+2 cycles per bit (100 ns), the CRC-32 FCS and TP_IDL on uio[0] (TX+) / uio[1] (TX-)',
+    cycles: 3400,
+    laneEn: [true, false, false, false],
+    hostRx: [0, 0, 0, 0],
+    ethTx: { cfg: 0x0001 | 0x0002 | (0b0001 << 2) | (0 << 6) | (3 << 8) | (2 << 13), outSel: [[8, 0], [9, 1]] },
+    traces: [
+      { label: 'TX+ uio[0]', fn: t => (t.oe & 1) ? (t.uio & 1) : 0, color: '#38bdf8' },
+      { label: 'TX- uio[1]', fn: t => (t.oe & 2) ? ((t.uio >> 1) & 1) : 0, color: '#a78bfa' },
+      { label: 'driven (uio_oe[0])', fn: t => t.oe & 1, color: '#34d399' },
+    ],
+    code: [
+`; 10BASE-T at line rate through the hardware serializer (PlumbEthTxStep).
+; Lane 0 hands the serializer one byte per HOST_TX, exactly every 40 cycles (one byte at
+; 10 Mbit/s with h1=3, h2=2 at 50 MHz). The serializer adds preamble/SFD, Manchester, the FCS
+; and TP_IDL; the frame ends when the lane stops feeding it.
+; Frame: broadcast dst, src 02:50:4C:55:4D:42 ("\x02PLUMB"), EtherType 0x88B5 (local
+; experimental), 46-byte payload 00 01 02 .. 2D. 60 bytes + FCS.
+  LDI r0, 0xFF
+  LDI r2, 5
+  LDI r1, 0
+  HOST_TX r0          ; byte 0 starts the frame: 64 preamble/SFD bit times (320 cycles) follow
+  NOP 255
+  NOP 82              ; byte 1 at +340 cycles: the window is [+321, +360] after byte 0
+dst:
+  HOST_TX r0          ; bytes 1..5 (FF)
+  NOP 37
+  DJNZ r2, dst        ; 40 cycles per byte
+  LDI r0, 0x02
+  HOST_TX r0
+  NOP 37
+  LDI r0, 0x50
+  HOST_TX r0
+  NOP 37
+  LDI r0, 0x4C
+  HOST_TX r0
+  NOP 37
+  LDI r0, 0x55
+  HOST_TX r0
+  NOP 37
+  LDI r0, 0x4D
+  HOST_TX r0
+  NOP 37
+  LDI r0, 0x42
+  HOST_TX r0
+  NOP 37
+  LDI r0, 0x88
+  HOST_TX r0
+  NOP 37
+  LDI r0, 0xB5
+  HOST_TX r0
+  LDI r2, 46
+  NOP 37
+pay:
+  HOST_TX r1          ; payload byte = counter
+  INC r1
+  NOP 36
+  DJNZ r2, pay        ; 40 cycles per byte
+done:
+  JMP done`,
+      '', '', ''
+    ]
+  },
   ethstream: {
     desc: 'Non-Halting Live-Streaming 10BASE-T NIC (stream_en=1) — type ANY UDP message above!',
     cycles: 29500,
@@ -1942,6 +2105,43 @@ function decodeEthernet(history) {
   };
 }
 
+// Edge-timing Manchester decoder for the serializer demo: the first edge of the frame is a
+// mid-bit edge (preamble bit 1), and each next mid-bit edge is one bit period (5 cycles) later.
+function decodeEth10m(history) {
+  const driven = [];
+  history.forEach((t, i) => { if (t.oe & 1) driven.push(i); });
+  if (!driven.length) return { text: 'No frame: TX pins never driven.', frame: null };
+  const lo = driven[0], hi = driven[driven.length - 1];
+  const lvl = i => history[i].uio & 1;
+  const edges = [];
+  for (let i = lo + 1; i <= hi; i++) if (lvl(i) !== lvl(i - 1)) edges.push(i);
+  const mids = [edges[0]], bits = [lvl(edges[0])];
+  for (;;) {
+    const m = mids[mids.length - 1];
+    const nxt = edges.find(e => e >= m + 4 && e <= m + 6);
+    if (nxt === undefined) break;
+    mids.push(nxt); bits.push(lvl(nxt));
+  }
+  const bytes = [];
+  for (let k = 0; k + 8 <= bits.length; k += 8) bytes.push(bits.slice(k, k + 8).reduce((a, b, j) => a | (b << j), 0));
+  const hex = b => b.toString(16).padStart(2, '0');
+  const pre = bytes.slice(0, 8), frame = bytes.slice(8);
+  const preOk = pre.length === 8 && pre.slice(0, 7).every(b => b === 0x55) && pre[7] === 0xD5;
+  const body = frame.slice(0, -4), fcs = frame.slice(-4);
+  const c = (~crc32IEEE(body)) >>> 0;
+  const want = [c & 0xFF, (c >>> 8) & 0xFF, (c >>> 16) & 0xFF, (c >>> 24) & 0xFF];
+  const fcsOk = fcs.length === 4 && fcs.every((b, i) => b === want[i]);
+  const periods = new Set(mids.slice(1).map((m, i) => (m - mids[i]) * 20));
+  const text = [
+    `Driven cycles ${lo}..${hi} (${((hi - lo + 1) * 20 / 1000).toFixed(2)} us), ${bits.length} bits, bit period(s) ${[...periods].join(', ')} ns`,
+    `Preamble + SFD : ${pre.map(hex).join(' ')}  ${preOk ? 'OK' : 'BAD'}`,
+    `Ethernet II    : Dst=${body.slice(0, 6).map(hex).join(':')}  Src=${body.slice(6, 12).map(hex).join(':')}  Type=0x${hex(body[12] || 0)}${hex(body[13] || 0)}`,
+    `Payload (${body.length - 14} B): ${body.slice(14).map(hex).join(' ')}`,
+    `FCS            : ${fcs.map(hex).join(' ')}  ${fcsOk ? 'GOOD (CRC-32 matches)' : 'BAD (expected ' + want.map(hex).join(' ') + ')'}`,
+  ].join('\n');
+  return { text, frame: preOk && fcsOk ? frame : null };
+}
+
 function runSimulation() {
   $('errBox').style.display = 'none';
   laneCode[activeLane] = $('codeEditor').value;
@@ -1955,7 +2155,10 @@ function runSimulation() {
     let enMask = 0;
     for (let i = 0; i < 4; i++) {
       const words = assemblePASM(laneCode[i]);
-      for (let a = 0; a < words.length; a++) chip.imem[i][a] = words[a];
+      for (let a = 0; a < words.length; a++) {
+        chip.imem[i][a] = words[a];
+        chip.ck[i] = ckStep(chip.ck[i], a, words[a]);
+      }
       if (laneEnabled[i]) enMask |= (1 << i);
       if (currentDemoKey !== 'eth10baset' && currentDemoKey !== 'ethstream' && currentDemoKey !== 'can20') {
         if (laneHostRx[i] !== 0 || laneEnabled[i]) {
@@ -1982,7 +2185,23 @@ function runSimulation() {
         for (let j = 0; j < seq.length && sc + j < cycles; j++) streamUi[sc + j] = seq[j];
       }
     }
-    chip.laneEn = enMask;
+    if (demo.ethTx) {
+      for (const [phys, src] of demo.ethTx.outSel) chip.outSel[phys] = src;
+      chip.eth = Object.assign(makeEth(), { cfg: demo.ethTx.cfg });
+    }
+    // Strict mode, as on the chip: a lane whose program fails the load-time checker stays idle.
+    chip.laneEn = enMask & allowMask(chip);
+    const rejected = [];
+    for (let i = 0; i < 4; i++) {
+      if (((enMask >>> i) & 1) && !((chip.laneEn >>> i) & 1)) {
+        rejected.push(`lane ${i} (word ${ckStatus(chip.ck[i], 0) & 0x3F})`);
+      }
+    }
+    if (rejected.length) {
+      $('errBox').textContent = 'On-chip checker rejected ' + rejected.join(', ') +
+        ': a jump past the end, a reserved word, or no final unconditional JMP. The lane stays idle.';
+      $('errBox').style.display = 'block';
+    }
   } catch (e) {
     $('errBox').textContent = 'Assembler Error: ' + e.message;
     $('errBox').style.display = 'block';
@@ -2034,7 +2253,14 @@ function runSimulation() {
   // Protocol Decoder Output
   lastEthFrame = null;
   $('pcapBtn').style.display = 'none';
-  if (currentDemoKey === 'eth10baset' || currentDemoKey === 'ethstream') {
+  if (currentDemoKey === 'eth10m') {
+    const res = decodeEth10m(history);
+    $('decodeLog').textContent = res.text;
+    if (res.frame) {
+      lastEthFrame = res.frame;
+      $('pcapBtn').style.display = 'inline-block';
+    }
+  } else if (currentDemoKey === 'eth10baset' || currentDemoKey === 'ethstream') {
     const res = decodeEthernet(history);
     $('decodeLog').textContent = res.text;
     if (res.frame64) {

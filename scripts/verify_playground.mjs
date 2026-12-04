@@ -37,6 +37,7 @@ const { assemblePASM, makeChip, chipOutputs, stepChip } = ctx._exports;
   const shipped = [
     ['ws2812', 0, 'ws2812_tx.pasm'], ['onewire', 2, 'onewire_master.pasm'], ['can20', 2, 'can_20_tx.pasm'],
     ['kitchen', 2, 'i2c_master.pasm'], ['kitchen', 3, 'ws2812_tx.pasm'],
+    ['eth10m', 0, 'eth_10m_serializer_tx.pasm'],
   ];
   for (const [key, lane, file] of shipped) {
     const want = assemblePASM(fs.readFileSync(path.join(ROOT, 'firmware/programs', file), 'utf8'));
@@ -64,6 +65,11 @@ function cmdImem(lane, addr, inst) { return (((1 << 28) | ((lane & 3) << 24) | (
 function cmdLaneEn(mask) { return (((2 << 28) | (mask & 0xF)) >>> 0); }
 function cmdHostRx(lane, byte) { return (((5 << 28) | ((lane & 3) << 24) | (byte & 0xFF)) >>> 0); }
 function cmdStreamEn(en) { return (((8 << 28) | (en ? 1 : 0)) >>> 0); }
+function cmdOutXbar(phys, src) { return (((3 << 28) | ((phys & 0xF) << 16) | (src & 0xF)) >>> 0); }
+function cmdEthTx(en, fcs, srcMask, ovLane, h1, h2) {
+  return (((9 << 28) | (en ? 1 : 0) | ((fcs ? 1 : 0) << 1) | ((srcMask & 0xF) << 2) | ((ovLane & 3) << 6)
+    | ((h1 & 31) << 8) | ((h2 & 31) << 13)) >>> 0);
+}
 
 function streamSpiCycles(word) {
   const out = [];
@@ -75,7 +81,7 @@ function streamSpiCycles(word) {
   return out;
 }
 
-async function checkScenario(name, laneFiles, laneEnMask, hostRxList, cycles, loopbackFn = null, streamEn = false, streamSchedule = null) {
+async function checkScenario(name, laneFiles, laneEnMask, hostRxList, cycles, loopbackFn = null, streamEn = false, streamSchedule = null, extraCmds = []) {
   // Build stimulus trace through SPI loader + run cycles
   const cmds = [];
   for (let lane = 0; lane < 4; lane++) {
@@ -88,6 +94,7 @@ async function checkScenario(name, laneFiles, laneEnMask, hostRxList, cycles, lo
     cmds.push(cmdHostRx(lane, val));
   }
   if (streamEn) cmds.push(cmdStreamEn(true));
+  cmds.push(...extraCmds);
   cmds.push(cmdLaneEn(laneEnMask));
 
   const chip = makeChip();
@@ -203,4 +210,43 @@ await checkScenario(
   0xF, [[0, 0x55], [1, 0xC3], [2, 0xA6], [3, 0xB4]], 6000
 );
 
-console.log('ALL 8 BROWSER PLAYGROUND DEMOS (incl. LIVE-STREAM 10BASE-T & CAN 2.0A) MATCH LEAN 4 GOLDEN MODEL BIT-FOR-BIT!');
+await checkScenario(
+  '10BASE-T at 10 Mbit/s through the hardware serializer (cmd 0x9)',
+  ['firmware/programs/eth_10m_serializer_tx.pasm', null, null, null],
+  0x1, [], 3600, null, false, null,
+  [cmdOutXbar(8, 0), cmdOutXbar(9, 1), cmdEthTx(true, true, 0b0001, 0, 3, 2)]
+);
+
+// The same program with lane 2's pins, half-bits 2/2 (exact 10 Mbit/s at a 40 MHz clock) and no
+// FCS. A byte now lasts 32 cycles, so the 40-cycle feed falls behind and the frame ends early:
+// covers tx_lane, h1 = h2, fcs = 0 and the end-of-frame path.
+await checkScenario(
+  'Hardware serializer, lane 2 pins, h1 = h2 = 2, no FCS',
+  ['firmware/programs/eth_10m_serializer_tx.pasm', null, null, null],
+  0x1, [], 3600, null, false, null,
+  [cmdOutXbar(8, 8), cmdOutXbar(9, 9), cmdEthTx(true, false, 0b0001, 2, 2, 2)]
+);
+
+// On-chip load-time checker. Lane 1: JMP past the end. Lane 2: reserved CODEC 0xF. Lane 3: falls
+// off the end. Each lane's status byte is read back (0x7 with w[2] = 1) in configuration mode, then
+// all four lanes are enabled: in strict mode only lane 0 (uart_tx) runs.
+function cmdReadStatus(lane) { return (((7 << 28) | (1 << 2) | (lane & 3)) >>> 0); }
+const badLoads = [
+  ...assemblePASM('SETOE 1, 1\nSETPIN 1, 1\nJMP 9').map((w, a) => cmdImem(1, a, w)),
+  ...[assemblePASM('SETOE 15, 15')[0], 0xE00F, 0x9000].map((w, a) => cmdImem(2, a, w)),
+  ...assemblePASM('SETOE 15, 15\nSETPIN 15, 15').map((w, a) => cmdImem(3, a, w)),
+  cmdReadStatus(0), cmdReadStatus(1), cmdReadStatus(2), cmdReadStatus(3),
+];
+await checkScenario(
+  'Load-time checker, strict: 3 rejected programs stay idle, status readback',
+  ['firmware/programs/uart_tx.pasm', null, null, null],
+  0xF, [[0, 0x5A]], 1500, null, false, null, badLoads
+);
+await checkScenario(
+  'Load-time checker, debug override (cmd 0xA) lets the rejected programs run',
+  ['firmware/programs/uart_tx.pasm', null, null, null],
+  0xF, [[0, 0x5A]], 1500, null, false, null,
+  [...badLoads, ((0xA << 28) | 1) >>> 0, cmdReadStatus(3)]
+);
+
+console.log('ALL 12 BROWSER PLAYGROUND SCENARIOS (incl. LIVE-STREAM 10BASE-T, CAN 2.0A, THE 10 Mbit/s SERIALIZER AND THE LOAD-TIME CHECKER) MATCH LEAN 4 GOLDEN MODEL BIT-FOR-BIT!');

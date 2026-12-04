@@ -30,11 +30,34 @@ def make_host_rx_cmd(lane: int, byte: int) -> int:
 def make_soft_reset_cmd() -> int:
     return 0x6 << 28
 
-def make_readback_lane_cmd(lane: int) -> int:
-    return (0x7 << 28) | (lane & 0x3)
+def make_readback_lane_cmd(lane: int, status: bool = False) -> int:
+    """`0x7`: select the lane whose byte `uo_out` shows in configuration mode. With `status`, it
+    shows the lane's load-time checker status instead (`decode_status`)."""
+    return (0x7 << 28) | (int(status) << 2) | (lane & 0x3)
+
+def make_verify_override_cmd() -> int:
+    """`0xA` with bit 0 set: debug override of the load-time checker. Lanes may then be enabled
+    without a verified program. Sticky until reset; shown as bit 6 of every status readback."""
+    return (0xA << 28) | 1
+
+def decode_status(byte: int) -> dict:
+    """Status readback byte `{verified, override, addr[5:0]}`: `addr` is the last word of the
+    program if verified, else the offending word (out-of-order or reserved word, the jump whose
+    target is past the end, or the last word when it is not an unconditional `JMP`)."""
+    return {"verified": bool(byte & 0x80), "override": bool(byte & 0x40), "addr": byte & 0x3F}
 
 def make_stream_en_cmd(enable: bool) -> int:
     return (0x8 << 28) | (1 if enable else 0)
+
+def make_eth_tx_cmd(enable: bool, fcs: bool = True, src_mask: int = 0b0001, ov_lane: int = 0,
+                    h1: int = 3, h2: int = 2) -> int:
+    """`0x9`: configure the 10BASE-T transmit serializer. Bytes from the `HOST_TX` of the lanes in
+    `src_mask` are framed (preamble/SFD, FCS if `fcs`) and Manchester-coded onto logical outputs
+    0 (TX+) and 1 (TX-) of lane `ov_lane`; half-bits last `h1` then `h2` cycles (3/2 at 50 MHz is
+    10 Mbit/s, 2/2 at 40 MHz). Takes effect in configuration mode; resets the frame state."""
+    cfg = (int(enable) | (int(fcs) << 1) | ((src_mask & 0xF) << 2) | ((ov_lane & 3) << 6)
+           | ((h1 & 0x1F) << 8) | ((h2 & 0x1F) << 13))
+    return (0x9 << 28) | cfg
 
 
 def encode_spi_word_cycles(word: int) -> List[int]:

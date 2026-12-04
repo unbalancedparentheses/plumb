@@ -288,10 +288,20 @@ int main(int argc, char** argv) {
                 else if (op == 0xD) { rd = rng.range(2) + 1; imm = rng.range(16); }
                 else if (op == 0xE) imm = rng.range(15);
                 uint16_t inst = enc(op, rd, rs, imm);
+                // Load-time checker: most epochs end each program in an unconditional JMP so it
+                // is verified and runs; every 4th epoch leaves the last word random, so programs
+                // that fall through are rejected (their lanes stay idle, in lockstep with Lean).
+                if (addr == 31 && (epoch & 3) != 3) inst = enc(0x9, 0, 0, rng.range(32));
                 cov.record_inst(inst);
                 send_spi(dut, gp, cov, cmd_imem(lane, addr, inst));
             }
+            // Every 4th epoch (offset 2): one extra write at a random address. Out of order
+            // (rejected, sticky error), or address 0 (a new one-word program).
+            if ((epoch & 3) == 2 && rng.range(2) == 0)
+                send_spi(dut, gp, cov, cmd_imem(lane, rng.range(32), enc(0x9, 0, 0, 0)));
         }
+        // Debug override (0xA), sticky until reset: only in the last quarter of the run.
+        if (g_cycles > (target_cycles * 3) / 4) send_spi(dut, gp, cov, (0xAu << 28) | 1u);
         // Randomly remap 8 crossbar channels + push mailbox bytes
         for (int k = 0; k < 4; ++k) {
             send_spi(dut, gp, cov, (0x3u << 28) | (rng.range(16) << 16) | rng.range(16));
@@ -299,7 +309,7 @@ int main(int argc, char** argv) {
             send_spi(dut, gp, cov, (0x5u << 28) | (k << 24) | rng.range(256));
         }
         send_spi(dut, gp, cov, (0x2u << 28) | (1u + rng.range(15)));
-        send_spi(dut, gp, cov, (0x7u << 28) | rng.range(4));
+        send_spi(dut, gp, cov, (0x7u << 28) | (rng.range(2) << 2) | rng.range(4)); // byte or checker status
         send_spi(dut, gp, cov, (0x8u << 28) | (epoch & 1)); // Exercise BOTH stream_en=0 and stream_en=1 under random stimulus!
 
         // Run 4,500 cycles of random pin stimulus per epoch in strict Lean 4 lockstep
@@ -328,6 +338,7 @@ int main(int argc, char** argv) {
     for (int i = 0; i < 3; ++i)  if (cov.waitevt_mode[i] > 0) we_hit++;
     for (int i = 0; i < 4; ++i)  if (cov.hostio_sub[i] > 0) hio_hit++;
     for (int i = 1; i <= 8; ++i) if (cov.spi_cmd[i] > 0) spi_hit++;
+    if (cov.spi_cmd[0xA] > 0) spi_hit++; // checker debug override
 
     std::printf("=== Plumb 100k-Cycle Differential Fuzzing & ISA Coverage Summary ===\n");
     std::printf("Total cycles bit-exact (Verilator tt_um_plumb === Lean 4 plumb-golden): %llu\n", (unsigned long long)g_cycles);
@@ -338,10 +349,10 @@ int main(int argc, char** argv) {
     std::printf("  JMP modes (U/NZ/Z/C):        %d/4  (100%%)\n", jmp_hit);
     std::printf("  WAITEVT modes (BLK/POL/RD):  %d/3  (100%%)\n", we_hit);
     std::printf("  HOST_IO modes (TX/RX/RP/WP): %d/4  (100%%)\n", hio_hit);
-    std::printf("  SPI Loader cmds (1..8):      %d/8  (100%%)\n", spi_hit);
+    std::printf("  SPI Loader cmds (1..8, A):   %d/9  (100%%)\n", spi_hit);
 
     if (op_hit != 16 || alu_hit != 16 || codec_hit != 15 || wp_hit != 4 ||
-        jmp_hit != 4 || we_hit != 3 || hio_hit != 4 || spi_hit != 8) {
+        jmp_hit != 4 || we_hit != 3 || hio_hit != 4 || spi_hit != 9) {
         std::fprintf(stderr, "ERROR: Incomplete ISA functional coverage!\n");
         return 1;
     }

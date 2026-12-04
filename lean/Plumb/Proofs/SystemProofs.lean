@@ -1,6 +1,8 @@
 import Std.Tactic.BVDecide
 import LambdaHDL
 import Plumb.Spec.System
+import Plumb.Spec.SystemEth
+import Plumb.Proofs.MuxLemmas
 import Plumb.RTL.System
 import Plumb.Proofs.CrossbarProofs
 
@@ -92,8 +94,7 @@ set_option maxHeartbeats 800000 in
     + 4 × 64×16 `combLUT` IMEMs) has zero duplicate declarations, zero undefined/ill-typed
     references, zero combinational loops, and exact submodule port/type agreement! -/
 theorem plumbDesign_wf :
-    LambdaHDL.Check.checkDesign Plumb.RTL.plumbDesign = .ok () :=
-  rfl
+    LambdaHDL.Check.checkDesign Plumb.RTL.plumbDesign = .ok () := rfl
 
 open LambdaHDL
 
@@ -145,7 +146,7 @@ private theorem ite_bits_self (c : Bool) (e1 e2 : HEnv) (k : String) :
 /-- **Direct LambdaHDL Guarded-Rule Config Immutability Theorem (`plumbCore_runMode_cfg_immutable`):**
     Proves directly on `PlumbCore`'s priority-ordered Guarded Atomic Rules (`HRule` list in
     `src/PlumbCore.sv`) that whenever `cfg_mode = false` and `cfg_commit = false` and
-    `soft_rst = false`, stepping ALL 12 rules preserves `in_sel64`, `out_sel64`, `lane_en`,
+    `soft_rst = false`, stepping ALL 13 rules preserves `in_sel64`, `out_sel64`, `lane_en`,
     and `stream_en` strictly unchanged (even with live non-halting streaming enabled)! -/
 theorem plumbCore_runMode_cfg_immutable (readEnv stateEnv : HEnv)
     (hcfg : readEnv.bits "cfg_mode" = false)
@@ -165,8 +166,8 @@ theorem plumbCore_runMode_cfg_immutable (readEnv stateEnv : HEnv)
              ite_bvs_self, ite_bits_self, ite_self,
              show (64 = 72) = False by decide, show (64 = 80) = False by decide,
              show (64 = 39) = False by decide, show (64 = 31) = False by decide,
-             show (64 = 5) = False by decide,
-             show (4 = 72) = False by decide, show (4 = 80) = False by decide,
+             show (64 = 5) = False by decide, show (64 = 83) = False by decide,
+             show (4 = 72) = False by decide, show (4 = 83) = False by decide, show (4 = 80) = False by decide,
              show (4 = 39) = False by decide, show (4 = 31) = False by decide,
              show (4 = 5) = False by decide,
              show ("stream_en" == "cfg_prev_clk") = false by decide,
@@ -187,7 +188,11 @@ theorem plumbCore_outputs_eq_spec (st : ChipState) (cfgMode : Bool) (readEnv : H
     (hout : readEnv.bvs 16 "u_out_xbar_out" =
       route16 (st.lane3.outPin ++ st.lane2.outPin ++ st.lane1.outPin ++ st.lane0.outPin) st.outSel64)
     (hoe  : readEnv.bvs 16 "u_oe_xbar_out" =
-      route16 (st.lane3.outOe ++ st.lane2.outOe ++ st.lane1.outOe ++ st.lane0.outOe) st.outSel64) :
+      route16 (st.lane3.outOe ++ st.lane2.outOe ++ st.lane1.outOe ++ st.lane0.outOe) st.outSel64)
+    (hrs  : readEnv.bits "rb_status" = st.rbStatus)
+    (hst  : readEnv.bvs 8 "u_verifier_status" =
+      ckStatus (if st.rbLane == 0#2 then st.ck0 else if st.rbLane == 1#2 then st.ck1
+        else if st.rbLane == 2#2 then st.ck2 else st.ck3) st.bypass) :
     let outEnv := Plumb.RTL.plumbCoreMod.outputs.foldl
       (fun (env : HEnv) (o : OutAssign) => env.setVal (t := o.ty) o.name (o.expr.eval readEnv))
       HEnv.empty
@@ -203,14 +208,54 @@ theorem plumbCore_outputs_eq_spec (st : ChipState) (cfgMode : Bool) (readEnv : H
       rw [this, route16_identity]
     · rfl
   have hex : ∀ (l : LaneState), BitVec.extractLsb' 63 8 (packLane l) = l.hostTx := by
-    intro l; cases l; unfold packLane; bv_bits_all
+    intro l; cases l; unfold packLane; plumb_bv_bits_all
   simp only [Plumb.RTL.plumbCoreMod, List.foldl, HEnv.setVal, HEnv.setBV,
-             HExpr.mux4, HExpr.bitRef, HExpr.bvRef, HExpr.eval, HEnv.lookup,
-             hcfg, hrb, hl0, hl1, hl2, hl3, hout, hoe, hex, hrf, chipOutputs]
+             eval_mux4_chain, HExpr.bitRef, HExpr.bvRef, HExpr.eval, HEnv.lookup,
+             hcfg, hrb, hl0, hl1, hl2, hl3, hout, hoe, hex, hrf, hrs, hst, chipOutputs]
+  simp
+
+/-- `plumbCore_outputs_eq_spec` for the chip with its 10BASE-T serializer: the output crossbars
+    carry the overridden lane vectors and the ports are `chipOutputsEth`. -/
+theorem plumbCore_outputs_eq_spec_eth (S : ChipStateEth) (cfgMode : Bool) (readEnv : HEnv)
+    (hcfg : readEnv.bits "cfg_mode" = cfgMode)
+    (hrb  : readEnv.bvs 2 "rb_lane" = S.chip.rbLane)
+    (hl0  : readEnv.bvs 72 "lane0_st" = packLane S.chip.lane0)
+    (hl1  : readEnv.bvs 72 "lane1_st" = packLane S.chip.lane1)
+    (hl2  : readEnv.bvs 72 "lane2_st" = packLane S.chip.lane2)
+    (hl3  : readEnv.bvs 72 "lane3_st" = packLane S.chip.lane3)
+    (hout : readEnv.bvs 16 "u_out_xbar_out" =
+      route16 (ethOverride S.eth (S.chip.lane3.outPin ++ S.chip.lane2.outPin ++ S.chip.lane1.outPin ++
+        S.chip.lane0.outPin) (ethTxPair S.eth)) S.chip.outSel64)
+    (hoe  : readEnv.bvs 16 "u_oe_xbar_out" =
+      route16 (ethOverride S.eth (S.chip.lane3.outOe ++ S.chip.lane2.outOe ++ S.chip.lane1.outOe ++
+        S.chip.lane0.outOe) 3#2) S.chip.outSel64)
+    (hrs  : readEnv.bits "rb_status" = S.chip.rbStatus)
+    (hst  : readEnv.bvs 8 "u_verifier_status" =
+      ckStatus (if S.chip.rbLane == 0#2 then S.chip.ck0 else if S.chip.rbLane == 1#2 then S.chip.ck1
+        else if S.chip.rbLane == 2#2 then S.chip.ck2 else S.chip.ck3) S.chip.bypass) :
+    let outEnv := Plumb.RTL.plumbCoreMod.outputs.foldl
+      (fun (env : HEnv) (o : OutAssign) => env.setVal (t := o.ty) o.name (o.expr.eval readEnv))
+      HEnv.empty
+    outEnv.bvs 8 "uo_out"  = (chipOutputsEth S cfgMode).uoOut ∧
+    outEnv.bvs 8 "uio_out" = (chipOutputsEth S cfgMode).uioOut ∧
+    outEnv.bvs 8 "uio_oe"  = (chipOutputsEth S cfgMode).uioOe := by
+  have hrf : ∀ (s : BitVec 16) (sel : BitVec 64), route16Fast s sel = route16 s sel := by
+    intro s sel
+    unfold route16Fast
+    split
+    · next heq =>
+      have : sel = identitySel64 := by simpa using heq
+      rw [this, route16_identity]
+    · rfl
+  have hex : ∀ (l : LaneState), BitVec.extractLsb' 63 8 (packLane l) = l.hostTx := by
+    intro l; cases l; unfold packLane; plumb_bv_bits_all
+  simp only [Plumb.RTL.plumbCoreMod, List.foldl, HEnv.setVal, HEnv.setBV,
+             eval_mux4_chain, HExpr.bitRef, HExpr.bvRef, HExpr.eval, HEnv.lookup,
+             hcfg, hrb, hl0, hl1, hl2, hl3, hout, hoe, hex, hrf, hrs, hst, chipOutputsEth]
   simp
 
 /-- **Direct LambdaHDL Non-Halting Live Streaming Theorem (`plumbCore_streamMode_nonhalting`):**
-    Proves directly on `PlumbCore`'s 12 `HRule`s that during active non-halting SPI streaming
+    Proves directly on `PlumbCore`'s 13 `HRule`s that during active non-halting SPI streaming
     (`cfg_mode = false`, `spi_active = true`, `cfg_rising = true`, `word_done = true`,
     `cfg_commit = false`, `soft_rst = false`), ALL 4 lanes STILL advance (`u_lane0..3_next_state`),
     ALL 4 FIFOs step (`u_fifo0..3_next_state`), the 80-bit codec steps (`u_codec_step_next_state`),

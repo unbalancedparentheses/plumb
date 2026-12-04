@@ -20,7 +20,7 @@ nix develop --command make fpga-ulx3s   # ULX3S ECP5-85F synthesis + P&R
 
 ## 1. Lean proofs (50 theorems, no `sorry`)
 
-[`lean/Plumb/Proofs/AxiomAudit.lean`](../lean/Plumb/Proofs/AxiomAudit.lean) prints the axioms each theorem depends on; none depends on `sorryAx`. Theorems proved with `bv_decide` also depend on `Lean.ofReduceBool` (Lean's compiled SAT-certificate checker); `make check-sorry` prints how many (22 of 153 headline theorems). The whole-chip refinement `chip_refines` / `chip_outputs_refine` and every `rtl_*` theorem except `rtl_load_program`, `rtl_uartTx_from_reset` and `rtl_uartTx_boot_line` depend only on `propext`, `Classical.choice` and `Quot.sound`: the bit-vector steps on that path (the per-block refinements in `CrossbarProofs`, `LaneProofs`, `CodecProofs`, `FifoProofs`, `SystemProofs`, `ChipRefinement`, the pin lemmas in `ChipFirmware` and the shipped-firmware waveforms in `ShippedFirmware`) are proved bit by bit by the kernel (`bv_bits` / `bv_bits_all` in `Plumb.Proofs.BitLemmas`, `bv_omega`, `decide`). Still on `bv_decide`: two calls in `BootToPins.lean` (`pushBits_hiBits`, `loadProgram_fold`), which the three boot-path `rtl_*` theorems and the chip-level boot theorems under them inherit; `usb_crc16_universal_residue` and `eth_crc32_universal_residue` in `CodecProofs.lean`; the reference-program waveforms in `FirmwareProofs.lean`; `SwdHost.lean`; and `asm_encode_decode`. The firmware theorems are about small reference programs in `FirmwareProofs.lean`, not the programs in `firmware/programs/`.
+[`lean/Plumb/Proofs/AxiomAudit.lean`](../lean/Plumb/Proofs/AxiomAudit.lean) prints the axioms each theorem depends on; none depends on `sorryAx`. Theorems proved with `bv_decide` also depend on `Lean.ofReduceBool` (Lean's compiled SAT-certificate checker); `make check-sorry` prints how many: 2 of 199 headline theorems, `usb_crc16_universal_residue` and `eth_crc32_universal_residue` in `CodecProofs.lean` (universal CRC residues over all 2^16 / 2^32 remainders, spec-level and off the RTL path). Every other theorem, including `chip_refines` / `chip_outputs_refine`, every `rtl_*` theorem and the boot path from reset, the firmware waveforms, the SWD host and `asm_encode_decode`, depends only on `propext`, `Classical.choice` and `Quot.sound`: the bit-vector steps are proved bit by bit by the kernel (`plumb_bv_bits` / `plumb_bv_bits_all` / `bv_bits_goal` in `Plumb.Proofs.BitLemmas`, `bv_omega`, `decide`); the 10BASE-T serializer's block refinement (`EthTxProofs`) is definitional, its RTL written in the shape of its spec. The firmware theorems are about small reference programs in `FirmwareProofs.lean`, not the programs in `firmware/programs/`.
 
 | Module | Theorem | Guarantee |
 | --- | --- | --- |
@@ -134,6 +134,56 @@ every lane but feeds none.
   pushes are allowed. During configuration mode all lanes are paused and the host may rewrite
   instruction memories and enables, change crossbars or soft-reset every lane. Those cycles are not
   covered, so the RTL theorems state isolation from the end of an arbitrary prefix onwards.
+- The 10BASE-T serializer may be enabled. The serializer never feeds back into the chip
+  (`chipRunEth_chip`), so the RTL lane registers are those of `stepChip` with no hypothesis about
+  it. On the pins, `rtl_pin_eth` says exactly what each RTL output pin carries on every run-mode
+  cycle: the serializer's TX+ / TX- (output enable set) when the serializer owns its logical
+  source (`ethOwns`: active, and the source is output 0 or 1 of its TX lane), and otherwise the
+  spec chip's pin. The lane-isolation theorems and the firmware frames therefore only assume the
+  serializer cannot take the pins they are about: `ethFree` per pin (`rtl_lane_noninterference`,
+  `rtl_lane_isolated_without_shared`, `rtl_pin_free`) or `ethSparesLane0` (the serializer is off
+  or transmits on another lane: `rtl_uartTx_frame`, `rtl_spiMaster_frame`, `rtl_ws2812Tx_frame`,
+  `rtl_checkTx_sound`). Its configuration cannot change in run mode (`chipRunEth_cfg`,
+  `run_eth_cfg`). `rtl_pins` and `rtl_uo_eq` keep the stronger "disabled" hypothesis because they
+  state whole-port equality with `chipOutputs`.
+- **10BASE-T bit timing** is proved on the RTL's pins (`rtl_eth_bit_cell`, `rtl_eth_bit_10M`):
+  from the start of any preamble, data or FCS bit, every pin routed from TX+ carries `~b` for
+  `h1` cycles and then `b` for `h2` cycles (TX- the complement, `uio_oe` set), whatever the
+  inputs, and the block is then at the start of the next bit or in TP_IDL (`bit_cell`); with the
+  shipped `h1 = 3, h2 = 2` a bit is 5 cycles, 100 ns at 50 MHz. A frame starts on a bit boundary
+  with the preamble byte `0x55` (`start_bitStart`).
+- **Whole 10BASE-T frames** are proved on the RTL's pins (`rtl_eth_frame`; fields:
+  `frame_emission`, `EthTxFrame.lean`). From an idle, empty, enabled serializer (FCS on,
+  `h1, h2 ≥ 1`), given the bytes `bs` the source lanes hand over, every pin routed from TX+
+  carries, from 2 cycles after the first byte is handed over: 7×`0x55`, `0xD5`, `bs`, then the
+  four bytes of `crc32 bs`, every byte LSB first, bit `i` of frame byte `q` on cycles
+  `2 + q·8·B + i·B …` (`B = h1 + h2`) as `~b` for `h1` cycles then `b` for `h2`; then high for
+  `3·h1 + 2·h2` cycles (TP_IDL); then the pin is the lanes' again (inter-frame gap). TX- is
+  the complement (`rtl_eth_drive`). `crc32` is defined in Lean as the IEEE 802.3 CRC-32
+  (reflected `0xEDB88320`, preset all ones, final complement), checked against the standard
+  value `crc32 "123456789" = 0xCBF43926` (`crc32_check`), with the block's CRC step equal to the
+  codec's `crcStep32 _ 0xEDB88320` (`ethCrcStep_eq_crcStep32`).
+  **Hypothesis (hand-over timing)**, stated explicitly as `FrameHyp`: the lanes hand over
+  `bs[0]` on the first cycle, and byte `j + 1` is the first byte handed over in the `8·B`-cycle
+  window that starts on the last cycle of byte `j - 1` (for `j = 0`, of the SFD), i.e. while
+  byte `j` is on the wire; after the last byte, nothing in that window. A byte handed over while
+  the one-byte holding register is full is dropped, and a missing byte ends the frame, so the
+  hypothesis is needed, not a proof artefact. `SchedHyp` states it as a schedule (byte `j` on
+  cycle `s j` only, `s (j + 1)` inside byte `j`) and implies it (`SchedHyp.frame`).
+- **The shipped feeder, end to end** (`rtl_eth_feeder_frame`, `EthFeeder.lean`). For the shipped
+  `eth_10m_serializer_tx.pasm` the hand-over hypothesis is discharged by the timing checker's
+  `HOST_TX` cadence contract (§1.2): `feeder_hostTx` (kernel evaluation of `checkHostTx`) gives
+  its 60 `HOST_TX` events (cycle 3, 343, then every 40 or 41 cycles, with their bytes), and
+  `sched_implies_SchedHyp` (for every program the checker accepts whose cadence fits the
+  serializer's bit period, `cadenceOk`) turns them into `SchedHyp`. So, with no hand-over
+  hypothesis: after any prefix that leaves lane 0 in its reset state with the feeder loaded and
+  enabled, and the serializer idle and configured for lane 0 (`h1 = 3, h2 = 2`, FCS on), every
+  RTL pin routed from TX+ shows the lanes' value on cycles 0 to 5, then the 72 bytes of
+  `frameBytes feederBytes` (7×`0x55`, `0xD5`, the 60 bytes, FCS `crc32 feederBytes =
+  0xD1CC7123` LSB first) at 5 cycles per bit from cycle 6, then TP_IDL high for 13 cycles,
+  then the lanes' value again on cycle 2899; whatever the inputs and the other lanes. Not
+  covered: the prefix itself (loading the program and configuring the serializer over SPI is
+  an assumption about the state after it, as in `rtl_eth_bit_cell`), and other feeders.
 - The two-run theorems assume the event bus and the codec response agree on the cycles where lane `i`
   reads them. That is the honest boundary: `WAITEVT` mode 0 waits on other lanes by design, and the
   codec response depends on the shared codec state, which other lanes' `CODEC`s change.
@@ -153,10 +203,11 @@ every lane but feeds none.
 
 The `ShippedFirmware` theorems are proved per program by stepping the lane model (`uartRx_frame` takes one `lane_step` per cycle of the frame). The timing checker replaces that, for timing contracts, by a function proved sound once for every program: a program's contract is established by running the checker, in the kernel (`decide +kernel`, no `native_decide`) for theorems, or compiled (`lake exe plumb-timing`) for the build.
 
-**What it computes.** `Plumb.Timing.Abstract.seg` runs one lane's program on an abstract state, cycle by cycle: `pc` and `delay` exact; registers, carry, output pins and enables either a constant, a piece of the byte read by the triggering `HOST_RX`, or unknown; inputs never known. It follows straight-line code, delays, `DJNZ` counted loops and jumps on known values, starting at the release of a wait (or a `HOST_RX` that finds a byte), and stops at the next wait or back at the loop head. Anything it cannot analyse makes it return `none` (`ALU`, `ADDI`, `WAITEVT`, `CODEC`, `HOST_IO` sub 3, a branch or `WAITR` on an unknown value, a wait in the middle of a segment): it rejects; it never approximates.
+**What it computes.** `Plumb.Timing.Abstract.seg` runs one lane's program on an abstract state, cycle by cycle: `pc` and `delay` exact; registers, carry, output pins and enables either a constant, a piece of the byte read by the triggering `HOST_RX`, or unknown; inputs never known. It follows straight-line code, delays, `DJNZ` counted loops and jumps on known values (the `HOST_TX` contract also the ALU on known operands), starting at the release of a wait (or a `HOST_RX` that finds a byte), and stops at the next wait or back at the loop head. Anything it cannot analyse makes it return `none` (`ALU`, `ADDI`, `WAITEVT`, `CODEC`, `HOST_IO` sub 3, a branch or `WAITR` on an unknown value, a wait in the middle of a segment): it rejects; it never approximates.
 
 **Contracts** (`Plumb.Timing.Check`):
 - *Receiver* (`RxContract`, `checkRx`): frames of START + `nData` data bits + `nStop` STOP cells on `pin`, from a transmitter whose bit period `P` is any rational in `[pLo, pHi]`, any start phase, frames back to back. The program must have the shape `WAITPIN_FALL pin` (head) → code → `WAITPIN_HI pin` → code → head. The checker computes the sample cycles `τ_k`, the cycle `W` of the `WAITPIN_HI`, and the `L` cycles from its release back to the head, and requires `(k+1)·pHi ≤ τ_k`, `τ_k + 1 ≤ (k+2)·pLo` (sample `k` inside data cell `k+1`), `nData·pHi ≤ W`, `W + L ≤ F·pLo` and `L ≤ nStop·pLo` (back at the head before the next START can be detected; `F = 1 + nData + nStop`). These are input-timing assumptions as well as deadlines: a deadline-only check would pass the old 8-word `uart_rx` that lost back-to-back frames.
+- *`HOST_TX` cadence* (`HostTxContract`, `checkHostTx`, `Plumb.Timing.HostTx`): from the reset lane state to a parking loop (`JMP head` at `head`), the exact cycle and byte of every `HOST_TX`. This run uses `astepX` (`astep` plus the ALU on known operands, so `INC` counters stay known). `cadenceOk B evs` checks the events against a serializer with bit period `B` (each byte arrives while the previous one is on the wire). `make timing-check` runs it on the shipped 10BASE-T feeder (`plumb-timing hosttx head=38 bit=5`).
 - *Transmitter* (`TxContract`, `checkTx`): from the loop head (a `HOST_RX`) with a byte in the FIFO, the pin must be exactly a UART frame of `bitLen` cycles per bit on every cycle (START edge at the computed `t0`, each later edge `bitLen` cycles after the previous one), driven throughout, with STOP held at least `nStop·bitLen` cycles before the lane is back at the head.
 
 **Soundness, for all programs.**
@@ -167,6 +218,8 @@ The `ShippedFirmware` theorems are proved per program by stepping the lane model
 | `RxSound.checkRx_sound` | `checkRx rom c = true` → for every `P = a/b ∈ [pLo, pHi]`, phase `u/v ∈ [0,1)`, data, lane state at the head (`RxReady`: head, `delay = 0`, line seen high), and input whose line pin carries the frame (`frameBit` of `cellOf a b u v d`) up to cycle `D`, the first cycle of the next frame's START cell: sample `k` is an `INBIT` on the pin issued at the checker's cycle and the carry after it is data bit `k`; and `RxReady` holds again at `D`. `analyzeRx_sound` also proves the samples are the only `INBIT`s on the pin before `W`. |
 | `RxSound.rx_idle_step` | At the head with the line high, the lane stays at the head, armed; with `checkRx_sound` this chains frames back to back or with any idle gap. |
 | `TxSound.checkTx_sound` | `checkTx rom c = true` → from `TxReady` with byte `b` at the FIFO head, `getBit4 outPin pin = txWave c b t0 τ` and the pin is driven on every cycle `τ ≤ T`, and `TxReady` holds at `T ≥ t0 + F·bitLen`, where `(t0, T) = analyzeTx rom c`. Every other input arbitrary. |
+| `HostTx.astepX_sound`, `HostTx.segX_sound` | As `astep_sound` / `seg_sound`, with the ALU on known operands. |
+| `HostTx.checkHostTx_sound` | `checkHostTx rom c evs = true` → for every lane state the reset state describes and every input, after each cycle `n` the lane publishes (`hostTxVld` / `hostTx`) exactly `evAt evs n`, forever (after the run it is parked). `EthFeeder.chip_hostTx_push` lifts it to lane 0 of `chipRun`; `EthFeeder.sched_implies_SchedHyp` turns a checked cadence with `cadenceOk` into the serializer's hand-over hypothesis. |
 | `Chip.chip_checkRx_sound`, `Chip.rtl_checkRx_ready` | The receiver theorem for lane 0 of `chipRun` (via `chip_lane0_eq_runF`, line = `ui_in[pin]` through the identity input crossbar) and for the `PlumbCore` design's `lane0_st` register (via `Rel` / `rtl_lane0_eq`). |
 | `Chip.chip_checkTx_sound`, `Chip.rtl_checkTx_sound` | The transmitter theorem on the chip's `uo_out[pin]` and on the `PlumbCore` design's `uo_out` port (via `chip_uo_eq_runF`, `rtl_uo_eq`; FIFO 0 head = byte). |
 
@@ -190,9 +243,50 @@ The `ShippedFirmware` theorems are proved per program by stepping the lane model
 - Chip/RTL corollaries are for lane 0 with the identity crossbar, because `chip_lane0_eq_runF` exists only for lane 0.
 - `make timing-check` runs the compiled checker (trusting the Lean compiler); the theorems in `Results` are checked by the kernel. The diagnostic text is computed alongside the verdict and is not itself proved.
 
+### 1.3 On-chip load-time program checker (`PlumbVerifier`, `VerifierProofs`, `VerifierSound`)
+
+Each lane has a 21-bit checker register (`PlumbVerifier`: 86 flip-flops in all, +2.4% area in `make synth-ihp`, 453,098 to 463,897 µm² at the slow corner; not on the critical path, slack stays above +6 ns slow) that
+consumes the words of an `0x1` load one per write and decides
+`Plumb.Spec.checkProgram`. The safety property is `Plumb.Spec.ProgramSafe p`: 1 to 64 words,
+none reserved (`CODEC 0xF`, `WAITEVT` mode 3), every `JMP`/`DJNZ` target `< |p|`, last word an
+unconditional `JMP`. In strict mode (the default) `lane_en[k]` can only be set for a verified lane
+whose PC is inside its program, and any write to lane `k`'s memory clears `lane_en[k]`. The debug
+override `0xA` is sticky until reset and shows in bit 6 of every status readback (`0x7`, `w[2]=1`:
+`{verified, override, addr[5:0]}`; on rejection `addr` is the offending word).
+
+| Theorem | Guarantee |
+| --- | --- |
+| `ckStepExpr_eval`, `ckAllowExpr_eval`, `ckStatusExpr_eval` | The LambdaHDL expressions the checker is emitted from compute the spec functions `ckStep`, `ckAllow`, `ckStatus` (packed) for all states and words |
+| `chip_refines` (extended) | The whole-chip refinement now includes the four checker registers, the override bit and the readback select (`Rel.ck0..ck3`, `Rel.bypass`, `Rel.rbStatus`): after any input sequence from reset, every checker register is the packed `ckFeed` state of the spec |
+| `checkProgram_iff` | (ii-a) `checkProgram p = true ↔ ProgramSafe p`: the word-at-a-time fold decides exactly the property |
+| `safe_pc_in_bounds` | (ii-b) If `checkProgram p = true`, then for every input trace, every start PC `< |p|` and every `n`, the lane's PC after `n` cycles is `< |p|` and the word it fetches is legal. `stepLane_pc` is the one-step lemma (any next PC is `pc + 1`, `pc`, or a jump target) |
+| `chip_safe_run` | Invariant of the chip spec over every host/pin input sequence from reset: each lane's checker state equals `ckFeed` of the words its memory holds, and every enabled lane (override off) runs a checked program with its PC inside it |
+| `chip_runs_only_checked` | (iii) Chip spec: with the override off, an enabled lane's loaded program passes `checkProgram`, is `ProgramSafe`, its PC is inside it, and the fetched word is legal |
+| `chip_rejected_lane_idle` | Chip spec: with the override off, a lane whose checker says not verified is not enabled |
+| `rtl_checker_matches` | (i) RTL, any input sequence from reset: if no load error was recorded, lane `k`'s checker register is `ckFeed` of the program in its RTL memory, and its `verified` bit equals `checkProgram` of that program |
+| `rtl_runs_only_checked`, `rtl_rejected_lane_idle` | (iii) The same two corollaries stated on the emitted RTL's registers and memories, through `chip_refines` |
+
+All of these depend only on `propext`, `Classical.choice` and `Quot.sound` (`ckStepExpr_eval`:
+`propext`, `Quot.sound`); none uses `bv_decide` or `native_decide`. `make verify-asm` runs the
+compiled `checkProgram` on every shipped and timing program (24, plus the 4 Concrete-compiled ones
+in `test_09`): all pass. `test_21_onchip_load_checker` loads three bad programs (jump past the end,
+reserved word, no final `JMP`), reads back `verified = 0` and the offending address for each,
+enables all four lanes and checks the rejected lanes stay idle, then turns on the override and
+checks it is visible and lets them run, in lockstep with Lean. The fuzzer and Plumb Studio
+include rejected programs and the override.
+
+**What it does not say.** The property is about control flow only: no fall-through, no jump out
+of the program, no reserved word. It says nothing about timing, pin behaviour or protocol
+correctness, and a checked program can still loop forever or drive any pin its crossbar allows.
+`rtl_checker_matches` assumes no load error; after an out-of-order or reserved write the register
+still equals the spec's `ckFeed` state (`chip_refines`), but the memory may no longer hold the
+words in load order, so the statement is the spec-level one. lambda-hdl now ships a verified
+`foldChecker` combinator; this checker does not use it (the lakefile pins an earlier lambda-hdl,
+and `ckFeed` is already the fold the proofs use), so moving to it is follow-up work.
+
 ---
 
-## 2. Lockstep simulation (22 cocotb tests: Verilator, Icarus; gate level and post-layout for the earlier 18)
+## 2. Lockstep simulation (24 cocotb tests: Verilator, Icarus; gate level and post-layout for the earlier 18)
 
 Every single cycle compares `(uo_out, uio_out, uio_oe)` bit-for-bit against compiled Lean 4 `plumb-golden` AND validates wire waveforms with independent protocol decoders:
 
@@ -217,16 +311,17 @@ Every single cycle compares `(uo_out, uio_out, uio_oe)` bit-for-bit against comp
 | `test_15_ethernet_10baset_udp_pcap` | **Jane Street Stretch Goal #2 — 4-Lane 10BASE-T Ethernet II + IPv4 + UDP (`"PLUMB!"`):** 576/576 Manchester bits @ exact `25.000` cyc/half-bit, 0 contention, live HW IEEE 802.3 CRC-32 FCS `0xA85461C6` (residue `0xDEBB20E3`), exports Wireshark `.pcap` | PASS |
 | `test_16_live_streaming_10baset_ethernet` | **Non-Halting Live-Streaming 10BASE-T NIC (`stream_en=1`):** Dynamic host-streamed 64B Ethernet+IPv4+UDP (`"JANE STREET!"`), 0 bytes hardcoded in IMEM, 0 pauses, 0 contention, HW CRC-32 residue `0xDEBB20E3` | PASS |
 | `test_17_can20_open_drain_frame` | CAN 2.0A at 500 kbit/s (100 cycles/bit) on `uio[0]`, wired-AND with an independent receiver: ID `0x7C1` data `00 FF 55` (both stuff polarities) ACKed by the receiver, ID `0x123` sent with the receiver offline (NACK); edges on the bit grid, CRC-15, recessive delimiters and EOF, ACK read back by the firmware | PASS |
+| `test_21_onchip_load_checker` | Load-time checker, strict mode: `uart_tx` verified and running; 3 bad programs rejected with their addresses read back (`verified = 0`), their lanes idle after `LANE_EN 0xF`; the override (`0xA`) visible in the status and letting them run | PASS |
 | `test_18_ethernet_rx_to_uart_bridge` | **10BASE-T Manchester RX + Hardware CRC-32 Validator → Event Xbar Bridge:** Decodes Manchester frame, validates all 4 bytes against `0xDEBB20E3`, triggers peer Lane 1 via Event Crossbar | PASS |
 
 All **18** tests pass identically across **Verilator RTL**, **Icarus Verilog `-g2012` (`tb.fst`)**, **Yosys post-synthesis gate-level simulation with `--x-initial unique` randomized ASIC FF power-up**, AND **official Tiny Tapeout power-aware post-layout IHP 130nm CMOS5L gate-level simulation (`GL_TEST`, `tt_um_plumb.pnl.v` + `sg13cmos5l_stdcell.v` + `sg13cmos5l_udp.v` with `-DGL_TEST -DFUNCTIONAL -DUSE_POWER_PINS -DUNIT_DELAY=#1` — `18/18 PASS`, `160,523` cycles, `0` divergences vs Lean 4!)**.
 
 The gate-level and post-layout figures are from the 18-test suite before the real-world timing
-change. The current 22 tests (with `test_04b`, and `test_10`, `test_11`, `test_14` and `test_17` rewritten for datasheet timing, 1-Wire alone runs 108,028 cycles) pass on Verilator and Icarus; the netlist runs have not been repeated yet. `make sigrok-check` also decodes the test captures with sigrok's decoders ([`SIGROK.md`](./SIGROK.md)).
+change. The current tests (with `test_04b`, and `test_10`, `test_11`, `test_14` and `test_17` rewritten for datasheet timing, 1-Wire alone runs 108,028 cycles) pass on Verilator and Icarus; the netlist runs have not been repeated yet. `make sigrok-check` also decodes the test captures with sigrok's decoders ([`SIGROK.md`](./SIGROK.md)).
 
 ---
 
-## 3. Differential fuzzing, 100,668 cycles (`make fuzz-100k`)
+## 3. Differential fuzzing, 101,064 cycles (`make fuzz-100k`)
 
 Executed via C++ Verilator (`test/fuzz_100k.cpp`) against compiled Lean 4 `plumb-golden`:
 
@@ -240,7 +335,7 @@ Executed via C++ Verilator (`test/fuzz_100k.cpp`) against compiled Lean 4 `plumb
 | `WAITEVT` Synchronization Modes (`BLOCK/POLL/READ`) | **3 / 3 (100%)** | PASS |
 | `HOST_IO` Sub-Operations (`HOST_TX/HOST_RX/READ_PINS/WRITE_PINS`) | **4 / 4 (100%)** | PASS |
 | 32-bit SPI Host Loader Commands (`1..8`, incl. `stream_en`) | **8 / 8 (100%)** | PASS |
-| **Total Differential Cycles Verified (0 Divergent Bits)** | **100,668 cycles** | **PASS** |
+| **Total Differential Cycles Verified (0 Divergent Bits)** | **101,064 cycles** | **PASS** |
 
 ---
 

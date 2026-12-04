@@ -6,7 +6,7 @@ depth 12
 abc pdr
 
 [script]
-read -formal -sv PlumbPinXbar.sv PlumbEventXbar.sv PlumbCodecStep.sv PlumbRxFifo.sv PlumbLaneStep.sv PlumbCore.sv tt_um_plumb.sv plumb_formal_top.sv
+read -formal -sv PlumbPinXbar.sv PlumbEventXbar.sv PlumbCodecStep.sv PlumbRxFifo.sv PlumbEthTxStep.sv PlumbLaneStep.sv PlumbVerifier.sv PlumbCore.sv tt_um_plumb.sv plumb_formal_top.sv
 prep -top plumb_formal_top
 flatten
 opt -fast
@@ -16,7 +16,9 @@ opt -fast
 ../src/PlumbEventXbar.sv
 ../src/PlumbCodecStep.sv
 ../src/PlumbRxFifo.sv
+../src/PlumbEthTxStep.sv
 ../src/PlumbLaneStep.sv
+../src/PlumbVerifier.sv
 ../src/PlumbCore.sv
 ../src/tt_um_plumb.sv
 plumb_formal_top.sv

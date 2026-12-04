@@ -17,6 +17,149 @@
   `test_plumb.py` gained `PLUMB_CLK_PS` / `PLUMB_SAMPLE_PS` (defaults unchanged).
 - Report: `docs/TIMING_GL.md`; `docs/VERIFICATION.md` section 6.
 
+## [Unreleased] — 2026-12-04 — `plumbDesign_wf` back in the kernel
+
+- **Pin:** LambdaHDL main `4df7c56` (lambda-hdl #15 merged). `Check.checkDesign` is kernel-evaluable again:
+  its support analysis and cycle check are defined over association lists, and compiled code
+  runs an equal `Std.HashMap` version through `@[csimp]`.
+- `plumbDesign_wf` is `rfl` again (was `native_decide`), checked by the kernel in about a minute.
+  `make check-sorry`: 2 of 189, only the two CRC residues.
+- `src/` unchanged.
+
+## [Unreleased] — 2026-12-04 — Smaller pin crossbar and lane opcode select (`HExpr.indexedMux`)
+
+- **Pin crossbar** (`PlumbPinXbar`, 3 instances): each 16-to-1 output mux was a first-match chain
+  of 15 comparisons; it is now a balanced tree of binary muxes on the four select bits
+  (`mux16Expr := indexedMux sel ...`). Per instance, IHP slow corner: 6,959 to 3,724 µm²
+  (−46%), 2.04 to 0.73 ns.
+- **Lane opcode select** (`PlumbLaneStep`, 4 instances): the 16-way next-state select over the
+  opcode is a balanced tree too (`opTree`, through `laneStepExprWith`). The event crossbar is
+  four 4-bit ORs and is left as it is.
+- **Proofs.** The original blocks are kept as references (`mux16ExprChain`, `laneStepExprChain`)
+  and the emitted ones are proved equal to them in every environment, kernel-only
+  (`mux16Expr_eq_chain`, `opTree_eq_chain`, `laneStepExpr_eq_chain`, all `propext`,
+  `Classical.choice`, `Quot.sound`). `route16Expr_eq_spec` / `laneStepExpr_eq_spec` keep their
+  statements and go through the references, so `chip_refines` is unchanged and still kernel-only.
+- **Yosys:** old and new `src/` checked equal by a SAT miter per combinational module.
+- **Area / timing** (`make synth-ihp`, slow 1.08 V / 125 °C):
+
+  | | area µm² | delay ns | slack ns @ 50 MHz |
+  |---|---|---|---|
+  | main before the LambdaHDL bump | 478,999 | 13.33 | +6.67 |
+  | LambdaHDL bump alone | 462,497 | 21.00 | −1.00 |
+  | this change | 453,098 | 13.77 | +6.23 |
+
+  Typical corner: 479,991 to 453,718 µm² (−26,273, 2.1% of the 8x4 tile), 8.85 ns.
+
+## [Unreleased] — 2026-12-04 — LambdaHDL bumped to main (`e60dab4`)
+
+- **Pin:** `lakefile.lean` moves from `v0.14.0` (`b63c716`) to LambdaHDL main
+  (`e60dab47b1a5542ce3bcab099564617cc331a459`: v0.15–v0.18, `HExpr.indexedMux`, `make explore`,
+  kernel bit tactics, verified support analysis, Manchester serializer).
+- **Tactic rename:** LambdaHDL now defines `bv_bits` / `bv_bits_all`; Plumb's own versions in
+  `BitLemmas.lean` are renamed `plumb_bv_bits` / `plumb_bv_bits_all` to avoid the clash.
+- **`src/` changed, same function.** LambdaHDL's `HExpr.mux4` is now a balanced tree of binary
+  muxes (`indexedMux`) instead of a 3-deep comparison chain, so the register-file reads in
+  `PlumbLaneStep`, the FIFO head read in `PlumbRxFifo` and the readback mux in `PlumbCore`
+  are emitted differently. The new emitter also writes the simulation-only assert as `always`
+  (`scripts/sync_tt_src.py` accepts both). Old and new `src/` are proved equal by Yosys: a SAT
+  miter per combinational module and flattened sequential equivalence of `tt_um_plumb`.
+- **Proofs, statements unchanged.** `stepModule` now settles `combPortCount` rounds of wires,
+  `combLUT` reads and submodules before the final wire pass. `ChipRefinement` mirrors that
+  (`roundOf`, `settle`) and shows the extra rounds leave registers and inputs untouched
+  (`settle_bits`, `settle_bvs`), so the layer-by-layer argument is unchanged; leaf modules go
+  through `stepModule_leaf_out`. `eval_mux4_chain` (`Proofs/MuxLemmas.lean`) states that the
+  tree `mux4` evaluates like the old chain. `chip_refines` still depends only on `propext`,
+  `Classical.choice`, `Quot.sound`.
+- **One theorem now trusts the compiler:** `plumbDesign_wf` (`checkDesign plumbDesign = .ok ()`)
+  was `rfl`; `checkDesign` now uses `Std.HashMap String`, and `String.hash` is opaque to the
+  kernel, so it is `native_decide`. Nothing depends on it. `make check-sorry` now counts
+  `native_decide` as well as `bv_decide`: 3 of 187 (was 2, the CRC residues).
+
+## [Unreleased] — 2026-12-04 — Shipped 10BASE-T feeder proved end to end
+
+- **`HOST_TX` cadence contract** (`Plumb.Timing.HostTx`). `checkHostTx` runs a program from the
+  reset lane state to a parking loop and lists every `HOST_TX` (cycle, byte); `astepX` adds the
+  ALU on known operands to the abstract interpreter. `checkHostTx_sound`: for every program it
+  accepts, the lane publishes exactly those bytes on those cycles and nothing else, for every
+  input, forever. `cadenceOk` checks the events against the serializer's bit period.
+  `plumb-timing hosttx` and a `contracts.json` entry run it in `make timing-check`.
+- **Hand-over hypothesis discharged** (`EthFeeder`). `sched_implies_SchedHyp`: a checked cadence
+  that fits the bit period gives the serializer's `SchedHyp` on the chip, for any program on
+  lane 0. `feeder_hostTx` (kernel evaluation) and `feeder_schedHyp` instantiate it for
+  `eth_10m_serializer_tx.pasm`, now a Lean program (`eth10mSerializerTx`, checked word for word
+  by `make verify-asm`).
+- **End to end** (`rtl_eth_feeder_frame`): shipped feeder + serializer ⇒ the 72-byte 10BASE-T
+  frame (FCS `0xD1CC7123`) at 100 ns per bit, TP_IDL, release, on every RTL pin routed from TX+,
+  with no hand-over hypothesis. Assumes the state after the loading/configuration prefix.
+- Kernel-checked: `make check-sorry` reports 2 of 187 headline theorems on `bv_decide` (the two
+  universal CRC residues). #30 (`timing/loops`) was not needed and is not a base: the contract
+  extends main's `Abstract` interpreter.
+
+## [Unreleased] — 2026-12-04 — Whole 10BASE-T frames proved
+
+- **Whole-frame emission** (`EthTxFrame`, `RtlEthTx`). `frame_emission` (fields) and
+  `rtl_eth_frame` (every RTL pin routed from TX+): given the bytes `bs` the source lanes hand
+  over, the pin carries 7×`0x55`, `0xD5`, `bs` LSB first, the four bytes of `crc32 bs`, each bit
+  as `~b` for `h1` cycles then `b` for `h2`, then TP_IDL (high for `3·h1 + 2·h2` cycles), then the
+  pin goes back to the lanes. Proved by induction over the bytes from a per-byte lemma
+  (`byte_run`, built from the bit-cell stretches) and one decision step per byte end.
+- **CRC-32 spec** `crc32` (IEEE 802.3: reflected `0xEDB88320`, preset all ones, final
+  complement), `crc32_check` (`"123456789"` gives `0xCBF43926`), `ethCrcStep_eq_crcStep32`.
+- **Hand-over hypothesis stated explicitly** (`FrameHyp`, or as a cycle schedule `SchedHyp`):
+  byte `j + 1` must arrive while byte `j` is on the wire, else it is dropped (register full) or
+  the frame ends. Not derived from the timing checker (it has no `HOST_TX` cadence contract);
+  the shipped feeder's cadence is checked by `test_20`.
+- Kernel-checked: `make check-sorry` reports 2 of 180 headline theorems on `bv_decide` (the
+  two universal CRC residues).
+
+## [Unreleased] — 2026-12-04 — Serializer proofs with the serializer enabled
+
+- **Pins with the serializer on** (`EthTxPins`, `RtlEthTx`). `rtl_pin_eth`: on every run-mode
+  cycle each RTL output pin is either the spec chip's pin or, when the serializer owns its
+  logical source, its TX+ / TX- with the output enable set. The serializer never feeds back
+  (`chipRunEth_chip`) and its configuration is constant in run mode (`chipRunEth_cfg`).
+- **Hypothesis lifted.** `rtl_lane_noninterference` / `rtl_lane_isolated_without_shared` now
+  only need the serializer unable to take the pin (`ethFree`); the RTL UART / SPI / WS2812B
+  frames and `rtl_checkTx_sound` only need it not to transmit on lane 0 (`ethSparesLane0`).
+- **10 Mbit/s proved** (`EthTxTiming`, `RtlEthTx`). `bit_cell`: from the start of a bit, TX+ is
+  `~b` for `h1` cycles and `b` for `h2`, for any lane inputs, then the next bit or TP_IDL;
+  `rtl_eth_bit_cell` / `rtl_eth_bit_10M` lift it to the RTL's pins (5 cycles, 100 ns at 50 MHz).
+- All kernel-checked: `make check-sorry` reports 2 of 172 headline theorems on `bv_decide` (the
+  two universal CRC residues). LambdaHDL's verified `manchesterTx` (one cycle per half-bit) was
+  not used: the serializer needs 3/2-cycle half-bits, preamble, CRC and TP_IDL around it, and
+  its proof here is already definitional.
+
+## [Unreleased] — 2026-12-04 — 10BASE-T at line rate: hardware TX serializer
+
+The firmware-only Ethernet transmitter runs at 1 Mbit/s: a lane cannot toggle a pin every 2.5
+cycles. A small serializer now produces real 10BASE-T (10 Mbit/s Manchester).
+
+- **RTL** (`lean/Plumb/RTL/EthTx.lean`, `src/PlumbEthTxStep.sv`, instance `u_eth`, register
+  `eth_st`, 83 flip-flops). Lanes feed it with the existing `HOST_TX` (no ISA change, no path
+  back into a lane). It adds preamble and SFD, Manchester-codes with configurable half-bits
+  (3/2 cycles = 100 ns per bit at 50 MHz), computes and appends the CRC-32 FCS bit-serially,
+  sends TP_IDL and keeps a 96-bit inter-frame gap. While a frame is on the wire it drives logical
+  outputs 0/1 of one lane before the output crossbar. Configured by SPI command `0x9`
+  (`make_eth_tx_cmd` in `firmware/rp2350_loader.py`); disabled at reset. Receive is unchanged.
+- **Area / timing** (`make synth-ihp`): 470,353 to 479,991 µm² typical (+9,637, +2.0% of the
+  design, +0.79% of the 8x4 tile; 38.4% to 39.2%), 4,808 to 4,895 flip-flops; slow-corner delay
+  12.13 to 13.33 ns, slack +7.87 to +6.67 ns at 50 MHz. The routed GDS in `docs/layout/` predates
+  the serializer and has to be re-hardened.
+- **Model and proofs.** `stepChipEth` / `chipOutputsEth` (`Plumb.Spec.SystemEth`) are the chip
+  plus the serializer; `stepChip` is unchanged. `chip_refines` / `chip_outputs_refine` now relate
+  the RTL to `stepChipEth`, still depending only on `propext`, `Classical.choice` and
+  `Quot.sound`: the serializer's RTL is written in the same shape as its spec, so its
+  refinement is definitional (`EthTxProofs`). The RTL firmware and lane-isolation theorems take
+  the serializer disabled as a hypothesis; `BootToPins` proves it stays disabled through the
+  host's load stream.
+- **Test** `test_20_eth_serializer_10mbps` (lockstep with the Lean golden model):
+  `eth_10m_serializer_tx.pasm` sends a 64-byte frame; an independent edge-timing decoder checks
+  preamble/SFD, bytes, FCS and CRC residue, every bit exactly 100 ns, TX- the complement of TX+,
+  TP_IDL, and the pins released after. The frame is written to `build/eth_serializer_10m.pcap`
+  and tshark reports a good FCS. sigrok has no Manchester / Ethernet PHY decoder, so it is not in
+  `make sigrok-check`.
+
 ## [Unreleased] — 2026-12-04 — Real-world protocol timing (firmware and tests only; `src/` unchanged)
 
 The sigrok decodes of the test captures (`docs/SIGROK.md`) showed four programs running at
