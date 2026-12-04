@@ -19,7 +19,7 @@ nix develop --command make fpga-ulx3s   # ULX3S ECP5-85F synthesis + P&R
 
 ## 1. Lean proofs (50 theorems, no `sorry`)
 
-[`lean/Plumb/Proofs/AxiomAudit.lean`](../lean/Plumb/Proofs/AxiomAudit.lean) prints the axioms each theorem depends on; none depends on `sorryAx`. Theorems proved with `bv_decide` also depend on `Lean.ofReduceBool` (Lean's compiled SAT-certificate checker); `make check-sorry` prints how many: 2 of 172 headline theorems, `usb_crc16_universal_residue` and `eth_crc32_universal_residue` in `CodecProofs.lean` (universal CRC residues over all 2^16 / 2^32 remainders, spec-level and off the RTL path). Every other theorem, including `chip_refines` / `chip_outputs_refine`, every `rtl_*` theorem and the boot path from reset, the firmware waveforms, the SWD host and `asm_encode_decode`, depends only on `propext`, `Classical.choice` and `Quot.sound`: the bit-vector steps are proved bit by bit by the kernel (`bv_bits` / `bv_bits_all` / `bv_bits_goal` in `Plumb.Proofs.BitLemmas`, `bv_omega`, `decide`); the 10BASE-T serializer's block refinement (`EthTxProofs`) is definitional, its RTL written in the shape of its spec. The firmware theorems are about small reference programs in `FirmwareProofs.lean`, not the programs in `firmware/programs/`.
+[`lean/Plumb/Proofs/AxiomAudit.lean`](../lean/Plumb/Proofs/AxiomAudit.lean) prints the axioms each theorem depends on; none depends on `sorryAx`. Theorems proved with `bv_decide` also depend on `Lean.ofReduceBool` (Lean's compiled SAT-certificate checker); `make check-sorry` prints how many: 2 of 180 headline theorems, `usb_crc16_universal_residue` and `eth_crc32_universal_residue` in `CodecProofs.lean` (universal CRC residues over all 2^16 / 2^32 remainders, spec-level and off the RTL path). Every other theorem, including `chip_refines` / `chip_outputs_refine`, every `rtl_*` theorem and the boot path from reset, the firmware waveforms, the SWD host and `asm_encode_decode`, depends only on `propext`, `Classical.choice` and `Quot.sound`: the bit-vector steps are proved bit by bit by the kernel (`bv_bits` / `bv_bits_all` / `bv_bits_goal` in `Plumb.Proofs.BitLemmas`, `bv_omega`, `decide`); the 10BASE-T serializer's block refinement (`EthTxProofs`) is definitional, its RTL written in the shape of its spec. The firmware theorems are about small reference programs in `FirmwareProofs.lean`, not the programs in `firmware/programs/`.
 
 | Module | Theorem | Guarantee |
 | --- | --- | --- |
@@ -150,8 +150,29 @@ every lane but feeds none.
   `h1` cycles and then `b` for `h2` cycles (TX- the complement, `uio_oe` set), whatever the
   inputs, and the block is then at the start of the next bit or in TP_IDL (`bit_cell`); with the
   shipped `h1 = 3, h2 = 2` a bit is 5 cycles, 100 ns at 50 MHz. A frame starts on a bit boundary
-  with the preamble byte `0x55` (`start_bitStart`). The byte order, CRC and end of frame are
-  checked by simulation (`test_20`), not proved.
+  with the preamble byte `0x55` (`start_bitStart`).
+- **Whole 10BASE-T frames** are proved on the RTL's pins (`rtl_eth_frame`; fields:
+  `frame_emission`, `EthTxFrame.lean`). From an idle, empty, enabled serializer (FCS on,
+  `h1, h2 ≥ 1`), given the bytes `bs` the source lanes hand over, every pin routed from TX+
+  carries, from 2 cycles after the first byte is handed over: 7×`0x55`, `0xD5`, `bs`, then the
+  four bytes of `crc32 bs`, every byte LSB first, bit `i` of frame byte `q` on cycles
+  `2 + q·8·B + i·B …` (`B = h1 + h2`) as `~b` for `h1` cycles then `b` for `h2`; then high for
+  `3·h1 + 2·h2` cycles (TP_IDL); then the pin is the lanes' again (inter-frame gap). TX- is
+  the complement (`rtl_eth_drive`). `crc32` is defined in Lean as the IEEE 802.3 CRC-32
+  (reflected `0xEDB88320`, preset all ones, final complement), checked against the standard
+  value `crc32 "123456789" = 0xCBF43926` (`crc32_check`), with the block's CRC step equal to the
+  codec's `crcStep32 _ 0xEDB88320` (`ethCrcStep_eq_crcStep32`).
+  **Hypothesis (hand-over timing)**, stated explicitly as `FrameHyp`: the lanes hand over
+  `bs[0]` on the first cycle, and byte `j + 1` is the first byte handed over in the `8·B`-cycle
+  window that starts on the last cycle of byte `j - 1` (for `j = 0`, of the SFD), i.e. while
+  byte `j` is on the wire; after the last byte, nothing in that window. A byte handed over while
+  the one-byte holding register is full is dropped, and a missing byte ends the frame, so the
+  hypothesis is needed, not a proof artefact. `SchedHyp` states it as a schedule (byte `j` on
+  cycle `s j` only, `s (j + 1)` inside byte `j`) and implies it (`SchedHyp.frame`). It is not
+  derived from the timing checker: the checker's contracts are per-lane pin waveforms, and it
+  has no contract for `HOST_TX` cadence yet. For the shipped `eth_10m_serializer_tx.pasm` (one
+  byte every 40 cycles, a byte is 40 cycles on the wire) the hypothesis is checked by
+  simulation (`test_20`), not proved.
 - The two-run theorems assume the event bus and the codec response agree on the cycles where lane `i`
   reads them. That is the honest boundary: `WAITEVT` mode 0 waits on other lanes by design, and the
   codec response depends on the shared codec state, which other lanes' `CODEC`s change.

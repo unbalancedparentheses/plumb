@@ -4,6 +4,23 @@
 
 ---
 
+## [Unreleased] — 2026-12-04 — Whole 10BASE-T frames proved
+
+- **Whole-frame emission** (`EthTxFrame`, `RtlEthTx`). `frame_emission` (fields) and
+  `rtl_eth_frame` (every RTL pin routed from TX+): given the bytes `bs` the source lanes hand
+  over, the pin carries 7×`0x55`, `0xD5`, `bs` LSB first, the four bytes of `crc32 bs`, each bit
+  as `~b` for `h1` cycles then `b` for `h2`, then TP_IDL (high for `3·h1 + 2·h2` cycles), then the
+  pin goes back to the lanes. Proved by induction over the bytes from a per-byte lemma
+  (`byte_run`, built from the bit-cell stretches) and one decision step per byte end.
+- **CRC-32 spec** `crc32` (IEEE 802.3: reflected `0xEDB88320`, preset all ones, final
+  complement), `crc32_check` (`"123456789"` gives `0xCBF43926`), `ethCrcStep_eq_crcStep32`.
+- **Hand-over hypothesis stated explicitly** (`FrameHyp`, or as a cycle schedule `SchedHyp`):
+  byte `j + 1` must arrive while byte `j` is on the wire, else it is dropped (register full) or
+  the frame ends. Not derived from the timing checker (it has no `HOST_TX` cadence contract);
+  the shipped feeder's cadence is checked by `test_20`.
+- Kernel-checked: `make check-sorry` reports 2 of 180 headline theorems on `bv_decide` (the
+  two universal CRC residues).
+
 ## [Unreleased] — 2026-12-04 — Serializer proofs with the serializer enabled
 
 - **Pins with the serializer on** (`EthTxPins`, `RtlEthTx`). `rtl_pin_eth`: on every run-mode

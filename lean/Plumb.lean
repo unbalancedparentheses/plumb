@@ -27,6 +27,7 @@ import Plumb.Proofs.SystemProofs
 import Plumb.Proofs.EthTxProofs
 import Plumb.Proofs.EthTxTiming
 import Plumb.Proofs.EthTxPins
+import Plumb.Proofs.EthTxFrame
 import Plumb.Proofs.ChipRefinement
 import Plumb.Proofs.RtlFirmware
 import Plumb.Proofs.BootToPins

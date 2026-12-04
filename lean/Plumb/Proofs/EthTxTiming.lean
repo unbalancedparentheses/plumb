@@ -241,6 +241,9 @@ structure Same (f g : EthF) : Prop where
   phase : g.phase = f.phase
   sh    : g.sh = f.sh
   half  : g.half = f.half
+  bitIx : g.bitIx = f.bitIx
+  byteN : g.byteN = f.byteN
+  crc   : g.crc = f.crc
 
 /-- One cycle inside a half-bit (`cnt ≠ 0`): only the counter (and the holding register) move. -/
 theorem stepF_count (f : EthF) (i : EthIn) (hp : bitPhase f) (hc : (f.cnt == 0#5) = false) :
@@ -248,7 +251,7 @@ theorem stepF_count (f : EthF) (i : EthIn) (hp : bitPhase f) (hc : (f.cnt == 0#5
   obtain ⟨h0, h4, h5⟩ := bitPhase_ne f hp
   simp only [stepF, h0, h4, h5, hc, Bool.not_false, Bool.true_and, Bool.false_and,
     Bool.and_false, Bool.false_or, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
-  refine ⟨⟨?_, ?_, ?_, ?_⟩, ?_⟩ <;> first | rfl | trivial
+  refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩ <;> first | rfl | trivial
 
 /-- Counting down: from counter `c`, after `k ≤ c` cycles the counter is `c - k` and nothing
     else visible has changed. -/
@@ -256,17 +259,18 @@ theorem runF_count (g : Nat → EthIn) (f : EthF) (hp : bitPhase f) (k : Nat)
     (hk : k ≤ f.cnt.toNat) :
     Same f (runF g f k) ∧ (runF g f k).cnt.toNat = f.cnt.toNat - k := by
   induction k with
-  | zero => exact ⟨⟨rfl, rfl, rfl, rfl⟩, by simp [runF]⟩
+  | zero => exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, by simp [runF]⟩
   | succ k ih =>
-    obtain ⟨⟨c1, p1, s1, h1⟩, n1⟩ := ih (by omega)
+    obtain ⟨⟨c1, p1, s1, h1, i1, b1, r1⟩, n1⟩ := ih (by omega)
     have hp' : bitPhase (runF g f k) := by unfold bitPhase; rw [p1]; exact hp
     have hc : ((runF g f k).cnt == 0#5) = false := by
       have : (runF g f k).cnt ≠ 0#5 := by
         intro h; rw [h] at n1; simp at n1; omega
       simpa using this
-    obtain ⟨⟨c2, p2, s2, h2⟩, n2⟩ := stepF_count _ (g k) hp' hc
+    obtain ⟨⟨c2, p2, s2, h2, i2, b2, r2⟩, n2⟩ := stepF_count _ (g k) hp' hc
     rw [runF_succ']
-    refine ⟨⟨c2.trans c1, p2.trans p1, s2.trans s1, h2.trans h1⟩, ?_⟩
+    refine ⟨⟨c2.trans c1, p2.trans p1, s2.trans s1, h2.trans h1, i2.trans i1, b2.trans b1,
+      r2.trans r1⟩, ?_⟩
     rw [n2, BitVec.toNat_sub]
     have hlt := (runF g f k).cnt.isLt
     simp only [BitVec.toNat_ofNat] at *
@@ -278,7 +282,7 @@ theorem stepF_mid (f : EthF) (i : EthIn) (hp : bitPhase f) (hc : f.cnt = 0#5) (h
   obtain ⟨h0, h4, h5⟩ := bitPhase_ne f hp
   simp only [stepF, h0, h4, h5, hc, hh, Bool.not_false, Bool.true_and, Bool.false_and,
     Bool.and_false, Bool.false_or, Bool.or_false, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true]
-  refine ⟨⟨?_, ?_, ?_, ?_⟩, ?_⟩ <;> first | rfl | trivial
+  refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩ <;> first | rfl | trivial
 
 /-- The last cycle of a bit (`cnt = 0`, second half): the next bit starts, or TP_IDL. -/
 theorem stepF_end (f : EthF) (i : EthIn) (hp : bitPhase f) (hc : f.cnt = 0#5) (hh : f.half = 1#1) :
@@ -417,6 +421,96 @@ theorem bit_cell (g : Nat → EthIn) (f : EthF) (hs : BitStart f) (h1 : f.h1 ≠
       · simp only [EthF.en, hcfg]; exact hs.en
       · rw [en]; simp only [EthF.h1, hSd.cfg, eCf, hcfgm, hcfg]
     · exact Or.inr ep
+
+theorem ethF_eq (P f : EthF) (c : P.cfg = f.cfg) (p : P.phase = f.phase) (s : P.sh = f.sh)
+    (bi : P.bitIx = f.bitIx) (bn : P.byteN = f.byteN) (r : P.crc = f.crc) (h : P.half = 1#1)
+    (n : P.cnt = 0#5) :
+    P = { f with half := 1#1, cnt := 0#5, holdV := P.holdV, hold := P.hold } := by
+  cases P; cases f; simp_all
+
+/-- **The last cycle of a bit.** From the start of a bit, after `h1 + h2 - 1` cycles (any inputs)
+    every field is as at the start except the half (1), the counter (0) and the holding
+    register. -/
+theorem bit_pre (g : Nat → EthIn) (f : EthF) (hs : BitStart f) (h1 : f.h1 ≠ 0#5) (h2 : f.h2 ≠ 0#5) :
+    let P := runF g f (f.h1.toNat + f.h2.toNat - 1)
+    P = { f with half := 1#1, cnt := 0#5, holdV := P.holdV, hold := P.hold } := by
+  intro P
+  have hc : f.cnt.toNat = f.h1.toNat - 1 := by rw [hs.cnt]; exact sub_one_toNat _ h1
+  have hpos1 : 0 < f.h1.toNat := by
+    have : f.h1.toNat ≠ 0 := fun h => h1 (BitVec.eq_of_toNat_eq (by simp [h]))
+    omega
+  have hpos2 : 0 < f.h2.toNat := by
+    have : f.h2.toNat ≠ 0 := fun h => h2 (BitVec.eq_of_toNat_eq (by simp [h]))
+    omega
+  let a := f.h1.toNat
+  obtain ⟨hSm, hnm⟩ := runF_count g f hs.phase (a - 1) (by omega)
+  have hcm : (runF g f (a - 1)).cnt = 0#5 := by
+    apply BitVec.eq_of_toNat_eq; rw [hnm, hc]; simp; omega
+  have hpm := same_bitPhase hSm hs.phase
+  obtain ⟨hSa, hna⟩ := stepF_mid _ (g (a - 1)) hpm hcm (by rw [hSm.half]; exact hs.half)
+  have hA : runF g f a = stepF (runF g f (a - 1)) (g (a - 1)) := by
+    rw [← runF_succ']; congr 1; omega
+  rw [← hA] at hSa hna
+  have eCf : (runF g f a).cfg = (runF g f (a - 1)).cfg := hSa.cfg
+  have ePh : (runF g f a).phase = (runF g f (a - 1)).phase := hSa.phase
+  have eSh : (runF g f a).sh = (runF g f (a - 1)).sh := hSa.sh
+  have eBi : (runF g f a).bitIx = (runF g f (a - 1)).bitIx := hSa.bitIx
+  have eBn : (runF g f a).byteN = (runF g f (a - 1)).byteN := hSa.byteN
+  have eCr : (runF g f a).crc = (runF g f (a - 1)).crc := hSa.crc
+  have eHf : (runF g f a).half = 1#1 := hSa.half
+  have hpa : bitPhase (runF g f a) := by unfold bitPhase; rw [ePh]; exact hpm
+  have hna' : (runF g f a).cnt.toNat = f.h2.toNat - 1 := by
+    rw [hna, EthF.h2, hSm.cfg]; exact sub_one_toNat _ h2
+  obtain ⟨hSd, hnd⟩ := runF_count _ (runF g f a) hpa (f.h2.toNat - 1) (by omega)
+  rw [← runF_add] at hSd hnd
+  have hP : P = runF g f (a + (f.h2.toNat - 1)) := by
+    show runF g f (f.h1.toNat + f.h2.toNat - 1) = _; congr 1; omega
+  rw [hP]
+  apply ethF_eq
+  · rw [hSd.cfg, eCf, hSm.cfg]
+  · rw [hSd.phase, ePh, hSm.phase]
+  · rw [hSd.sh, eSh, hSm.sh]
+  · rw [hSd.bitIx, eBi, hSm.bitIx]
+  · rw [hSd.byteN, eBn, hSm.byteN]
+  · rw [hSd.crc, eCr, hSm.crc]
+  · rw [hSd.half, eHf]
+  · apply BitVec.eq_of_toNat_eq; rw [hnd, hna']; simp
+
+/-- Inside a bit (before its last cycle) the block is in the first half or still counting, and
+    every field but the counter, the half and the holding register is as at the start. -/
+theorem bit_inner (g : Nat → EthIn) (f : EthF) (hs : BitStart f) (h1 : f.h1 ≠ 0#5) (h2 : f.h2 ≠ 0#5)
+    (k : Nat) (hk : k < f.h1.toNat + f.h2.toNat - 1) :
+    ((runF g f k).half = 0#1 ∨ (runF g f k).cnt ≠ 0#5) ∧ (runF g f k).phase = f.phase ∧
+    (runF g f k).bitIx = f.bitIx ∧ (runF g f k).byteN = f.byteN := by
+  have hc : f.cnt.toNat = f.h1.toNat - 1 := by rw [hs.cnt]; exact sub_one_toNat _ h1
+  have hpos1 : 0 < f.h1.toNat := by
+    have : f.h1.toNat ≠ 0 := fun h => h1 (BitVec.eq_of_toNat_eq (by simp [h]))
+    omega
+  let a := f.h1.toNat
+  by_cases hka : k < a
+  · obtain ⟨hS, _⟩ := runF_count g f hs.phase k (by omega)
+    exact ⟨Or.inl (by rw [hS.half]; exact hs.half), hS.phase, hS.bitIx, hS.byteN⟩
+  · obtain ⟨hSm, hnm⟩ := runF_count g f hs.phase (a - 1) (by omega)
+    have hcm : (runF g f (a - 1)).cnt = 0#5 := by
+      apply BitVec.eq_of_toNat_eq; rw [hnm, hc]; simp; omega
+    have hpm := same_bitPhase hSm hs.phase
+    obtain ⟨hSa, hna⟩ := stepF_mid _ (g (a - 1)) hpm hcm (by rw [hSm.half]; exact hs.half)
+    have hA : runF g f a = stepF (runF g f (a - 1)) (g (a - 1)) := by
+      rw [← runF_succ']; congr 1; omega
+    rw [← hA] at hSa hna
+    have ePh : (runF g f a).phase = (runF g f (a - 1)).phase := hSa.phase
+    have eBi : (runF g f a).bitIx = (runF g f (a - 1)).bitIx := hSa.bitIx
+    have eBn : (runF g f a).byteN = (runF g f (a - 1)).byteN := hSa.byteN
+    have hpa : bitPhase (runF g f a) := by unfold bitPhase; rw [ePh]; exact hpm
+    have hna' : (runF g f a).cnt.toNat = f.h2.toNat - 1 := by
+      rw [hna, EthF.h2, hSm.cfg]; exact sub_one_toNat _ h2
+    obtain ⟨hSd, hnd⟩ := runF_count _ (runF g f a) hpa (k - a) (by omega)
+    rw [← runF_add, show a + (k - a) = k by omega] at hSd hnd
+    refine ⟨Or.inr fun h0 => ?_, by rw [hSd.phase, ePh, hSm.phase], by rw [hSd.bitIx, eBi, hSm.bitIx],
+      by rw [hSd.byteN, eBn, hSm.byteN]⟩
+    rw [h0, hna'] at hnd
+    simp at hnd
+    omega
 
 /-- **10 Mbit/s.** With the shipped configuration `h1 = 3, h2 = 2`, every bit of the preamble,
     data and FCS lasts exactly 5 cycles (100 ns at 50 MHz): TX+ is `~b` for cycles 0–2 and `b` for
