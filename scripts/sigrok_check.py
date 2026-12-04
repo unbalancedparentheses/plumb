@@ -256,6 +256,16 @@ CHECKS += [
            r"^maple_bus-1: Data: 01$", r"^maple_bus-1: Cksum: 29$"], "b", 25,
           annotations="maple_bus=fields:warnings",
           note="2 Mbit/s inside a byte (25 cycles per bit), pattern edges 250 ns apart"),
+    Check("CAN FD with bit-rate switch, 500 kbit/s / 2 Mbit/s (receiver modelled)", "test_census_canfd",
+          {"can": sig("uio0")}, "can:can_rx=p.can:nominal_bitrate=500000:fast_bitrate=2000000:sample_point=80",
+          [r"Identifier: 291 \(0x123\)", r"Flexible data format: 1", r"Bit rate switch: 1",
+           r"Data length code: 8", r"Data byte 0: 0x11", r"Data byte 6: 0xff", r"Data byte 7: 0x00",
+           r"CRC-17 sequence", r"CRC delimiter: 1", r"ACK slot: ACK", r"End of frame",
+           r"Identifier: 165 \(0xa5\)", r"Bit rate switch: 1", r"Data length code: 2", r"Data byte 0: 0xc3",
+           r"CRC-17 sequence", r"CRC delimiter: 1", r"ACK slot: ACK", r"End of frame"], "can", 25,
+          forbid=[r"(?i)must be|mismatch|not long enough|invalid"],  # "Error state indicator" is ESI
+          note="nominal 100 cycles, data 25 cycles, BRS 85, CRC delimiter 40 (sample point 80 %); "
+               "sigrok does not check the CRC"),
 ]
 
 
