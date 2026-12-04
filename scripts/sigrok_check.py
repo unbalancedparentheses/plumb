@@ -171,6 +171,12 @@ CHECKS += [
           [r"^wiegand-1: 26 bits 10111101100010001110101110$"], "d0", 2500, corrupt_offset=5000,
           annotations="wiegand=state", forbid=[r"invalid"],
           note="open collector, pulses 50 us, interval 500 us"),
+    Check("PS/2 device: AA, host ED, FA, host 02, FA (open collector, host modelled)", "test_census_ps2",
+          {"clk": sig("uio0"), "data": sig("uio1")}, "ps2:clk=p.clk:data=p.data",
+          [r"Data: aa$", r"Parity OK", r"Data: ed$", r"Parity OK", r"Data: fa$", r"Parity OK",
+           r"Data: 02$", r"Parity OK", r"Data: fa$", r"Parity OK"], "data", 4000,
+          annotations="ps2=word:parity-ok:parity-err", forbid=[r"(?i)parity err"],
+          note="device clock 12.5 kHz (40 us low / 40 us high); host-to-device bytes decoded too"),
 ]
 
 
