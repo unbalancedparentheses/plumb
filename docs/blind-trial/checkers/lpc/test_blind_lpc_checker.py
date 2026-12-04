@@ -107,9 +107,10 @@ class LpcBench:
 
     async def wait_stall(self, limit: int = 3000) -> None:
         """Run until LCLK has not risen for 60 cycles (the lane waits for a byte)."""
+        t0 = self.h.cycle  # judge fix: wait for this cycle's first LCLK rise, not the last cycle's
         for _ in range(limit):
             await self.tick(0)
-            if self.h.cycle - self.last_rise >= 60:
+            if self.last_rise >= t0 and self.h.cycle - self.last_rise >= 60:
                 return
 
     def fail_on_violations(self) -> None:
