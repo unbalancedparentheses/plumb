@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "firmware"))
 
 import plumb_asm
+import pin_capture
 from rp2350_loader import (
     encode_spi_word_cycles,
     encode_stream_spi_word_cycles,
@@ -61,6 +62,7 @@ class LockstepHarness:
         self.enable_golden = enable_golden and GOLDEN_BIN.exists()
         self.cycle = 0
         self.proc = None
+        self.capture = [] if pin_capture.capture_dir() else None
         if self.enable_golden:
             self.proc = subprocess.Popen(
                 [str(GOLDEN_BIN)],
@@ -72,6 +74,10 @@ class LockstepHarness:
             )
 
     def close(self) -> None:
+        if self.capture:
+            d = pin_capture.capture_dir()
+            pin_capture.write_vcd(d / f"{pin_capture.current_test_name()}.vcd", self.capture)
+            self.capture = None
         if self.proc is not None:
             try:
                 if self.proc.stdin:
@@ -112,6 +118,8 @@ class LockstepHarness:
                 f"  Lean 4: uo_out=0x{g_uo:02x} uio_out=0x{g_uio:02x} uio_oe=0x{g_oe:02x}"
             )
 
+        if self.capture is not None:
+            self.capture.append((ui_in & 0xFF, uio_in & 0xFF, uo_out, uio_out, uio_oe))
         self.cycle += 1
         return uo_out, uio_out, uio_oe
 

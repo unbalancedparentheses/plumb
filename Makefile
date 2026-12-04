@@ -1,4 +1,4 @@
-.PHONY: mutants all lean emit sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat formal synth-ihp verify-playground submission-check fpga-ulx3s fpga-tn20k clean
+.PHONY: sigrok-check mutants all lean emit sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat formal synth-ihp verify-playground submission-check fpga-ulx3s fpga-tn20k clean
 
 all: lean emit sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k yosys-sat gate-sim formal
 
@@ -44,6 +44,11 @@ MUTANTS ?= 100
 JOBS ?= 8
 mutants: lean
 	python3 scripts/mutants.py run -n $(MUTANTS) -j $(JOBS)
+
+# Outside check: capture every RTL test's pins and decode them with sigrok's decoders.
+sigrok-check:
+	PLUMB_CAPTURE_DIR=$(CURDIR)/build/captures $(MAKE) -C test SIM=verilator
+	python3 scripts/sigrok_check.py build/captures
 
 waveforms:
 	python3 scripts/render_waveforms.py
