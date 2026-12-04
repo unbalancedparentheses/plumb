@@ -4,6 +4,26 @@
 
 ---
 
+## [Unreleased] — 2026-12-04 — Protocol census: 48 more protocols (firmware and tests only; `src/` unchanged)
+
+`docs/CENSUS.md` lists 48 new programs (70 in `firmware/programs/`, all within 64 words), each at
+real-world timing at 50 MHz, with the timing achieved against the spec, the evidence level and
+the limits, plus the protocols that do not fit and why.
+
+- **Tests:** one `test/census_*.py` per protocol, in Lean lockstep (`PipelinedLockstep` in
+  `test/census_common.py` batches the comparison every 1024 cycles and still reports the first
+  diverging cycle) against an independent far-end model that checks values and the spec's timing
+  limits. `make census` runs them all (tens of minutes); `make test` runs a fast subset.
+- **sigrok:** 46 census protocols are decoded by sigrok with a negative control
+  (`make sigrok-check`); HDQ and SENT have no usable decoder. The report now names the whole
+  decoder stack, and checks can require a `.sr` session input (STM8 SWIM).
+- **Honest limits:** I2S, TDM and S/PDIF are 1.2 to 1.7 % off nominal sample rates; CAN FD,
+  FlexRay, J1850 VPW and SENT take CRCs from the host; the SWIM 1-bit low time is 10 ns over the
+  UM0470 maximum. USB full speed, 100BASE-TX, IEEE 1394, LFAST, AC'97 and Renesas AUD do not fit.
+  The six blind-trial protocols are not attempted.
+
+---
+
 ## [Unreleased] — 2026-12-04 — Real-world protocol timing (firmware and tests only; `src/` unchanged)
 
 The sigrok decodes of the test captures (`docs/SIGROK.md`) showed four programs running at

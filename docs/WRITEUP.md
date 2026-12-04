@@ -11,7 +11,8 @@ independent lanes. Each lane is a tiny processor whose instructions all take exa
 cycle, so a program's timing on the wire can be read off its instruction stream. The lanes share a
 CRC/line-coding unit, reach any pin through crossbars, and can signal each other on the next
 cycle. A host loads programs over SPI after reset. UART, SPI, I2C, low-speed USB, Ethernet
-framing, CAN, 1-Wire and WS2812B all run as software on the same silicon.
+framing, CAN, 1-Wire and WS2812B all run as software on the same silicon, and so do 48 more
+protocols in the census ([`CENSUS.md`](./CENSUS.md)).
 
 The RTL is not written in Verilog. It is written in [LambdaHDL](https://github.com/unbalancedparentheses/lambda-hdl),
 a hardware description language embedded in Lean 4, next to an executable Lean model of the ISA.
@@ -138,6 +139,21 @@ Notes on the two stretch goals:
   real network card therefore cannot receive it. Reaching 10 Mbit/s needs a hardware serializer
   in the codec. Earlier versions of this repository described the transmitter as 10 Mbit/s;
   that was wrong by a factor of ten.
+
+Protocol census. [`CENSUS.md`](./CENSUS.md) lists 48 further protocols, each a separate program
+in `firmware/programs/` (70 programs in all, every one within 64 words), run at real-world timing
+at 50 MHz: serial (DMX512, MIDI, LIN, Modbus RTU, S.BUS), synchronous (Microwire, MDIO, JTAG,
+cJTAG, 3-wire SPI, AVR PDI, SD CMD line, ST7735, TLC5620, NES pad, Game Boy link, SLE 4442,
+Maple bus), audio (I2S, TDM, S/PDIF), automotive (CAN FD, FlexRay, SAE J1850 VPW, SENT), single
+wire (PS/2, AM2302, SDQ, HDQ, SWIM, Wiegand), infrared and RF (NEC, RC-5, RC-6, SIRC, PT2262,
+Oregon v3, EM4100, T5577, EM4305, ISO 14443A Miller, Qi) and others. Each has a cocotb test in
+Lean lockstep against an independent model of the far end that checks the values and the
+specification's timing limits (`make census`); 46 also have a sigrok check with a negative control.
+None of these programs is proved. The census also states where we fall short: I2S, TDM and S/PDIF
+run 1.2 to 1.7 % off the nominal sample rates (50 MHz has no integer divider for them), several
+programs leave CRCs or checksums to the host (CAN FD, FlexRay, J1850, SENT), some limits were
+taken from memory rather than a datasheet, and USB full speed, 100BASE-TX, FireWire, LFAST, AC'97
+and AUD do not fit, with the reason for each.
 
 Real-world timing. The I2C, WS2812B, CAN and 1-Wire programs run at the rates real devices
 expect at the 50 MHz design clock, and sigrok's own decoders read them from the test captures
@@ -291,6 +307,8 @@ the way firmware is written today.
 
 ### 4.3 What is tested
 
+- **Protocol census.** 48 more cocotb tests (`make census`), one per census protocol, in the
+  same lockstep, each against an independent far-end model ([`CENSUS.md`](./CENSUS.md)).
 - **Lockstep simulation.** 22 cocotb tests compare `(uo_out, uio_out, uio_oe)` to the compiled
   Lean model on every cycle, and also check the wire with independent Python models and
   decoders (UART, SPI, an I2C slave that measures the bus timing, WS2812B against the datasheet,
