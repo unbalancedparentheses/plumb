@@ -1,4 +1,4 @@
-.PHONY: sigrok-check mutants all lean emit sync-src smoke verify-asm timing-check check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat routed-equiv routed-equiv-mutants formal synth-ihp verify-playground submission-check fpga-ulx3s fpga-tn20k clean
+.PHONY: jitter-sweep jitter-report sigrok-check mutants all lean emit sync-src smoke verify-asm timing-check check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat routed-equiv routed-equiv-mutants formal synth-ihp verify-playground submission-check fpga-ulx3s fpga-tn20k clean
 
 all: lean emit sync-src smoke verify-asm timing-check check-sorry test test-icarus fuzz-100k yosys-sat gate-sim formal
 
@@ -44,6 +44,20 @@ test:
 
 test-icarus:
 	$(MAKE) -C test SIM=icarus
+
+# Receive margin under jitter (docs/JITTER.md): the full frequency error x jitter grid for every
+# receiver, in Lean lockstep (about an hour; JITTER_RX=uart_rx,usb_rx picks receivers). Not in
+# `all`; `make test` runs the fast subset. Results in build/jitter/, plots and tables in docs/jitter/.
+JITTER_RX ?=
+jitter-sweep:
+	lake build plumb-golden
+	@mkdir -p build/jitter
+	JITTER_GRID=full JITTER_OUT=$(CURDIR)/build/jitter JITTER_RX=$(JITTER_RX) \
+		$(MAKE) -C test SIM=verilator COCOTB_TEST_MODULES=test_jitter
+	python3 scripts/jitter_report.py build/jitter docs/jitter
+
+jitter-report:
+	python3 scripts/jitter_report.py build/jitter docs/jitter
 
 fuzz-100k:
 	./test/run_fuzz_100k.sh 100000
