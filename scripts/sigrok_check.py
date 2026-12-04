@@ -152,6 +152,41 @@ CHECKS += [
           note="250 kbit/s (200 cycles/bit), BREAK 176 us, MAB 16 us, BREAK to BREAK >= 1204 us"),
 ]
 
+# census fork B (audio/clocked)
+I2S_WORDS = [("Left", "00001234"), ("Right", "0000abcd"), ("Left", "00008001"), ("Right", "00007ffe"),
+             ("Left", "000000ff"), ("Right", "0000ff00"), ("Left", "00005555"), ("Right", "0000aaaa"),
+             ("Left", "0000ffff"), ("Right", "00000000"), ("Left", "00000f0f"), ("Right", "0000c3c3")]
+CHECKS += [
+    Check("I2S transmitter, 16-bit stereo, six frames", "test_census_i2s",
+          {"sck": sig("uo0"), "ws": sig("uo1"), "sd": sig("uo2")}, "i2s:sck=p.sck:ws=p.ws:sd=p.sd",
+          [rf"^i2s-1: {c} channel: {v}$" for c, v in I2S_WORDS], "sd", 35,
+          forbid=[r"(?i)received|expected|error"],
+          note="SCK 35 cycles (1.4286 MHz), fs 44,642.86 Hz (+1.23 % from 44.1 kHz)"),
+]
+
+TDM_SLOTS = ["1234", "5678", "9abc", "def0", "8000", "0001", "ffff", "0000",
+             "a5a5", "5a5a", "00ff", "ff00", "1111", "2222", "4444", "8888"]
+CHECKS += [
+    Check("TDM4 audio transmitter, four frames", "test_census_tdm_audio",
+          {"clk": sig("uo0"), "fs": sig("uo1"), "d": sig("uo2")},
+          "tdm_audio:clock=p.clk:frame=p.fs:data=p.d:channels=4",
+          [rf"^tdm_audio-1: Channel {k % 4 + 1}: {v}$" for k, v in enumerate(TDM_SLOTS)], "d", 16,
+          note="BCLK 16 cycles (3.125 MHz), 4 x 16-bit slots, fs 48,828 Hz (+1.73 % from 48 kHz)"),
+]
+
+# sigrok's xy2-100 closes a bit on the next rising clock edge, so the last frame before the clock
+# stops is not decoded; the test's own receiver checks all five.
+def _xy2(axis, pin, vals):
+    exp = [r for v in vals for r in (r"16 bit Position Frame", r"^xy2-100-1: OK$", rf"^xy2-100-1: {v}$")]
+    return Check(f"XY2-100 transmitter, {axis} axis, 16-bit position frames", "test_census_xy2_100",
+                 {"clk": sig("uo0"), "sync": sig("uo1"), "data": sig(pin)},
+                 "xy2-100:clk=p.clk:sync=p.sync:data=p.data", exp, "data", 25,
+                 forbid=[r"(?i)error|parity|not enough|NOK|careful"],
+                 note="CLOCK 25 cycles = 2.000 MHz, 100 kHz frames, parity computed on chip")
+
+
+CHECKS += [_xy2("X", "uo2", [0, -32768, 4660, -21846]), _xy2("Y", "uo3", [-1, 32767, -292, 21845])]
+
 
 def run_segments(rows: List[Row]) -> List[List[Row]]:
     segs, cur = [], []
