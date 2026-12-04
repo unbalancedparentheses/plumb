@@ -1,4 +1,4 @@
-.PHONY: sigrok-check mutants all lean emit sync-src smoke verify-asm timing-check check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat routed-equiv routed-equiv-mutants formal synth-ihp verify-playground submission-check fpga-ulx3s fpga-tn20k clean
+.PHONY: census sigrok-check mutants all lean emit sync-src smoke verify-asm timing-check check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat routed-equiv routed-equiv-mutants formal synth-ihp verify-playground submission-check fpga-ulx3s fpga-tn20k clean
 
 all: lean emit sync-src smoke verify-asm timing-check check-sorry test test-icarus fuzz-100k yosys-sat gate-sim formal
 
@@ -42,6 +42,15 @@ check-sorry:
 test:
 	$(MAKE) -C test SIM=verilator
 
+# Protocol census (docs/CENSUS.md): one cocotb module per protocol, test/census_<name>.py, each
+# in Lean lockstep with an independent far-end model. Slower than `make test`, which runs a subset.
+comma := ,
+empty :=
+space := $(empty) $(empty)
+CENSUS_MODULES = $(subst $(space),$(comma),$(sort $(filter-out census_common,$(basename $(notdir $(wildcard test/census_*.py))))))
+census:
+	$(MAKE) -C test SIM=verilator COCOTB_TEST_MODULES=$(CENSUS_MODULES)
+
 test-icarus:
 	$(MAKE) -C test SIM=icarus
 
@@ -58,6 +67,7 @@ mutants: lean
 # Outside check: capture every RTL test's pins and decode them with sigrok's decoders.
 sigrok-check:
 	PLUMB_CAPTURE_DIR=$(CURDIR)/build/captures $(MAKE) -C test SIM=verilator
+	PLUMB_CAPTURE_DIR=$(CURDIR)/build/captures $(MAKE) -C test SIM=verilator COCOTB_TEST_MODULES=$(CENSUS_MODULES)
 	python3 scripts/sigrok_check.py build/captures
 
 waveforms:

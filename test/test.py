@@ -8,3 +8,6 @@ Works identically under:
 """
 
 from test_plumb import *  # noqa: F401, F403
+
+# A fast subset of the protocol census (`make census` runs all of it; docs/CENSUS.md).
+from census_dmx512 import test_census_dmx512  # noqa: F401, E402

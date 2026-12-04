@@ -141,6 +141,17 @@ CHECKS = [
           note="standard speed: reset 500 us, 70 us slots, write-1 low 6 us, write-0 low 64 us"),
 ]
 
+# Protocol census (docs/CENSUS.md, `make census`): one check per protocol that sigrok decodes.
+WARN = [r"(?i)must be|error|mismatch|not long enough|invalid|short|excessive|warning"]
+CHECKS += [
+    Check("DMX512 transmitter, two packets", "test_census_dmx512", {"tx": sig("uo0")},
+          "uart:rx=p.tx:baudrate=250000:stop_bits=2.0,dmx512",
+          [r"BREAK", r"MARK AFTER BREAK", r"STARTCODE 0", r"CHANNEL 1: 16$", r"CHANNEL 2: 255$",
+           r"CHANNEL 3: 128$", r"CHANNEL 4: 85$", r"CHANNEL 5: 1$", r"BREAK", r"MARK AFTER BREAK",
+           r"STARTCODE 0", r"CHANNEL 1: 170$", r"CHANNEL 2: 15$"], "tx", 200, forbid=WARN, annotations="dmx512",
+          note="250 kbit/s (200 cycles/bit), BREAK 176 us, MAB 16 us, BREAK to BREAK >= 1204 us"),
+]
+
 
 def run_segments(rows: List[Row]) -> List[List[Row]]:
     segs, cur = [], []
