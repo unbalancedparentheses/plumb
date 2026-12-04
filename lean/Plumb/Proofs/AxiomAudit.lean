@@ -11,6 +11,7 @@ import Plumb.Proofs.ShippedFirmware
 import Plumb.Proofs.SwdHost
 import Plumb.Proofs.ChipFirmware
 import Plumb.Proofs.ChipRefinement
+import Plumb.Proofs.VerifierSound
 import Plumb.Proofs.RtlFirmware
 import Plumb.Proofs.BootToPins
 import Plumb.Proofs.StretchProofs
@@ -175,6 +176,17 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.RtlFirmware.rtl_uo_lane0_bit
 #print axioms Plumb.Proofs.Chip.chip_refines
 #print axioms Plumb.Proofs.Chip.chip_outputs_refine
+-- On-chip load-time program checker (`Plumb.Proofs.VerifierSound`)
+#print axioms Plumb.Proofs.ckStepExpr_eval
+#print axioms Plumb.Proofs.Verifier.checkProgram_iff
+#print axioms Plumb.Proofs.Verifier.stepLane_pc
+#print axioms Plumb.Proofs.Verifier.safe_pc_in_bounds
+#print axioms Plumb.Proofs.Verifier.chip_safe_run
+#print axioms Plumb.Proofs.Verifier.chip_runs_only_checked
+#print axioms Plumb.Proofs.Verifier.chip_rejected_lane_idle
+#print axioms Plumb.Proofs.Verifier.rtl_checker_matches
+#print axioms Plumb.Proofs.Verifier.rtl_runs_only_checked
+#print axioms Plumb.Proofs.Verifier.rtl_rejected_lane_idle
 -- Firmware to the RTL's pins (whole-chip refinement composed with the chip-level firmware proofs)
 #print axioms Plumb.Proofs.RtlFirmware.rtl_uo_eq
 #print axioms Plumb.Proofs.RtlFirmware.rtl_uartTx_frame

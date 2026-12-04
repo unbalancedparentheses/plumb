@@ -188,7 +188,11 @@ theorem plumbCore_outputs_eq_spec (st : ChipState) (cfgMode : Bool) (readEnv : H
     (hout : readEnv.bvs 16 "u_out_xbar_out" =
       route16 (st.lane3.outPin ++ st.lane2.outPin ++ st.lane1.outPin ++ st.lane0.outPin) st.outSel64)
     (hoe  : readEnv.bvs 16 "u_oe_xbar_out" =
-      route16 (st.lane3.outOe ++ st.lane2.outOe ++ st.lane1.outOe ++ st.lane0.outOe) st.outSel64) :
+      route16 (st.lane3.outOe ++ st.lane2.outOe ++ st.lane1.outOe ++ st.lane0.outOe) st.outSel64)
+    (hrs  : readEnv.bits "rb_status" = st.rbStatus)
+    (hst  : readEnv.bvs 8 "u_verifier_status" =
+      ckStatus (if st.rbLane == 0#2 then st.ck0 else if st.rbLane == 1#2 then st.ck1
+        else if st.rbLane == 2#2 then st.ck2 else st.ck3) st.bypass) :
     let outEnv := Plumb.RTL.plumbCoreMod.outputs.foldl
       (fun (env : HEnv) (o : OutAssign) => env.setVal (t := o.ty) o.name (o.expr.eval readEnv))
       HEnv.empty
@@ -207,7 +211,7 @@ theorem plumbCore_outputs_eq_spec (st : ChipState) (cfgMode : Bool) (readEnv : H
     intro l; cases l; unfold packLane; plumb_bv_bits_all
   simp only [Plumb.RTL.plumbCoreMod, List.foldl, HEnv.setVal, HEnv.setBV,
              eval_mux4_chain, HExpr.bitRef, HExpr.bvRef, HExpr.eval, HEnv.lookup,
-             hcfg, hrb, hl0, hl1, hl2, hl3, hout, hoe, hex, hrf, chipOutputs]
+             hcfg, hrb, hl0, hl1, hl2, hl3, hout, hoe, hex, hrf, hrs, hst, chipOutputs]
   simp
 
 /-- `plumbCore_outputs_eq_spec` for the chip with its 10BASE-T serializer: the output crossbars
@@ -224,7 +228,11 @@ theorem plumbCore_outputs_eq_spec_eth (S : ChipStateEth) (cfgMode : Bool) (readE
         S.chip.lane0.outPin) (ethTxPair S.eth)) S.chip.outSel64)
     (hoe  : readEnv.bvs 16 "u_oe_xbar_out" =
       route16 (ethOverride S.eth (S.chip.lane3.outOe ++ S.chip.lane2.outOe ++ S.chip.lane1.outOe ++
-        S.chip.lane0.outOe) 3#2) S.chip.outSel64) :
+        S.chip.lane0.outOe) 3#2) S.chip.outSel64)
+    (hrs  : readEnv.bits "rb_status" = S.chip.rbStatus)
+    (hst  : readEnv.bvs 8 "u_verifier_status" =
+      ckStatus (if S.chip.rbLane == 0#2 then S.chip.ck0 else if S.chip.rbLane == 1#2 then S.chip.ck1
+        else if S.chip.rbLane == 2#2 then S.chip.ck2 else S.chip.ck3) S.chip.bypass) :
     let outEnv := Plumb.RTL.plumbCoreMod.outputs.foldl
       (fun (env : HEnv) (o : OutAssign) => env.setVal (t := o.ty) o.name (o.expr.eval readEnv))
       HEnv.empty
@@ -243,7 +251,7 @@ theorem plumbCore_outputs_eq_spec_eth (S : ChipStateEth) (cfgMode : Bool) (readE
     intro l; cases l; unfold packLane; plumb_bv_bits_all
   simp only [Plumb.RTL.plumbCoreMod, List.foldl, HEnv.setVal, HEnv.setBV,
              eval_mux4_chain, HExpr.bitRef, HExpr.bvRef, HExpr.eval, HEnv.lookup,
-             hcfg, hrb, hl0, hl1, hl2, hl3, hout, hoe, hex, hrf, chipOutputsEth]
+             hcfg, hrb, hl0, hl1, hl2, hl3, hout, hoe, hex, hrf, hrs, hst, chipOutputsEth]
   simp
 
 /-- **Direct LambdaHDL Non-Halting Live Streaming Theorem (`plumbCore_streamMode_nonhalting`):**

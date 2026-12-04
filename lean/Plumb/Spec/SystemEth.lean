@@ -61,7 +61,13 @@ def chipOutputsEth (S : ChipStateEth) (cfgMode : Bool) : ChipOutputs :=
     else if st.rbLane == 1#2 then st.lane1.hostTx
     else if st.rbLane == 2#2 then st.lane2.hostTx
     else st.lane3.hostTx
-  { uoOut  := if cfgMode then rbByte else BitVec.extractLsb' 0 8 physOut
+  let rbCk :=
+    if st.rbLane == 0#2 then st.ck0
+    else if st.rbLane == 1#2 then st.ck1
+    else if st.rbLane == 2#2 then st.ck2
+    else st.ck3
+  { uoOut  := if cfgMode then (if st.rbStatus then ckStatus rbCk st.bypass else rbByte)
+              else BitVec.extractLsb' 0 8 physOut
   , uioOut := BitVec.extractLsb' 8 8 physOut
   , uioOe  := if cfgMode then 0#8 else BitVec.extractLsb' 8 8 physOe
   }

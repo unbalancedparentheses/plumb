@@ -10,6 +10,9 @@ Shipped-firmware cross-check (`scripts/verify_asm_match.py`, run by `make verify
    `Plumb.Timing.Fixtures` (`lake exe plumb-timing fixtures`), and that no side is missing.
 3. Check every `.pasm` in `firmware/programs/` assembles and fits the 64-word instruction memory,
    and list which of them have no proof.
+4. Check every `.pasm` in `firmware/programs/` and `firmware/timing/` passes the on-chip load-time
+   checker: `Plumb.Spec.checkProgram`, evaluated by Lean (`lake exe plumb-firmware check`). A
+   program that fails would be refused by the chip in strict mode.
 
 Needs `lake` on PATH (run inside `nix develop`).
 """
@@ -89,6 +92,24 @@ def main() -> None:
         if not (fix_dir / f"{name}.pasm").is_file():
             print(f"FAIL fixture {name} defined in Lean but firmware/timing/{name}.pasm is missing")
             failed = True
+
+    # On-chip load-time checker: every shipped program and fixture must pass `checkProgram`.
+    to_check = sorted(prog_dir.glob("*.pasm")) + sorted(fix_dir.glob("*.pasm"))
+    lines = "".join(
+        p.stem + " " + " ".join(f"{w:04X}" for w in plumb_asm.assemble(p.read_text())) + "\n"
+        for p in to_check)
+    out = subprocess.run(["lake", "exe", "plumb-firmware", "check"], cwd=ROOT, check=True,
+                         input=lines, capture_output=True, text=True).stdout.split("\n")
+    verdicts = [l.split() for l in out if l.strip()]
+    if len(verdicts) != len(to_check):
+        print(f"FAIL plumb-firmware check printed {len(verdicts)} verdicts for {len(to_check)} programs")
+        failed = True
+    for v in verdicts:
+        if v[1] != "PASS":
+            print(f"FAIL {v[0]}.pasm is rejected by the on-chip checker (status {v[2]})")
+            failed = True
+    if not failed:
+        print(f"PASS all {len(to_check)} programs pass the on-chip load-time checker (checkProgram)")
 
     if failed:
         sys.exit(1)

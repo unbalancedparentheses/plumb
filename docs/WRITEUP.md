@@ -100,6 +100,16 @@ The design choices, and why:
 | Hardware CRC / NRZI / bit-stuff / Manchester | Per block | No | No | One shared unit |
 | Pin routing | Fixed pinmux | Fixed GPIO | Contiguous pin windows | Full crossbar |
 | Lane-to-lane signalling | No | Interrupt latency | 8 IRQ flags | 4-channel, next cycle |
+| Load-time program check | No | No | No | Per lane, proved sound |
+
+**Compared with an on-chip certificate kernel.** MarcosAsh's design has an on-chip certificate
+kernel that rejects uncertified firmware. Plumb's checker is different in kind, and weaker in
+what it checks: it checks one fixed, simple property with no certificate from the host, so it
+cannot express timing, protocol or information-flow properties that a certificate could carry. What
+Plumb adds is the link between the gates and the property: the hardware is emitted from an
+expression proved equal to `checkProgram`, the RTL register is tied to the spec through the
+whole-chip refinement, and `checkProgram` is proved sound for every execution, all in the Lean
+kernel. We have not compared areas or proofs with that design in detail.
 
 ## 3. Protocols
 
@@ -287,12 +297,24 @@ the way firmware is written today.
   `bv_bits_goal` in `Plumb.Proofs.BitLemmas`, named `plumb_bv_bits*` since LambdaHDL ships its own
   `bv_bits`; `bv_omega`, `decide`), not `bv_decide`.
   `make check-sorry` prints how many headline theorems still trust Lean's compiler
-  (`Lean.ofReduceBool` via `bv_decide`, or `native_decide`): 2 of 189, the universal USB
+  (`Lean.ofReduceBool` via `bv_decide`, or `native_decide`): 2 of 199, the universal USB
   CRC16 and Ethernet CRC-32 residue theorems (`usb_crc16_universal_residue`,
   `eth_crc32_universal_residue`), spec-level properties of the codec, not on the RTL path.
   `plumbDesign_wf` is `rfl`: the kernel runs LambdaHDL's checker on the whole design.
   `AxiomAudit.lean` prints the full
   axiom footprint of each theorem.
+
+**Only checked programs run.** Each lane has a small load-time checker in hardware
+(`PlumbVerifier`) that reads the program one word per `0x1` write and keeps a `verified` bit. In
+strict mode, the default, a lane can be enabled only if its program is verified, and every write
+to its memory disables it. `checkProgram_iff` shows the checker decides `ProgramSafe` (1 to 64
+words, no reserved encodings, every jump target inside the program, last word an unconditional
+`JMP`), and `safe_pc_in_bounds` shows a lane running such a program keeps its PC inside it and
+fetches only legal words, for every input and every number of cycles. Through the extended
+`chip_refines`, the RTL checker register equals the spec's (`rtl_checker_matches`), and on the
+emitted RTL an enabled lane runs only a checked program while the override is off
+(`rtl_runs_only_checked`, `rtl_rejected_lane_idle`). The override (`0xA`) exists for debugging,
+lasts until reset, and is reported in every status readback.
 
 ### 4.2 What is checked by tools
 
@@ -308,7 +330,7 @@ the way firmware is written today.
 
 ### 4.3 What is tested
 
-- **Lockstep simulation.** 22 cocotb tests compare `(uo_out, uio_out, uio_oe)` to the compiled
+- **Lockstep simulation.** 24 cocotb tests compare `(uo_out, uio_out, uio_oe)` to the compiled
   Lean model on every cycle, and also check the wire with independent Python models and
   decoders (UART, SPI, an I2C slave that measures the bus timing, WS2812B against the datasheet,
   a 1-Wire slave timed in microseconds, a USB host, an Ethernet frame/FCS checker, a CAN receiver
@@ -318,7 +340,7 @@ the way firmware is written today.
 - **Outside decoders.** `make sigrok-check` records the pins of every test and decodes them
   with sigrok's protocol decoders; each check also corrupts one bit and must then fail
   ([`SIGROK.md`](./SIGROK.md)).
-- **Differential fuzzing.** 100,668 cycles of constrained-random programs, Verilator against the
+- **Differential fuzzing.** 101,064 cycles of constrained-random programs, Verilator against the
   Lean model, covering every opcode, ALU operation, codec command, branch, wait mode and host
   loader command (`test/fuzz_100k.cpp`).
 - **Browser simulator.** The JavaScript engine in Plumb Studio is checked cycle-for-cycle against

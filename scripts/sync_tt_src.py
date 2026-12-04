@@ -10,9 +10,10 @@ per-module SystemVerilog files with zero warnings under
     src/PlumbEventXbar.sv
     src/PlumbCodecStep.sv
     src/PlumbLaneStep.sv
+    src/PlumbVerifier.sv
     src/PlumbCore.sv
 - Adds `_unused_clk_rst` sinks on purely combinational leaf modules
-  (`PlumbPinXbar`, `PlumbEventXbar`, `PlumbCodecStep`, `PlumbLaneStep`)
+  (`PlumbPinXbar`, `PlumbEventXbar`, `PlumbCodecStep`, `PlumbLaneStep`, `PlumbVerifier`)
   so Verilator `-Wall` reports 0 UNUSEDSIGNAL warnings.
 - Injects the `ifdef FORMAL` SymbiYosys k-induction invariant block into
   `src/PlumbCore.sv` (and guards the simulation `$fatal` HAssert with
@@ -39,6 +40,7 @@ COMB_MODULES = {
     "PlumbRxFifo",
     "PlumbEthTxStep",
     "PlumbLaneStep",
+    "PlumbVerifier",
 }
 
 EXPECTED_MODULES = [
@@ -48,6 +50,7 @@ EXPECTED_MODULES = [
     "PlumbRxFifo",
     "PlumbEthTxStep",
     "PlumbLaneStep",
+    "PlumbVerifier",
     "PlumbCore",
 ]
 
@@ -79,6 +82,8 @@ FORMAL_BLOCK = """
       assert(out_sel64 == 64'hFEDCBA9876543210);
       assert(lane_en   == 4'h0);
       assert(stream_en == 1'b0);
+      assert(bypass    == 1'b0);
+      assert(ck0_st    == 21'd0);
     end
     // Property 3 & 4: Config immutability (even with stream_en=1!) & ALL-4-LANE disabled-lane isolation!
     if (f_past_valid && !$past(reset) && !reset && !$past(ui_in[7])) begin
@@ -86,6 +91,8 @@ FORMAL_BLOCK = """
       assert($stable(out_sel64));
       assert($stable(lane_en));
       assert($stable(stream_en));
+      assert($stable(bypass));
+      assert($stable(ck0_st));
       assert($stable(imem0[0]));
       if (!$past(lane_en[0])) assert($stable(lane0_st));
       if (!$past(lane_en[1])) assert($stable(lane1_st));

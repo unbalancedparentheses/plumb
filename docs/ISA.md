@@ -144,17 +144,49 @@ When `ui_in[7] == 1`:
 - All lanes pause execution.
 - `ui_in[6]` = `cfg_sclk` (rising-edge sampled inside `clk`), `ui_in[5]` = `cfg_mosi`.
 - Every 32 rising edges of `cfg_sclk` commits a 32-bit MSB-first command:
-  - `0x1`: Write IMEM — `lane = w[25:24]`, `addr = w[21:16]`, `inst = w[15:0]`
-  - `0x2`: Set Lane Enable Mask — `lane_en = w[3:0]`
+  - `0x1`: Write IMEM — `lane = w[25:24]`, `addr = w[21:16]`, `inst = w[15:0]`. Also steps that lane's load-time checker and clears `lane_en[lane]` (see below).
+  - `0x2`: Set Lane Enable Mask — `lane_en = w[3:0] & allow`, where `allow[k]` is set only if lane `k`'s program passed the load-time checker and its PC is inside the program, or the debug override is on (see below)
   - `0x3`: Set Output Crossbar — `phys_out = w[19:16]`, `log_src = w[3:0]`
   - `0x4`: Set Input Crossbar — `log_in = w[19:16]`, `phys_src = w[3:0]`
   - `0x5`: Push Host RX Byte — `lane = w[25:24]`, `data = w[7:0]` (pushes into that lane's **4-deep circular hardware FIFO**; accepted in BOTH `cfg_mode == 1` AND non-halting live streaming mode when `stream_en == 1`!)
   - `0x6`: Soft-reset lane states & codec (preserves IMEM, FIFOs, and crossbar config)
-  - `0x7`: Select Readback Lane — `readback_lane = w[1:0]` (exposed on `uo_out[7:0]` while `cfg_mode == 1`)
+  - `0x7`: Select Readback Lane — `readback_lane = w[1:0]`; `w[2] = 0`: that lane's `HOST_TX` byte, `w[2] = 1`: its checker status byte (exposed on `uo_out[7:0]` while `cfg_mode == 1`)
   - `0x8`: Set Live Streaming Mode — `stream_en = w[0]` (default `0` on reset; when `1`, allows non-halting `0x5` Host RX FIFO pushes over `ui_in[6:5]` while `cfg_mode == 0` with zero lane stall and guaranteed IMEM/crossbar immutability!)
   - `0x9`: Configure the 10BASE-T transmit serializer — `en = w[0]`, `fcs = w[1]`, `src_mask = w[5:2]`, `tx_lane = w[7:6]`, `h1 = w[12:8]`, `h2 = w[17:13]` (see below; resets the serializer's frame state)
+  - `0xA`: Checker debug override — `bypass |= w[0]`. Sticky until `rst_n`; shown in every status readback.
 
 When `ui_in[7] == 0`, enabled lanes run cycle-for-cycle in lockstep with `clk` (and if `stream_en == 0`, the SPI bit counter stays reset at `0`).
+
+### Load-time program checker (`PlumbVerifier`, commands `0x1`, `0x2`, `0x7`, `0xA`)
+
+Each lane has a 21-bit checker register that watches the `0x1` writes to that lane's instruction
+memory and decides, one word per write, whether the program is **safe**
+(`Plumb.Spec.ProgramSafe`, decided by `Plumb.Spec.checkProgram`):
+
+1. the program was written in order, from address 0 (a write to address 0 starts a new program);
+2. it has 1 to 64 words, and none is a reserved encoding (`CODEC` command `0xF`, `WAITEVT` mode 3);
+3. every `JMP`/`DJNZ` target is inside the program;
+4. the last word is an unconditional `JMP` (`cond = 0`), so execution cannot fall off the end.
+
+A lane running a safe program, from any PC inside it, on any inputs, keeps its PC inside the
+program and never fetches a reserved word (`Plumb.Proofs.Verifier.safe_pc_in_bounds`).
+
+**Policy (strict by default).** `0x2` can set `lane_en[k]` only if lane `k`'s program is verified
+and its PC is inside the program; the other requested bits are dropped. Any `0x1` write to lane
+`k` clears `lane_en[k]`, so a lane is never running while its program changes, and it must be
+enabled again after the load. Soft reset (`0x6`) does not change the checker. The debug override
+`0xA` (`w[0] = 1`) makes every lane enable-able; it is sticky until `rst_n` and every status
+readback shows it (bit 6), so a host or test cannot hide that it was used. With the override off,
+the chip only ever runs checked programs (`Plumb.Proofs.Verifier.chip_runs_only_checked`,
+`rtl_runs_only_checked`).
+
+**Status readback.** After `0x7` with `w[2] = 1`, `uo_out` in configuration mode shows the selected
+lane's status `{verified, override, addr[5:0]}`. `addr` is the program's last address if verified;
+otherwise the offending word: the first out-of-order or reserved write, else the jump with the
+largest target (when it is past the end), else the last word (when it is not an unconditional
+`JMP`; `63` for an empty lane).
+
+Every shipped program passes (`make verify-asm` runs `checkProgram` on all of them).
 
 ### 10BASE-T transmit serializer (`PlumbEthTxStep`, command `0x9`)
 

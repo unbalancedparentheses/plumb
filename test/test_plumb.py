@@ -45,6 +45,8 @@ from rp2350_loader import (
     make_soft_reset_cmd,
     make_stream_en_cmd,
     make_eth_tx_cmd,
+    make_verify_override_cmd,
+    decode_status,
 )
 
 GOLDEN_BIN = ROOT / ".lake" / "build" / "bin" / "plumb-golden"
@@ -680,6 +682,8 @@ async def test_07_constrained_random_4lane_lockstep(dut):
                 else:
                     imm = rng.randint(0, 255)
                 inst = ((op & 0xF) << 12) | ((rd & 3) << 10) | ((rs & 3) << 8) | (imm & 0xFF)
+                if addr == 23:  # end in an unconditional JMP so the load-time checker accepts it
+                    inst = 0x9000 | (imm % 24)
                 await h.send_cmd(make_imem_cmd(lane, addr, inst))
 
         # Randomly permute input and output pin crossbars!
@@ -2267,6 +2271,7 @@ async def test_output_crossbar_all_routes(dut):
         for lane in range(4):
             program = ["SETOE 15, 15"]
             program.extend(f"SETPIN {(pattern >> (4 * lane)) & 15}, 15" for pattern in patterns)
+            program.append("halt: JMP halt")  # the load-time checker requires a final JMP
             for addr, word in enumerate(plumb_asm.assemble("\n".join(program))):
                 await h.send_cmd(make_imem_cmd(lane, addr, word))
         await h.send_cmd(make_lane_en_cmd(0xF))
@@ -2375,5 +2380,66 @@ async def test_20_eth_serializer_10mbps(dut):
             f"PASS test_20: {len(frame)}-byte frame + preamble at 10 Mbit/s, FCS {frame[-4:].hex()}, "
             f"edge gaps {gaps} cycles, TP_IDL high {idle_hi * 20} ns, driven cycles {lo}..{hi}, "
             f"pcap {pcap}")
+    finally:
+        h.close()
+
+
+@cocotb.test()
+async def test_21_onchip_load_checker(dut):
+    """The load-time checker (`PlumbVerifier`, `Plumb.Spec.checkProgram`) in strict mode: a good
+    program is verified and runs; programs with a jump past the end, a reserved word, or no final
+    `JMP` are rejected, read back the offending address, and their lanes stay idle even when the
+    host enables them. The debug override (`0xA`) then lets them run and shows in the readback."""
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    h = LockstepHarness(dut)
+    try:
+        await h.reset()
+
+        async def status(lane: int) -> dict:
+            await h.send_cmd(make_readback_lane_cmd(lane, status=True))
+            uo, _, _ = await h.step(1, 0x80, 0x00)
+            return decode_status(uo)
+
+        good = await h.load_pasm(0, "uart_tx.pasm")
+        bad = {
+            # SETPIN would drive uo_out[4]; the JMP target 9 is past the 3-word program.
+            1: (plumb_asm.assemble("SETOE 1, 1\nSETPIN 1, 1\nJMP 9"), 2),
+            # CODEC command 0xF is reserved.
+            2: ([plumb_asm.assemble("SETOE 15, 15")[0], 0xE00F, 0x9000], 1),
+            # Falls off the end: the last word is not an unconditional JMP.
+            3: (plumb_asm.assemble("SETOE 15, 15\nSETPIN 15, 15"), 1),
+        }
+        for lane, (words, _) in bad.items():
+            for addr, inst in enumerate(words):
+                await h.send_cmd(make_imem_cmd(lane, addr, inst))
+
+        st = await status(0)
+        assert st == {"verified": True, "override": False, "addr": len(good) - 1}, st
+        for lane, (_, addr) in bad.items():
+            st = await status(lane)
+            assert st == {"verified": False, "override": False, "addr": addr}, (lane, st)
+
+        # Strict mode: enabling all four lanes enables only the verified one.
+        await h.send_cmd(make_soft_reset_cmd())
+        await h.send_cmd(make_lane_en_cmd(0xF))
+        for _ in range(200):
+            uo, _, oe = await h.step(1, 0x00, 0x00)
+            assert (uo >> 4) & 1 == 0, "rejected lane 1 drove its pin"
+            assert oe == 0, "rejected lanes 2/3 enabled their outputs"
+        assert uo & 1 == 1, "verified lane 0 (uart_tx) is not idling high"
+
+        # Debug override: sticky, visible in every status readback, lets the lanes start.
+        await h.send_cmd(make_verify_override_cmd())
+        st = await status(3)
+        assert st == {"verified": False, "override": True, "addr": 1}, st
+        await h.send_cmd(make_soft_reset_cmd())
+        await h.send_cmd(make_lane_en_cmd(0xF))
+        seen_oe = 0
+        for _ in range(20):
+            _, _, oe = await h.step(1, 0x00, 0x00)
+            seen_oe |= oe
+        assert seen_oe & 0xF0 == 0xF0, f"override did not start lane 3 (uio_oe seen 0x{seen_oe:02x})"
+        dut._log.info("PASS test_21: good program verified and running; 3 bad programs rejected with "
+                      "their addresses, lanes idle; override visible and effective")
     finally:
         h.close()
