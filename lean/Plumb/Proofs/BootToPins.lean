@@ -13,7 +13,10 @@ and lane 0 at its loop head. This file closes the gap from the RTL's reset state
   between frames, those 64 cycles apply `applyHostCmd` with exactly `w` plus the `0x5` FIFO push,
   and change nothing else (`hostCmdEffect`). The proof is symbolic in `w`: two per-bit lemmas and
   a `bv_decide` that the shift register reassembles `w`.
-* **The load.** `uartTx_load`: from the reset state `{}`, the 17 frames of `uartTxLoadStream b`
+* **Any program.** `load_program` characterizes all four instruction memories and the rest of the
+  chip after loading up to 64 words into any lane. `rtl_load_program` lifts that state from reset
+  to `PlumbCore`. Each instruction takes 64 configuration cycles.
+* **The UART load.** `uartTx_load`: from the reset state `{}`, the 17 frames of `uartTxLoadStream b`
   (`uart_tx` into lane 0, `b` into FIFO 0, soft reset, lane enable `0b0001`; 1088 cycles) leave the
   chip with the program loaded, lane 0 enabled, `b` alone in FIFO 0, and everything else (all
   lanes, the codec, both crossbars, streaming) at reset. Lanes do not step in configuration mode.
@@ -241,6 +244,108 @@ noncomputable def streamEnCmd (en : Bool) : BitVec 32 := 0x8#4 ++ 0#27 ++ (if en
 noncomputable def loadProgramWords (lane : BitVec 2) (prog : List (BitVec 16)) : List (BitVec 32) :=
   prog.mapIdx (fun a inst => imemCmd lane (BitVec.ofNat 6 a) inst)
 
+/-- Address-by-address specification of a program load. A shorter reload keeps the old tail. -/
+def programImage (old : IMem) (prog : List (BitVec 16)) : IMem :=
+  Array.ofFn (fun i : Fin old.size => prog.getD i.val old[i.val])
+
+private theorem programImage_nil (old : IMem) : programImage old [] = old := by
+  simp [programImage]
+
+private theorem write_programImage (old : IMem) (prog : List (BitVec 16)) (word : BitVec 16)
+    (haddr : prog.length < 64) :
+    writeIMem (programImage old prog) (BitVec.ofNat 6 prog.length) word =
+      programImage old (prog ++ [word]) := by
+  have ha : (BitVec.ofNat 6 prog.length).toNat = prog.length :=
+    Nat.mod_eq_of_lt haddr
+  simp only [writeIMem, ha, programImage, Array.size_ofFn]
+  split <;> rename_i h
+  all_goals
+    apply Array.ext (by simp)
+    intro i hi hj
+    have hiOld : i < old.size := by simpa only [Array.size_ofFn] using hj
+    simp only [Array.getElem_set, Array.getElem_ofFn, List.getD_eq_getElem?_getD]
+    by_cases hlt : i < prog.length
+    · simp [List.getElem?_append_left hlt, Ne.symm (Nat.ne_of_lt hlt)]
+    · by_cases heq : i = prog.length
+      · subst i
+        simp_all
+      · have hend : (prog ++ [word]).length ≤ i := by simp; omega
+        simp [List.getElem?_eq_none (by omega : prog.length ≤ i), List.getElem?_eq_none hend,
+          Ne.symm heq]
+
+/-- Full state after the program's SPI frames. A nonempty load ends with SCLK high. -/
+def programLoaded (st : ChipState) (lane : BitVec 2) (prog : List (BitVec 16)) : ChipState :=
+  { st with
+    imem0 := if lane == 0#2 then programImage st.imem0 prog else st.imem0
+    imem1 := if lane == 1#2 then programImage st.imem1 prog else st.imem1
+    imem2 := if lane == 2#2 then programImage st.imem2 prog else st.imem2
+    imem3 := if lane == 3#2 then programImage st.imem3 prog else st.imem3
+    cfgPrevClk := st.cfgPrevClk || !prog.isEmpty }
+
+private theorem hostCmdEffect_imem (st : ChipState) (lane : BitVec 2) (addr : BitVec 6)
+    (word : BitVec 16) :
+    hostCmdEffect st (imemCmd lane addr word) =
+      { st with
+        imem0 := if lane == 0#2 then writeIMem st.imem0 addr word else st.imem0
+        imem1 := if lane == 1#2 then writeIMem st.imem1 addr word else st.imem1
+        imem2 := if lane == 2#2 then writeIMem st.imem2 addr word else st.imem2
+        imem3 := if lane == 3#2 then writeIMem st.imem3 addr word else st.imem3
+        cfgPrevClk := true, cfgShift := 0#32, cfgBitCnt := 0#5 } := by
+  let w := imemCmd lane addr word
+  have decode : BitVec.extractLsb' 28 4 w = 1#4 ∧ BitVec.extractLsb' 24 2 w = lane ∧
+      BitVec.extractLsb' 16 6 w = addr ∧ BitVec.extractLsb' 0 16 w = word := by
+    dsimp [w, imemCmd]; bv_decide
+  obtain ⟨hop, hl, ha, hw⟩ := decode
+  change hostCmdEffect st w = _
+  simp [hostCmdEffect, applyHostCmd, hop, hl, ha, hw, stepRxFifo_idle]
+
+private theorem loadProgram_fold (st : ChipState) (lane : BitVec 2) (prog : List (BitVec 16))
+    (hlen : prog.length ≤ 64) (hc : st.cfgBitCnt = 0#5) (hs : st.cfgShift = 0#32) :
+    (loadProgramWords lane prog).foldl hostCmdEffect st = programLoaded st lane prog := by
+  suffices h : ∀ rev : List (BitVec 16), rev.reverse.length ≤ 64 →
+      (loadProgramWords lane rev.reverse).foldl hostCmdEffect st = programLoaded st lane rev.reverse by
+    simpa using h prog.reverse (by simpa using hlen)
+  intro rev
+  induction rev with
+  | nil => simp [loadProgramWords, programLoaded, programImage_nil]
+  | cons word rest ih =>
+    rw [List.reverse_cons]
+    intro hfit
+    have ha : rest.reverse.length < 64 := by
+      simp only [List.length_append, List.length_singleton] at hfit
+      omega
+    simp only [loadProgramWords, List.mapIdx_concat, List.foldl_append, List.foldl_cons, List.foldl_nil]
+    rw [← loadProgramWords, ih (by omega), hostCmdEffect_imem]
+    have lanes : lane = 0#2 ∨ lane = 1#2 ∨ lane = 2#2 ∨ lane = 3#2 := by bv_decide
+    rcases lanes with rfl | rfl | rfl | rfl <;>
+      simp [programLoaded, hc, hs] <;> simpa using write_programImage _ _ word ha
+
+/-- Each instruction occupies one 64-cycle SPI frame. -/
+theorem loadProgram_cycles (lane : BitVec 2) (prog : List (BitVec 16)) :
+    ((loadProgramWords lane prog).flatMap frameIns).length = 64 * prog.length := by
+  simp [loadProgramWords, frameIns_length, List.map_const', Nat.mul_comm]
+
+/-- From any SPI frame boundary, the configuration pin sequence loads a program of up to 64
+    words into the selected lane, including a full 64-word image and the empty sequence. -/
+theorem load_program (st : ChipState) (lane : BitVec 2) (prog : List (BitVec 16))
+    (hlen : prog.length ≤ 64) (hc : st.cfgBitCnt = 0#5) (hs : st.cfgShift = 0#32) :
+    specRun st ((loadProgramWords lane prog).flatMap frameIns) = programLoaded st lane prog := by
+  rw [frames_step _ _ hc hs, loadProgram_fold st lane prog hlen hc hs]
+
+/-- The reset memory image is the same zero-padded ROM used by the firmware proofs. -/
+theorem programImage_reset (prog : List (BitVec 16)) :
+    programImage emptyIMem prog = Array.ofFn (fun i : Fin 64 => romOf prog (BitVec.ofNat 6 i.val)) := by
+  apply Array.ext (by simp [programImage, emptyIMem])
+  intro i hi hj
+  simp [programImage, emptyIMem, romOf]
+
+/-- From reset the RTL reaches the state corresponding to the specified program image. -/
+theorem rtl_load_program (lane : BitVec 2) (prog : List (BitVec 16)) (hlen : prog.length ≤ 64) :
+    Rel (programLoaded {} lane prog)
+      (rtlRun (initDesignState plumbDesign) ((loadProgramWords lane prog).flatMap frameIns)) := by
+  rw [← load_program {} lane prog hlen rfl rfl]
+  exact chip_refines _
+
 /-- **The words the host sends to start `uart_tx` on lane 0 with byte `b` queued**: the program
     (`load_program(0, uart_tx)`), the byte for FIFO 0, then `start_lanes(0b0001)` (soft reset,
     lane enable). -/
@@ -258,11 +363,11 @@ theorem uartTxLoadStream_length (b : BitVec 8) : (uartTxLoadStream b).length = 1
 /-- Instruction memory 0 with `uart_tx` loaded. -/
 noncomputable def uartTxImem : IMem := Array.ofFn (fun i : Fin 64 => romOf uartTx (BitVec.ofNat 6 i.val))
 
-set_option maxRecDepth 100000 in
 theorem load_program_state :
     (loadProgramWords 0#2 uartTx).foldl hostCmdEffect {} =
       { ({} : ChipState) with imem0 := uartTxImem, cfgPrevClk := true } := by
-  rfl
+  rw [loadProgram_fold _ _ _ (by decide) rfl rfl]
+  simp [programLoaded, programImage_reset, uartTxImem, show uartTx.isEmpty = false from rfl]
 
 theorem hostRxCmd_decode (l : BitVec 2) (b : BitVec 8) :
     BitVec.extractLsb' 28 4 (hostRxCmd l b) = 0x5#4 ∧ BitVec.extractLsb' 24 2 (hostRxCmd l b) = l ∧
