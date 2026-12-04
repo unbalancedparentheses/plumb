@@ -8,3 +8,4 @@ Works identically under:
 """
 
 from test_plumb import *  # noqa: F401, F403
+from test_blind_usb_pd import *  # noqa: F401, F403
