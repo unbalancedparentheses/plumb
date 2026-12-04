@@ -725,7 +725,7 @@ theorem rtl_uartTx_from_reset (b : BitVec 8) (run : Nat → BitVec 8 × BitVec 8
   rw [show uartTxFrameStart + t = (uartTxLoadStream b).length + (6 + t) by
     rw [uartTxLoadStream_length]; unfold uartTxFrameStart; omega, rtlOut_prefix, rtlOut_add]
   exact rtl_uartTx_frame b (fun k => run (k + 6)) (fun k => hrun _) _ _ (run_rel_N run _ _ hR 6)
-    (run_eth_off run hrun _ _ hR hoff 6) hs (by rw [hf]; exact hh) (by rw [hf]; exact hv) t ht
+    (Or.inl (run_eth_off run hrun _ _ hR hoff 6)) hs (by rw [hf]; exact hh) (by rw [hf]; exact hv) t ht
 
 /-- **The line while `uart_tx` boots, on the RTL's pin.** Same stream as `rtl_uartTx_from_reset`.
     On the first run-mode cycle (cycle 1088) `uo_out[0]` is 0, lane 0's reset output value, since

@@ -19,7 +19,7 @@ nix develop --command make fpga-ulx3s   # ULX3S ECP5-85F synthesis + P&R
 
 ## 1. Lean proofs (50 theorems, no `sorry`)
 
-[`lean/Plumb/Proofs/AxiomAudit.lean`](../lean/Plumb/Proofs/AxiomAudit.lean) prints the axioms each theorem depends on; none depends on `sorryAx`. Theorems proved with `bv_decide` also depend on `Lean.ofReduceBool` (Lean's compiled SAT-certificate checker); `make check-sorry` prints how many: 2 of 159 headline theorems, `usb_crc16_universal_residue` and `eth_crc32_universal_residue` in `CodecProofs.lean` (universal CRC residues over all 2^16 / 2^32 remainders, spec-level and off the RTL path). Every other theorem, including `chip_refines` / `chip_outputs_refine`, every `rtl_*` theorem and the boot path from reset, the firmware waveforms, the SWD host and `asm_encode_decode`, depends only on `propext`, `Classical.choice` and `Quot.sound`: the bit-vector steps are proved bit by bit by the kernel (`bv_bits` / `bv_bits_all` / `bv_bits_goal` in `Plumb.Proofs.BitLemmas`, `bv_omega`, `decide`); the 10BASE-T serializer's block refinement (`EthTxProofs`) is definitional, its RTL written in the shape of its spec. The firmware theorems are about small reference programs in `FirmwareProofs.lean`, not the programs in `firmware/programs/`.
+[`lean/Plumb/Proofs/AxiomAudit.lean`](../lean/Plumb/Proofs/AxiomAudit.lean) prints the axioms each theorem depends on; none depends on `sorryAx`. Theorems proved with `bv_decide` also depend on `Lean.ofReduceBool` (Lean's compiled SAT-certificate checker); `make check-sorry` prints how many: 2 of 172 headline theorems, `usb_crc16_universal_residue` and `eth_crc32_universal_residue` in `CodecProofs.lean` (universal CRC residues over all 2^16 / 2^32 remainders, spec-level and off the RTL path). Every other theorem, including `chip_refines` / `chip_outputs_refine`, every `rtl_*` theorem and the boot path from reset, the firmware waveforms, the SWD host and `asm_encode_decode`, depends only on `propext`, `Classical.choice` and `Quot.sound`: the bit-vector steps are proved bit by bit by the kernel (`bv_bits` / `bv_bits_all` / `bv_bits_goal` in `Plumb.Proofs.BitLemmas`, `bv_omega`, `decide`); the 10BASE-T serializer's block refinement (`EthTxProofs`) is definitional, its RTL written in the shape of its spec. The firmware theorems are about small reference programs in `FirmwareProofs.lean`, not the programs in `firmware/programs/`.
 
 | Module | Theorem | Guarantee |
 | --- | --- | --- |
@@ -133,13 +133,25 @@ every lane but feeds none.
   pushes are allowed. During configuration mode all lanes are paused and the host may rewrite
   instruction memories and enables, change crossbars or soft-reset every lane. Those cycles are not
   covered, so the RTL theorems state isolation from the end of an arbitrary prefix onwards.
-- The RTL theorems about pins (`rtl_uo_eq` and the firmware frames built on it, `rtl_pins`, the
-  lane-isolation theorems, `rtl_checkTx_sound`) assume the 10BASE-T serializer is disabled
-  (`ethOffReg` / `ethOffAfter`: its enable bit is 0, the reset value). Only command `0x9` in
-  configuration mode sets it, and in run mode it stays as it is (`ethTxNext_off`); the boot
-  theorems prove it from reset (`uartTx_load_eth`). With it enabled, one lane's TX pins carry
-  frames built from the lanes in its source mask, which is the point of the serializer and not
-  lane isolation.
+- The 10BASE-T serializer may be enabled. The serializer never feeds back into the chip
+  (`chipRunEth_chip`), so the RTL lane registers are those of `stepChip` with no hypothesis about
+  it. On the pins, `rtl_pin_eth` says exactly what each RTL output pin carries on every run-mode
+  cycle: the serializer's TX+ / TX- (output enable set) when the serializer owns its logical
+  source (`ethOwns`: active, and the source is output 0 or 1 of its TX lane), and otherwise the
+  spec chip's pin. The lane-isolation theorems and the firmware frames therefore only assume the
+  serializer cannot take the pins they are about: `ethFree` per pin (`rtl_lane_noninterference`,
+  `rtl_lane_isolated_without_shared`, `rtl_pin_free`) or `ethSparesLane0` (the serializer is off
+  or transmits on another lane: `rtl_uartTx_frame`, `rtl_spiMaster_frame`, `rtl_ws2812Tx_frame`,
+  `rtl_checkTx_sound`). Its configuration cannot change in run mode (`chipRunEth_cfg`,
+  `run_eth_cfg`). `rtl_pins` and `rtl_uo_eq` keep the stronger "disabled" hypothesis because they
+  state whole-port equality with `chipOutputs`.
+- **10BASE-T bit timing** is proved on the RTL's pins (`rtl_eth_bit_cell`, `rtl_eth_bit_10M`):
+  from the start of any preamble, data or FCS bit, every pin routed from TX+ carries `~b` for
+  `h1` cycles and then `b` for `h2` cycles (TX- the complement, `uio_oe` set), whatever the
+  inputs, and the block is then at the start of the next bit or in TP_IDL (`bit_cell`); with the
+  shipped `h1 = 3, h2 = 2` a bit is 5 cycles, 100 ns at 50 MHz. A frame starts on a bit boundary
+  with the preamble byte `0x55` (`start_bitStart`). The byte order, CRC and end of frame are
+  checked by simulation (`test_20`), not proved.
 - The two-run theorems assume the event bus and the codec response agree on the cycles where lane `i`
   reads them. That is the honest boundary: `WAITEVT` mode 0 waits on other lanes by design, and the
   codec response depends on the shared codec state, which other lanes' `CODEC`s change.

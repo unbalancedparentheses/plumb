@@ -4,6 +4,23 @@
 
 ---
 
+## [Unreleased] — 2026-12-04 — Serializer proofs with the serializer enabled
+
+- **Pins with the serializer on** (`EthTxPins`, `RtlEthTx`). `rtl_pin_eth`: on every run-mode
+  cycle each RTL output pin is either the spec chip's pin or, when the serializer owns its
+  logical source, its TX+ / TX- with the output enable set. The serializer never feeds back
+  (`chipRunEth_chip`) and its configuration is constant in run mode (`chipRunEth_cfg`).
+- **Hypothesis lifted.** `rtl_lane_noninterference` / `rtl_lane_isolated_without_shared` now
+  only need the serializer unable to take the pin (`ethFree`); the RTL UART / SPI / WS2812B
+  frames and `rtl_checkTx_sound` only need it not to transmit on lane 0 (`ethSparesLane0`).
+- **10 Mbit/s proved** (`EthTxTiming`, `RtlEthTx`). `bit_cell`: from the start of a bit, TX+ is
+  `~b` for `h1` cycles and `b` for `h2`, for any lane inputs, then the next bit or TP_IDL;
+  `rtl_eth_bit_cell` / `rtl_eth_bit_10M` lift it to the RTL's pins (5 cycles, 100 ns at 50 MHz).
+- All kernel-checked: `make check-sorry` reports 2 of 172 headline theorems on `bv_decide` (the
+  two universal CRC residues). LambdaHDL's verified `manchesterTx` (one cycle per half-bit) was
+  not used: the serializer needs 3/2-cycle half-bits, preamble, CRC and TP_IDL around it, and
+  its proof here is already definitional.
+
 ## [Unreleased] — 2026-12-04 — 10BASE-T at line rate: hardware TX serializer
 
 The firmware-only Ethernet transmitter runs at 1 Mbit/s: a lane cannot toggle a pin every 2.5

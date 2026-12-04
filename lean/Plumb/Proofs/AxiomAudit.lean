@@ -17,6 +17,7 @@ import Plumb.Proofs.StretchProofs
 import Plumb.Proofs.ExactTiming
 import Plumb.Proofs.LaneIsolation
 import Plumb.Proofs.RtlLaneIsolation
+import Plumb.Proofs.RtlEthTx
 import Plumb.Timing.Results
 import Plumb.Timing.Chip
 
@@ -138,6 +139,20 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.EthTx.eth_child
 #print axioms Plumb.Proofs.EthTx.ethTxNext_off
 #print axioms Plumb.Proofs.EthTx.chipOutputsEth_off
+-- 10BASE-T serializer behaviour, enabled (EthTxTiming, EthTxPins, RtlEthTx)
+#print axioms Plumb.Proofs.EthTx.ethTxStep_run
+#print axioms Plumb.Proofs.EthTx.bit_cell
+#print axioms Plumb.Proofs.EthTx.bit_cell_10M
+#print axioms Plumb.Proofs.EthTx.start_bitStart
+#print axioms Plumb.Proofs.EthTx.chipRunEth_chip
+#print axioms Plumb.Proofs.EthTx.chipRunEth_eth
+#print axioms Plumb.Proofs.EthTx.pin_eth
+#print axioms Plumb.Proofs.RtlEth.rtl_pins_eth
+#print axioms Plumb.Proofs.RtlEth.rtl_pin_eth
+#print axioms Plumb.Proofs.RtlEth.rtl_pin_free
+#print axioms Plumb.Proofs.RtlEth.rtl_eth_bit_cell
+#print axioms Plumb.Proofs.RtlEth.rtl_eth_bit_10M
+#print axioms Plumb.Proofs.RtlFirmware.rtl_uo_lane0_bit
 #print axioms Plumb.Proofs.Chip.chip_refines
 #print axioms Plumb.Proofs.Chip.chip_outputs_refine
 -- Firmware to the RTL's pins (whole-chip refinement composed with the chip-level firmware proofs)
