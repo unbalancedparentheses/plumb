@@ -177,6 +177,11 @@ CHECKS += [
            r"Data: 02$", r"Parity OK", r"Data: fa$", r"Parity OK"], "data", 4000,
           annotations="ps2=word:parity-ok:parity-err", forbid=[r"(?i)parity err"],
           note="device clock 12.5 kHz (40 us low / 40 us high); host-to-device bytes decoded too"),
+    Check("AM2302/DHT22 host (open drain, sensor modelled)", "test_census_am230x", {"sda": sig("uio0")},
+          "am230x:sda=p.sda", [r"Start", r"Response", r"Humidity: 65.2 %", r"Temperature: -10.1 °C",
+                                r"Checksum: OK", r"End"], "sda", 1500,
+          annotations="am230x=humidity:temperature:checksum:start:response:end", forbid=[r"not OK"],
+          note="start signal 1.004 ms; bits sampled 40 us after the rising edge"),
 ]
 
 
