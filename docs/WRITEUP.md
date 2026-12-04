@@ -114,7 +114,8 @@ means lockstep simulation against the Lean model plus an independent decoder (Se
 | I2C master, open drain, 100 kHz (400 kHz by changing two words) | 1 | 35 | Proved for every SCL rate; tested at both |
 | WS2812B LEDs, datasheet timing, frames of any length | 1 | 27 | Proved; tested |
 | Low-speed USB 1.1 HID keyboard (stretch goal) | 2 (RX + TX) | 37 + 64 | Tested; codec steps proved |
-| Ethernet frames, Manchester at 1 Mbit/s (not yet 10BASE-T speed), payload streamed from host | 2 (TX + FCS) | 52 + 49 | Tested; CRC-32 residue proved |
+| Ethernet TX at the 10BASE-T line rate (10 Mbit/s) through the hardware serializer | 1 | 39 | Tested (decoded from pin edges, FCS checked, opens in Wireshark); serializer RTL in `chip_refines` |
+| Ethernet frames, Manchester at 1 Mbit/s in lane firmware, payload streamed from host | 2 (TX + FCS) | 52 + 49 | Tested; CRC-32 residue proved |
 | Manchester Ethernet RX at 1 Mbit/s with CRC check, bridged to another lane | 2 | 44 + 10 | Tested |
 | CAN 2.0A, open drain, 500 kbit/s, bit-stuffing, ACK slot read back | 1 | 61 | Tested |
 | Dallas 1-Wire master, standard speed | 1 | 38 | Tested |
@@ -129,15 +130,21 @@ Notes on the two stretch goals:
   host. It has not yet enumerated on a real PC. Its bit period was 24 cycles, which is
   1.5 Mbit/s only at a 36 MHz clock; it is now 33 cycles (1.515 Mbit/s at 50 MHz, within USB's
   ±1.5%), and the simulated host checks every transition lands on the bit grid. Real enumeration also needs descriptors and addressing, which will come from the host.
-- **Ethernet: not yet at 10BASE-T speed.** The transmitter builds correct Ethernet II + IPv4 + UDP
-  frames, Manchester-coded with a hardware CRC-32 FCS, with the payload streamed by the host
-  while the lanes run; the decoded frames open in Wireshark with a valid FCS
-  ([`plumb_10baset_stream_janestreet.pcap`](./captures/plumb_10baset_stream_janestreet.pcap)).
-  But it spends 25 cycles per half-bit, which at 50 MHz is 1 Mbit/s. 10BASE-T needs 50 ns
+- **Ethernet: 10BASE-T line rate through a hardware serializer.** 10BASE-T needs 50 ns
   half-bits, 2.5 cycles at 50 MHz, which a one-instruction-per-cycle bit loop cannot reach. A
-  real network card therefore cannot receive it. Reaching 10 Mbit/s needs a hardware serializer
-  in the codec. Earlier versions of this repository described the transmitter as 10 Mbit/s;
-  that was wrong by a factor of ten.
+  small serializer (`PlumbEthTxStep`, SPI command `0x9`, 83 flip-flops, 0.8% of the tile) takes
+  bytes from a lane's ordinary `HOST_TX`, adds preamble and SFD, Manchester-codes at half-bits of
+  3 and 2 cycles (exactly 100 ns per bit at 50 MHz; bit-boundary edges 10 ns early, mid-bit edges
+  exactly periodic), appends the CRC-32 FCS, TP_IDL and the inter-frame gap, and drives one
+  lane's TX+/TX- while the frame is on the wire. `eth_10m_serializer_tx.pasm` feeds it one byte
+  every 40 cycles; `test_20` decodes the frame from the pin edges with an independent decoder,
+  checks the FCS and every bit period, and the frame opens in Wireshark with a good FCS. The
+  host SPI stream (one byte per 64 cycles at most) cannot keep up with 10 Mbit/s, so line-rate
+  payloads come from lane programs. Receive stays at 1 Mbit/s in lane firmware. The older
+  firmware-only transmitter (Ethernet II + IPv4 + UDP, payload streamed by the host,
+  [`plumb_10baset_stream_janestreet.pcap`](./captures/plumb_10baset_stream_janestreet.pcap))
+  still runs at 1 Mbit/s. Earlier versions of this repository described that transmitter as
+  10 Mbit/s; that was wrong by a factor of ten.
 
 Real-world timing. The I2C, WS2812B, CAN and 1-Wire programs run at the rates real devices
 expect at the 50 MHz design clock, and sigrok's own decoders read them from the test captures
@@ -207,8 +214,12 @@ stuff bit leaves the CRC unchanged; with stuffing disabled it is never raised.
 
 **Whole chip.** `chip_refines` and `chip_outputs_refine` (`ChipRefinement.lean`): from reset,
 for any stream of inputs with `rst_n` high, the `PlumbCore` RTL's state is related to the
-whole-chip model `stepChip`, and its `uo_out`, `uio_out` and `uio_oe` equal the model's on every
-cycle. Proving it found no mismatch.
+whole-chip model `stepChipEth` (`stepChip` plus the 10BASE-T serializer register), and its
+`uo_out`, `uio_out` and `uio_oe` equal the model's (`chipOutputsEth`) on every cycle. The
+serializer only reads chip state, so `(stepChipEth S ..).chip = stepChip S.chip ..` by
+definition, and with the serializer disabled (its reset state) the pins are exactly
+`chipOutputs`; the RTL firmware and lane-isolation theorems carry that hypothesis, and the boot
+theorems prove it from reset. Proving it found no mismatch.
 
 **Shipped firmware.** The programs in `firmware/programs/` are defined in Lean, and
 `make verify-asm` checks the `.pasm` files assemble to exactly those words. For every byte

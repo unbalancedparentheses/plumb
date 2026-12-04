@@ -19,7 +19,7 @@ nix develop --command make fpga-ulx3s   # ULX3S ECP5-85F synthesis + P&R
 
 ## 1. Lean proofs (50 theorems, no `sorry`)
 
-[`lean/Plumb/Proofs/AxiomAudit.lean`](../lean/Plumb/Proofs/AxiomAudit.lean) prints the axioms each theorem depends on; none depends on `sorryAx`. Theorems proved with `bv_decide` also depend on `Lean.ofReduceBool` (Lean's compiled SAT-certificate checker); `make check-sorry` prints how many: 2 of 153 headline theorems, `usb_crc16_universal_residue` and `eth_crc32_universal_residue` in `CodecProofs.lean` (universal CRC residues over all 2^16 / 2^32 remainders, spec-level and off the RTL path). Every other theorem, including `chip_refines` / `chip_outputs_refine`, every `rtl_*` theorem and the boot path from reset, the firmware waveforms, the SWD host and `asm_encode_decode`, depends only on `propext`, `Classical.choice` and `Quot.sound`: the bit-vector steps are proved bit by bit by the kernel (`bv_bits` / `bv_bits_all` / `bv_bits_goal` in `Plumb.Proofs.BitLemmas`, `bv_omega`, `decide`). The firmware theorems are about small reference programs in `FirmwareProofs.lean`, not the programs in `firmware/programs/`.
+[`lean/Plumb/Proofs/AxiomAudit.lean`](../lean/Plumb/Proofs/AxiomAudit.lean) prints the axioms each theorem depends on; none depends on `sorryAx`. Theorems proved with `bv_decide` also depend on `Lean.ofReduceBool` (Lean's compiled SAT-certificate checker); `make check-sorry` prints how many: 2 of 153 headline theorems, `usb_crc16_universal_residue` and `eth_crc32_universal_residue` in `CodecProofs.lean` (universal CRC residues over all 2^16 / 2^32 remainders, spec-level and off the RTL path). Every other theorem, including `chip_refines` / `chip_outputs_refine`, every `rtl_*` theorem and the boot path from reset, the firmware waveforms, the SWD host and `asm_encode_decode`, depends only on `propext`, `Classical.choice` and `Quot.sound`: the bit-vector steps are proved bit by bit by the kernel (`bv_bits` / `bv_bits_all` / `bv_bits_goal` in `Plumb.Proofs.BitLemmas`, `bv_omega`, `decide`); the 10BASE-T serializer's block refinement (`EthTxProofs`) is definitional, its RTL written in the shape of its spec. The firmware theorems are about small reference programs in `FirmwareProofs.lean`, not the programs in `firmware/programs/`.
 
 | Module | Theorem | Guarantee |
 | --- | --- | --- |
@@ -133,6 +133,13 @@ every lane but feeds none.
   pushes are allowed. During configuration mode all lanes are paused and the host may rewrite
   instruction memories and enables, change crossbars or soft-reset every lane. Those cycles are not
   covered, so the RTL theorems state isolation from the end of an arbitrary prefix onwards.
+- The RTL theorems about pins (`rtl_uo_eq` and the firmware frames built on it, `rtl_pins`, the
+  lane-isolation theorems, `rtl_checkTx_sound`) assume the 10BASE-T serializer is disabled
+  (`ethOffReg` / `ethOffAfter`: its enable bit is 0, the reset value). Only command `0x9` in
+  configuration mode sets it, and in run mode it stays as it is (`ethTxNext_off`); the boot
+  theorems prove it from reset (`uartTx_load_eth`). With it enabled, one lane's TX pins carry
+  frames built from the lanes in its source mask, which is the point of the serializer and not
+  lane isolation.
 - The two-run theorems assume the event bus and the codec response agree on the cycles where lane `i`
   reads them. That is the honest boundary: `WAITEVT` mode 0 waits on other lanes by design, and the
   codec response depends on the shared codec state, which other lanes' `CODEC`s change.
