@@ -1,0 +1,26 @@
+# nix develop --command ./test/run_routed_equiv.sh --mutants
+# 2026-12-04; src/ identical to cb02e83; Yosys 0.71, Icarus Verilog 13.0
+# netlist: release layout-cb02e83, tt_um_plumb.v.gz (sha256 c3b220a7...)
+# shared 32-core machine at load ~70, so wall times are pessimistic
+=== Routed netlist: 112054 cell instances ===
+=== [1/3] Liberty functional models === PDK Verilog/UDP models (every used cell) ===
+CELLCHECK PASS: 2377 vectors over all used cell types
+=== [2/3] Yosys equivalence: src/*.sv === routed netlist ===
+  register bits: src 4788, routed netlist 4784 (after merging duplicated flops)
+  (a) reset lemma: Of those cells 4809 are proven and 0 are unproven
+  (b) induction:   Of those cells 4808 are proven and 0 are unproven
+PASS: src/*.sv === routed netlist, 0 unproven points (273s)
+=== [3/3] Negative control: single-gate mutants of the routed netlist must FAIL ===
+  KILLED: nand2-to-nor2: instance _57550_ (#900 sg13cmos5l_nand2_1, netlist line 184485)
+          (a) reset lemma: Of those cells 4809 are proven and 0 are unproven; (b) induction: Of those cells 4807 are proven and 1 are unproven (508s)
+  KILLED: a21oi-to-o21ai: instance _58148_ (#640 sg13cmos5l_a21oi_1, netlist line 186654)
+          (a) reset lemma: Of those cells 4809 are proven and 0 are unproven; (b) induction: Of those cells 4799 are proven and 9 are unproven (530s)
+  KILLED: mux2-swap-data: instance _52819_ (#200 sg13cmos5l_mux2_1, netlist line 168404)
+          (a) reset lemma: Of those cells 4809 are proven and 0 are unproven; (b) induction: Of those cells 4503 are proven and 305 are unproven (239s)
+  KILLED: nand3-to-nor3: instance _47385_ (#3000 sg13cmos5l_nand3_1, netlist line 148996)
+          (a) reset lemma: Of those cells 4808 are proven and 1 are unproven; (b) induction: not reached (26s)
+PASS: every planted single-gate mutant is rejected
+
+real	13m24.695s
+user	26m54.127s
+sys	0m7.225s

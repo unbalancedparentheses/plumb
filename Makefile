@@ -1,4 +1,4 @@
-.PHONY: sigrok-check mutants all lean emit sync-src smoke verify-asm timing-check check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat formal synth-ihp verify-playground submission-check fpga-ulx3s fpga-tn20k clean
+.PHONY: sigrok-check mutants all lean emit sync-src smoke verify-asm timing-check check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat routed-equiv routed-equiv-mutants formal synth-ihp verify-playground submission-check fpga-ulx3s fpga-tn20k clean
 
 all: lean emit sync-src smoke verify-asm timing-check check-sorry test test-icarus fuzz-100k yosys-sat gate-sim formal
 
@@ -63,6 +63,12 @@ waveforms:
 
 yosys-sat:
 	./test/run_yosys_checks.sh
+
+routed-equiv:
+	./test/run_routed_equiv.sh
+
+routed-equiv-mutants:
+	./test/run_routed_equiv.sh --mutants
 
 gate-sim: yosys-sat
 	$(MAKE) -C test -f Makefile.gate
