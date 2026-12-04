@@ -236,6 +236,13 @@ CHECKS += [
           [r"^spi-1: D0$", r"^spi-1: 58$", r"^spi-1: 74$", r"^spi-1: 27$", r"^spi-1: 75$", r"^spi-1: A0$",
            r"^spi-1: F4$", r"^spi-1: 27$", r"^spi-1: A0$"], "sdio", 10, annotations="spi=mosi-data",
           note="SCK 5 MHz (10 cycles); SDIO carries both directions, decoded as one data line"),
+    Check("RC servo PWM, channel 0 (1.0 ms pulse, 50 Hz)", "test_census_servo_pwm", {"d": sig("uo0")},
+          "pwm:data=p.d", [r"^pwm-1: 5\.000000%$", r"^pwm-1: 20\.0 ms$"], "d", 25_000, corrupt_offset=0,
+          annotations="pwm=duty-cycle:period",
+          note="frame 20.000 ms (1,000,000 cycles); width 1.000 ms + 4 us x v"),
+    Check("RC servo PWM, channel 2 (2.0 ms pulse, 50 Hz)", "test_census_servo_pwm", {"d": sig("uo2")},
+          "pwm:data=p.d", [r"^pwm-1: 10\.000000%$", r"^pwm-1: 20\.0 ms$"], "d", 25_000, corrupt_offset=0,
+          annotations="pwm=duty-cycle:period"),
 ]
 
 
