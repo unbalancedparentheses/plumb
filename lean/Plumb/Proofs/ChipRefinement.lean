@@ -7,6 +7,8 @@ import Plumb.Proofs.CodecProofs
 import Plumb.Proofs.FifoProofs
 import Plumb.Proofs.LaneProofs
 import Plumb.Proofs.SystemProofs
+import Plumb.Spec.SystemEth
+import Plumb.Proofs.EthTxProofs
 
 namespace Plumb.Proofs.Chip
 
@@ -220,13 +222,13 @@ def subPass (m : ModState) (E : HEnv) : HEnv :=
         | some cm =>
           let childIn := sub.inWires.foldl (fun (cenv : HEnv) (iw : SubInputWire) =>
             cenv.setVal (t := iw.ty) iw.portName (iw.expr.eval acc.2)) HEnv.empty
-          let r := stepModule 6 plumbDesign.findModule cm (m.getChild sub.instName) childIn
+          let r := stepModule 7 plumbDesign.findModule cm (m.getChild sub.instName) childIn
           (acc.1 ++ [(sub.instName, r.1)], sub.outPorts.foldl (fun (e : HEnv) (op : PortDecl) =>
             e.setVal (t := op.ty) (sub.instName ++ "_" ++ op.name) (r.2.lookup op.ty op.name)) acc.2)
         | none => acc) ([], E)).2
 
 theorem coreR_eq (m : ModState) (inEnv : HEnv) :
-    readEnvOf 7 plumbDesign.findModule plumbCoreMod m inEnv =
+    readEnvOf 8 plumbDesign.findModule plumbCoreMod m inEnv =
       wiresPass (subPass m (memPass m (wiresPass (inPass m inEnv)))) := rfl
 
 /-! ### Environment lookup lemmas (used as pre-rewrites so unselected values are never visited) -/
@@ -263,6 +265,7 @@ theorem find_codec : plumbDesign.findModule "PlumbCodecStep" = some plumbCodecSt
 theorem find_fifo : plumbDesign.findModule "PlumbRxFifo" = some plumbRxFifoMod := rfl
 theorem find_pin : plumbDesign.findModule "PlumbPinXbar" = some plumbPinXbarMod := rfl
 theorem find_evt : plumbDesign.findModule "PlumbEventXbar" = some plumbEventXbarMod := rfl
+theorem find_eth : plumbDesign.findModule "PlumbEthTxStep" = some plumbEthTxStepMod := rfl
 
 /-- Resolve lookups through `setVal` chains; values that are not selected are never visited. -/
 macro "lookup_simp" : tactic => `(tactic|
@@ -271,7 +274,8 @@ macro "lookup_simp" : tactic => `(tactic|
     HExpr.eval, HExpr.bitRef, HExpr.bvRef, HExpr.priorityMux, List.foldr, HExpr.mux4,
     Complement.complement, HAnd.hAnd, HOr.hOr, AndOp.and, OrOp.or, laneRegExpr, setSel64Expr,
     lane_child, codec_child_next, codec_child_resp, fifo_child_next, fifo_child_head,
-    fifo_child_valid, pinxbar_child, evtxbar_child])
+    fifo_child_valid, pinxbar_child, evtxbar_child, Plumb.Proofs.EthTx.eth_child,
+    Plumb.Proofs.EthTx.ethOverrideExpr_eval, Plumb.Proofs.EthTx.ethTxPairExpr_eval])
 
 macro "wires_simp" : tactic => `(tactic|
   (simp only [wiresPass, plumbCoreMod, List.foldl, HEnv.setVal]; lookup_simp))
@@ -317,12 +321,16 @@ theorem W_en3 : (wiresPass E).bits "en3" =
 theorem W_phys_in : (wiresPass E).bvs 16 "phys_in" = (E.bvs 8 "uio_in" ++ E.bvs 8 "ui_in") := by
   wires_simp
 theorem W_all_out : (wiresPass E).bvs 16 "all_out" =
-    ((BitVec.extractLsb' 38 4 (E.bvs 72 "lane3_st") ++ BitVec.extractLsb' 38 4 (E.bvs 72 "lane2_st")) ++
-     (BitVec.extractLsb' 38 4 (E.bvs 72 "lane1_st") ++ BitVec.extractLsb' 38 4 (E.bvs 72 "lane0_st"))) := by
+    ethOverride (E.bvs 83 "eth_st")
+      ((BitVec.extractLsb' 38 4 (E.bvs 72 "lane3_st") ++ BitVec.extractLsb' 38 4 (E.bvs 72 "lane2_st")) ++
+       (BitVec.extractLsb' 38 4 (E.bvs 72 "lane1_st") ++ BitVec.extractLsb' 38 4 (E.bvs 72 "lane0_st")))
+      (ethTxPair (E.bvs 83 "eth_st")) := by
   wires_simp
 theorem W_all_oe : (wiresPass E).bvs 16 "all_oe" =
-    ((BitVec.extractLsb' 42 4 (E.bvs 72 "lane3_st") ++ BitVec.extractLsb' 42 4 (E.bvs 72 "lane2_st")) ++
-     (BitVec.extractLsb' 42 4 (E.bvs 72 "lane1_st") ++ BitVec.extractLsb' 42 4 (E.bvs 72 "lane0_st"))) := by
+    ethOverride (E.bvs 83 "eth_st")
+      ((BitVec.extractLsb' 42 4 (E.bvs 72 "lane3_st") ++ BitVec.extractLsb' 42 4 (E.bvs 72 "lane2_st")) ++
+       (BitVec.extractLsb' 42 4 (E.bvs 72 "lane1_st") ++ BitVec.extractLsb' 42 4 (E.bvs 72 "lane0_st")))
+      3#2 := by
   wires_simp
 
 /-- Names the wire layer binds. -/
@@ -406,7 +414,7 @@ def subG (m : ModState) (acc : HEnv) (sub : SubModInst) : HEnv :=
   | some cm =>
     let childIn := sub.inWires.foldl (fun (cenv : HEnv) (iw : SubInputWire) =>
       cenv.setVal (t := iw.ty) iw.portName (iw.expr.eval acc)) HEnv.empty
-    let r := stepModule 6 plumbDesign.findModule cm (m.getChild sub.instName) childIn
+    let r := stepModule 7 plumbDesign.findModule cm (m.getChild sub.instName) childIn
     sub.outPorts.foldl (fun (e : HEnv) (op : PortDecl) =>
       e.setVal (t := op.ty) (sub.instName ++ "_" ++ op.name) (r.2.lookup op.ty op.name)) acc
   | none => acc
@@ -433,7 +441,7 @@ def subI (i : Nat) : SubModInst := plumbCoreMod.submods.getD i default
 
 theorem submods_eq : plumbCoreMod.submods =
     [subI 0, subI 1, subI 2, subI 3, subI 4, subI 5, subI 6, subI 7, subI 8, subI 9, subI 10, subI 11,
-     subI 12] := rfl
+     subI 12, subI 13] := rfl
 
 theorem setVal_bvs_pass {t : HType} (e : HEnv) (n k : String) (v : t.denote) (w : Nat) (h : k ≠ n) :
     (e.setVal n v).bvs w k = e.bvs w k := by
@@ -546,7 +554,7 @@ end CodecDefs
 
 macro "inst_simp" : tactic => `(tactic|
   (simp only [subG, subI, plumbCoreMod, List.getD_cons_zero, List.getD_cons_succ, find_lane, find_codec,
-     find_fifo, find_pin, find_evt, List.foldl, HEnv.setVal]
+     find_fifo, find_pin, find_evt, find_eth, List.foldl, HEnv.setVal]
    lookup_simp
    try rfl))
 
@@ -562,7 +570,7 @@ theorem G_evt_xbar : (subG m E (subI 1)).bvs 4 "u_evt_xbar_out" =
 
 macro "inst_simp2" : tactic => `(tactic|
   (simp only [subG, subI, plumbCoreMod, List.getD_cons_zero, List.getD_cons_succ, find_lane, find_codec,
-     find_fifo, find_pin, find_evt, List.foldl, HEnv.setVal]
+     find_fifo, find_pin, find_evt, find_eth, List.foldl, HEnv.setVal]
    lookup_simp
    try simp only [cres, cq0, cq1, cq2, cq3, creq, hpop, regSel, fres]
    try rfl))
@@ -656,6 +664,20 @@ theorem P12_bvs (w : Nat) (k : String) (h : k ∉ ["u_oe_xbar_out"]) : (subG m E
   subG_bvs_pass _ _ _ _ _ (by rw [show outNames (subI 12) = ["u_oe_xbar_out"] from rfl]; exact h)
 theorem P12_bits (k : String) : (subG m E (subI 12)).bits k = E.bits k := subG_bits_pass _ _ _ _ rfl
 
+theorem P13_bvs (w : Nat) (k : String) (h : k ∉ ["u_eth_next_state"]) : (subG m E (subI 13)).bvs w k = E.bvs w k :=
+  subG_bvs_pass _ _ _ _ _ (by rw [show outNames (subI 13) = ["u_eth_next_state"] from rfl]; exact h)
+theorem P13_bits (k : String) : (subG m E (subI 13)).bits k = E.bits k := subG_bits_pass _ _ _ _ rfl
+
+theorem G_eth : (subG m E (subI 13)).bvs 83 "u_eth_next_state" =
+    ethTxStep (E.bvs 83 "eth_st") (!E.bits "cfg_mode")
+      (E.bits "cfg_commit" && E.bvs 4 "cfg_opcode" == 9#4)
+      (BitVec.extractLsb' 0 18 (E.bvs 32 "cfg_next_w")) (E.bits "soft_rst") (E.bvs 4 "lane_en")
+      ((BitVec.extractLsb' 71 1 (E.bvs 72 "lane3_st") ++ BitVec.extractLsb' 71 1 (E.bvs 72 "lane2_st")) ++
+       (BitVec.extractLsb' 71 1 (E.bvs 72 "lane1_st") ++ BitVec.extractLsb' 71 1 (E.bvs 72 "lane0_st")))
+      (BitVec.extractLsb' 63 8 (E.bvs 72 "lane0_st")) (BitVec.extractLsb' 63 8 (E.bvs 72 "lane1_st"))
+      (BitVec.extractLsb' 63 8 (E.bvs 72 "lane2_st")) (BitVec.extractLsb' 63 8 (E.bvs 72 "lane3_st")) := by
+  inst_simp
+
 end Inst
 
 /-! ## Packing lemmas -/
@@ -701,6 +723,8 @@ theorem lane_evtOut (l : LaneState) : BitVec.extractLsb' 54 4 (packLane l) = l.e
 theorem lane_carry (l : LaneState) : BitVec.extractLsb' 62 1 (packLane l) = l.carry := by
   cases l; simp only [packLane]; bv_bits_all
 theorem lane_hostTx (l : LaneState) : BitVec.extractLsb' 63 8 (packLane l) = l.hostTx := by
+  cases l; simp only [packLane]; bv_bits_all
+theorem lane_hostTxVld (l : LaneState) : BitVec.extractLsb' 71 1 (packLane l) = l.hostTxVld := by
   cases l; simp only [packLane]; bv_bits_all
 
 theorem regSel_packLane (l : LaneState) (rd : BitVec 2) : regSel (packLane l) rd = getReg l rd := by
@@ -825,6 +849,8 @@ theorem N_cfgCnt : (nextRegs R S).bvs 5 "cfg_bit_cnt" =
     else if !R.bits "spi_active" then 0#5 else S.bvs 5 "cfg_bit_cnt" := by
   rules_simp
 
+theorem N_eth : (nextRegs R S).bvs 83 "eth_st" = R.bvs 83 "u_eth_next_state" := by rules_simp
+
 end Rules
 
 /-! ## The refinement relation and the spec-side signals of one cycle -/
@@ -896,7 +922,7 @@ end Sig
 
 /-- The RTL read environment of one `PlumbCore` cycle. -/
 abbrev RR (m : ModState) (ui uio : BitVec 8) : HEnv :=
-  readEnvOf 7 plumbDesign.findModule plumbCoreMod m (inEnvOf ui uio)
+  readEnvOf 8 plumbDesign.findModule plumbCoreMod m (inEnvOf ui uio)
 
 /-- Push a lookup in the composed read environment down to registers and input pins. -/
 macro "layers_simp" : tactic => `(tactic|
@@ -906,7 +932,7 @@ macro "layers_simp" : tactic => `(tactic|
      W_word_done, W_cfg_opcode, W_cfg_commit, W_push_commit, W_soft_rst, W_en0, W_en1, W_en2, W_en3,
      W_phys_in, W_all_out, W_all_oe, W_bits_pass, W_bvs_pass,
      G_in_xbar, G_evt_xbar, G_codec_next, G_codec_resp, G_fifo0_next, G_fifo0_head, G_fifo0_valid, G_fifo1_next, G_fifo1_head, G_fifo1_valid, G_fifo2_next, G_fifo2_head, G_fifo2_valid, G_fifo3_next, G_fifo3_head, G_fifo3_valid, G_lane0, G_lane1, G_lane2, G_lane3, G_out, G_oe,
-     P0_bvs, P0_bits, P1_bvs, P1_bits, P2_bvs, P2_bits, P3_bvs, P3_bits, P4_bvs, P4_bits, P5_bvs, P5_bits, P6_bvs, P6_bits, P7_bvs, P7_bits, P8_bvs, P8_bits, P9_bvs, P9_bits, P10_bvs, P10_bits, P11_bvs, P11_bits, P12_bvs, P12_bits,
+     P0_bvs, P0_bits, P1_bvs, P1_bits, P2_bvs, P2_bits, P3_bvs, P3_bits, P4_bvs, P4_bits, P5_bvs, P5_bits, P6_bvs, P6_bits, P7_bvs, P7_bits, P8_bvs, P8_bits, P9_bvs, P9_bits, P10_bvs, P10_bits, P11_bvs, P11_bits, P12_bvs, P12_bits, P13_bvs, P13_bits, G_eth,
      M_imem0, M_imem1, M_imem2, M_imem3, M_bits_pass, M_bvs_pass,
      I_ui, I_uio, I_bits_pass, I_bvs_pass, cres, cq0, cq1, cq2, cq3, fres]))
 
@@ -1046,16 +1072,25 @@ theorem R_lane3_next : (RR m ui uio).bvs 72 "u_lane3_next_state" =
 omit hR in
 theorem app4 (a b c d : BitVec 4) : a ++ b ++ (c ++ d) = a ++ b ++ c ++ d := by bv_bits
 
-theorem R_out : (RR m ui uio).bvs 16 "u_out_xbar_out" =
-    route16 (s.lane3.outPin ++ s.lane2.outPin ++ s.lane1.outPin ++ s.lane0.outPin) s.outSel64 := by
+theorem R_out {e : BitVec 83} (hE : m.regs.bvs 83 "eth_st" = e) : (RR m ui uio).bvs 16 "u_out_xbar_out" =
+    route16 (ethOverride e (s.lane3.outPin ++ s.lane2.outPin ++ s.lane1.outPin ++ s.lane0.outPin)
+      (ethTxPair e)) s.outSel64 := by
   layers_simp
   spec_simp hR
-  rw [app4]
-theorem R_oe : (RR m ui uio).bvs 16 "u_oe_xbar_out" =
-    route16 (s.lane3.outOe ++ s.lane2.outOe ++ s.lane1.outOe ++ s.lane0.outOe) s.outSel64 := by
+  rw [hE, app4]
+theorem R_oe {e : BitVec 83} (hE : m.regs.bvs 83 "eth_st" = e) : (RR m ui uio).bvs 16 "u_oe_xbar_out" =
+    route16 (ethOverride e (s.lane3.outOe ++ s.lane2.outOe ++ s.lane1.outOe ++ s.lane0.outOe) 3#2)
+      s.outSel64 := by
   layers_simp
   spec_simp hR
-  rw [app4]
+  rw [hE, app4]
+theorem R_eth_next {e : BitVec 83} (hE : m.regs.bvs 83 "eth_st" = e) :
+    (RR m ui uio).bvs 83 "u_eth_next_state" = ethTxNext s e ui := by
+  layers_simp
+  spec_simp hR
+  rw [hE]
+  simp only [lane_hostTx, lane_hostTxVld]
+  rfl
 theorem R_rb_lane : (RR m ui uio).bvs 2 "rb_lane" = s.rbLane := by
   layers_simp; rw [hR.rbLane]
 theorem R_lane0_st : (RR m ui uio).bvs 72 "lane0_st" = packLane s.lane0 := by layers_simp; rw [hR.lane0]
@@ -1222,7 +1257,7 @@ theorem readIMem_writeIMem (im : IMem) (hs : im.size = 64) (a p : BitVec 6) (v :
 /-! ## One cycle of the whole chip -/
 
 theorem stepDesign_eq (m : ModState) (inEnv : HEnv) :
-    stepDesign plumbDesign m inEnv = stepModule 7 plumbDesign.findModule plumbCoreMod m inEnv := rfl
+    stepDesign plumbDesign m inEnv = stepModule 8 plumbDesign.findModule plumbCoreMod m inEnv := rfl
 
 theorem step_regs (m : ModState) (ui uio : BitVec 8) :
     (stepDesign plumbDesign m (inEnvOf ui uio)).1.regs = nextRegs (RR m ui uio) m.regs := by
@@ -1542,22 +1577,41 @@ theorem chip_step_rel {s : ChipState} {m : ModState} (hR : Rel s m) (ui uio : Bi
     imem3 := F_imem3 hR ui uio, size0 := F_size0 hR ui uio, size1 := F_size1 hR ui uio,
     size2 := F_size2 hR ui uio, size3 := F_size3 hR ui uio }
 
-/-- **One-cycle refinement (outputs).** From related states, the RTL's `uo_out`, `uio_out` and `uio_oe`
-    this cycle are `chipOutputs` of the spec state, with `cfg_mode = ui_in[7]`. -/
-theorem chip_step_outputs {s : ChipState} {m : ModState} (hR : Rel s m) (ui uio : BitVec 8) :
-    (stepDesign plumbDesign m (inEnvOf ui uio)).2.bvs 8 "uo_out" = (chipOutputs s (Sig.cfgMode ui)).uoOut ∧
-    (stepDesign plumbDesign m (inEnvOf ui uio)).2.bvs 8 "uio_out" = (chipOutputs s (Sig.cfgMode ui)).uioOut ∧
-    (stepDesign plumbDesign m (inEnvOf ui uio)).2.bvs 8 "uio_oe" = (chipOutputs s (Sig.cfgMode ui)).uioOe := by
+/-! ### The serializer register and the pins -/
+
+/-- RTL state `m` holds the chip-with-serializer state `S`: `Rel` for the chip, and the
+    serializer register `eth_st` is `S.eth`. -/
+structure RelEth (S : ChipStateEth) (m : ModState) : Prop where
+  chip : Rel S.chip m
+  eth  : m.regs.bvs 83 "eth_st" = S.eth
+
+theorem F_eth {s : ChipState} {m : ModState} (hR : Rel s m) (ui uio : BitVec 8) {e : BitVec 83}
+    (hE : m.regs.bvs 83 "eth_st" = e) :
+    (stepDesign plumbDesign m (inEnvOf ui uio)).1.regs.bvs 83 "eth_st" = ethTxNext s e ui := by
+  rw [step_regs, N_eth, R_eth_next hR ui uio hE]
+
+/-- **One-cycle refinement (state, with the serializer).** -/
+theorem chip_step_rel_eth {S : ChipStateEth} {m : ModState} (hR : RelEth S m) (ui uio : BitVec 8) :
+    RelEth (stepChipEth S true ui uio) (stepDesign plumbDesign m (inEnvOf ui uio)).1 :=
+  { chip := chip_step_rel hR.chip ui uio, eth := F_eth hR.chip ui uio hR.eth }
+
+/-- **One-cycle refinement (outputs).** From related states, the RTL's `uo_out`, `uio_out` and
+    `uio_oe` this cycle are `chipOutputsEth` of the spec state, with `cfg_mode = ui_in[7]`. -/
+theorem chip_step_outputs {S : ChipStateEth} {m : ModState} (hR : RelEth S m) (ui uio : BitVec 8) :
+    (stepDesign plumbDesign m (inEnvOf ui uio)).2.bvs 8 "uo_out" = (chipOutputsEth S (Sig.cfgMode ui)).uoOut ∧
+    (stepDesign plumbDesign m (inEnvOf ui uio)).2.bvs 8 "uio_out" = (chipOutputsEth S (Sig.cfgMode ui)).uioOut ∧
+    (stepDesign plumbDesign m (inEnvOf ui uio)).2.bvs 8 "uio_oe" = (chipOutputsEth S (Sig.cfgMode ui)).uioOe := by
   rw [stepDesign_eq, stepModule_out]
-  exact Plumb.Proofs.plumbCore_outputs_eq_spec s (Sig.cfgMode ui) (RR m ui uio) (R_cfg_mode ui uio)
-    (R_rb_lane hR ui uio) (R_lane0_st hR ui uio) (R_lane1_st hR ui uio) (R_lane2_st hR ui uio)
-    (R_lane3_st hR ui uio) (R_out hR ui uio) (R_oe hR ui uio)
+  exact Plumb.Proofs.plumbCore_outputs_eq_spec_eth S (Sig.cfgMode ui) (RR m ui uio) (R_cfg_mode ui uio)
+    (R_rb_lane hR.chip ui uio) (R_lane0_st hR.chip ui uio) (R_lane1_st hR.chip ui uio)
+    (R_lane2_st hR.chip ui uio) (R_lane3_st hR.chip ui uio) (R_out hR.chip ui uio hR.eth)
+    (R_oe hR.chip ui uio hR.eth)
 
 /-! ## Reset state and all cycles -/
 
 theorem find_core : plumbDesign.findModule "PlumbCore" = some plumbCoreMod := rfl
 
-theorem init_design_eq : initDesignState plumbDesign = initModState 7 plumbDesign.findModule plumbCoreMod := by
+theorem init_design_eq : initDesignState plumbDesign = initModState 8 plumbDesign.findModule plumbCoreMod := by
   unfold initDesignState
   rw [show plumbDesign.top = "PlumbCore" from rfl, find_core]
   rfl
@@ -1630,20 +1684,46 @@ theorem run_rel {s : ChipState} {m : ModState} (hR : Rel s m) (ins : List (BitVe
   | nil => exact hR
   | cons x rest ih =>
     obtain ⟨ui, uio⟩ := x
+    rw [specRun.eq_2, rtlRun.eq_2]
     exact ih (chip_step_rel hR ui uio)
 
+theorem init_rel_eth : RelEth {} (initDesignState plumbDesign) where
+  chip := init_rel
+  eth  := by init_simp
+
+/-- The chip with its serializer after a stream of `(ui_in, uio_in)` cycles with `rst_n = 1`. -/
+noncomputable def specRunEth (S : ChipStateEth) : List (BitVec 8 × BitVec 8) → ChipStateEth
+  | [] => S
+  | (ui, uio) :: rest => specRunEth (stepChipEth S true ui uio) rest
+
+theorem specRunEth_chip (S : ChipStateEth) (ins : List (BitVec 8 × BitVec 8)) :
+    (specRunEth S ins).chip = specRun S.chip ins := by
+  induction ins generalizing S with
+  | nil => rfl
+  | cons x rest ih => obtain ⟨ui, uio⟩ := x; exact ih _
+
+theorem run_rel_eth {S : ChipStateEth} {m : ModState} (hR : RelEth S m)
+    (ins : List (BitVec 8 × BitVec 8)) : RelEth (specRunEth S ins) (rtlRun m ins) := by
+  induction ins generalizing S m with
+  | nil => exact hR
+  | cons x rest ih =>
+    obtain ⟨ui, uio⟩ := x
+    rw [specRunEth.eq_2, rtlRun.eq_2]
+    exact ih (chip_step_rel_eth hR ui uio)
+
 /-- **Whole-chip refinement (state).** After any input stream with `rst_n = 1`, the `PlumbCore` RTL
-    started from reset is related to `stepChip` started from reset. -/
+    started from reset is related to `stepChipEth` (the chip, `stepChip`, plus its 10BASE-T
+    serializer) started from reset: every register, including the serializer's. -/
 theorem chip_refines (ins : List (BitVec 8 × BitVec 8)) :
-    Rel (specRun {} ins) (rtlRun (initDesignState plumbDesign) ins) :=
-  run_rel init_rel ins
+    RelEth (specRunEth {} ins) (rtlRun (initDesignState plumbDesign) ins) :=
+  run_rel_eth init_rel_eth ins
 
 /-- **Whole-chip refinement (outputs).** After any input stream with `rst_n = 1`, on the next cycle's
-    inputs `(ui, uio)` the RTL drives `uo_out`, `uio_out`, `uio_oe` exactly as `chipOutputs` of the spec
-    state, with `cfg_mode = ui_in[7]`. -/
+    inputs `(ui, uio)` the RTL drives `uo_out`, `uio_out`, `uio_oe` exactly as `chipOutputsEth` of the
+    spec state, with `cfg_mode = ui_in[7]`. -/
 theorem chip_outputs_refine (ins : List (BitVec 8 × BitVec 8)) (ui uio : BitVec 8) :
     let o := (stepDesign plumbDesign (rtlRun (initDesignState plumbDesign) ins) (inEnvOf ui uio)).2
-    let c := chipOutputs (specRun {} ins) (BitVec.extractLsb' 7 1 ui == 1#1)
+    let c := chipOutputsEth (specRunEth {} ins) (BitVec.extractLsb' 7 1 ui == 1#1)
     o.bvs 8 "uo_out" = c.uoOut ∧ o.bvs 8 "uio_out" = c.uioOut ∧ o.bvs 8 "uio_oe" = c.uioOe :=
   chip_step_outputs (chip_refines ins) ui uio
 end Plumb.Proofs.Chip

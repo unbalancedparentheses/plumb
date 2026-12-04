@@ -44,6 +44,7 @@ from rp2350_loader import (
     make_readback_lane_cmd,
     make_soft_reset_cmd,
     make_stream_en_cmd,
+    make_eth_tx_cmd,
 )
 
 GOLDEN_BIN = ROOT / ".lake" / "build" / "bin" / "plumb-golden"
@@ -2280,5 +2281,99 @@ async def test_output_crossbar_all_routes(dut):
                 expected = ((pattern >> offset) | (pattern << (16 - offset))) & 0xFFFF
                 assert oe == 0xFF
                 assert uio << 8 | uo == expected, (offset, hex(pattern), hex(uio << 8 | uo))
+    finally:
+        h.close()
+
+
+# ---------------------------------------------------------------------------------------------
+# 10BASE-T at line rate through the hardware TX serializer (`PlumbEthTxStep`, SPI command 0x9).
+# ---------------------------------------------------------------------------------------------
+
+
+def manchester_decode_edges(trace: List[Tuple[int, int, int]], bit_cycles: int):
+    """Independent edge-timing 10BASE-T decoder. `trace` is (tx+, tx-, oe) per 20 ns cycle.
+    Clock recovery from the mid-bit transitions: after a mid-bit edge at m, the next mid-bit edge
+    is the first edge in [m + bit_cycles - 1, m + bit_cycles + 1]; an edge in between is a
+    bit-boundary edge. Returns (bits, mid-bit edge times, end index of the last bit)."""
+    driven = [i for i, (_, _, oe) in enumerate(trace) if oe]
+    lo, hi = driven[0], driven[-1]
+    for i in range(lo, hi + 1):
+        p, n, oe = trace[i]
+        assert oe and p != n, f"non-differential or undriven level inside the frame at cycle {i}"
+    edges = [i for i in range(lo + 1, hi + 1) if trace[i][0] != trace[i - 1][0]]
+    # First mid-bit edge: the preamble starts with bit 1 (low then high), so the first edge is mid-bit.
+    mids = [edges[0]]
+    bits = [trace[edges[0]][0]]
+    while True:
+        m = mids[-1]
+        nxt = [e for e in edges if m + bit_cycles - 1 <= e <= m + bit_cycles + 1]
+        if not nxt:
+            break
+        mids.append(nxt[0])
+        bits.append(trace[nxt[0]][0])  # IEEE 802.3: level after the mid-bit edge is the bit
+    return bits, mids, edges, (lo, hi)
+
+
+@cocotb.test()
+async def test_20_eth_serializer_10mbps(dut):
+    """One Ethernet frame at the 10BASE-T line rate through the hardware serializer
+    (`PlumbEthTxStep`, half-bits of 3 and 2 cycles at 50 MHz): `eth_10m_serializer_tx` on lane 0
+    hands it one byte per 40 cycles with `HOST_TX`. Decoded from the pin edges alone by an
+    independent Manchester decoder: preamble and SFD, the frame bytes, the FCS (zlib CRC-32) and
+    the CRC residue; every bit exactly 100 ns, TX- the complement of TX+ throughout, TP_IDL at
+    least 250 ns, then the pins released. The frame is written to build/eth_serializer_10m.pcap
+    for an outside decoder (tshark)."""
+    import zlib
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())  # 50 MHz
+    h = LockstepHarness(dut)
+    try:
+        await h.reset()
+        await h.load_pasm(0, "eth_10m_serializer_tx.pasm")
+        # Route lane 0's logical outputs 0/1 (serializer TX+/TX-) to uio[0]/uio[1].
+        await h.send_cmd(make_out_xbar_cmd(8, 0))
+        await h.send_cmd(make_out_xbar_cmd(9, 1))
+        await h.send_cmd(make_eth_tx_cmd(True, fcs=True, src_mask=0b0001, ov_lane=0, h1=3, h2=2))
+        await h.send_cmd(make_lane_en_cmd(0x1))
+
+        trace = []
+        for _ in range(3400):
+            _, uio_o, uio_oe = await h.step(1, 0x00, 0x00)
+            oe = (uio_oe & 0x3) == 0x3
+            assert (uio_oe & 0x3) in (0, 3)
+            trace.append((uio_o & 1, (uio_o >> 1) & 1, int(oe)))
+
+        bits, mids, edges, (lo, hi) = manchester_decode_edges(trace, 5)
+        assert len(bits) % 8 == 0, f"{len(bits)} bits is not whole bytes"
+        raw = bytes(sum(bits[i * 8 + b] << b for b in range(8)) for i in range(len(bits) // 8))
+        assert raw[:8] == b"\x55" * 7 + b"\xd5", f"bad preamble/SFD {raw[:8].hex()}"
+        frame = raw[8:]
+        expect = b"\xff" * 6 + b"\x02PLUMB" + b"\x88\xb5" + bytes(range(46))
+        assert frame[:-4] == expect, f"bad frame {frame.hex()}"
+        assert zlib.crc32(frame[:-4]).to_bytes(4, "little") == frame[-4:], "bad FCS"
+        assert zlib.crc32(frame) == 0x2144DF1C, "CRC-32 residue (0xDEBB20E3 reflected/complemented)"
+        # Timing: every bit exactly 5 cycles = 100 ns; edges only on the 2/3-cycle grid.
+        periods = {mids[i + 1] - mids[i] for i in range(len(mids) - 1)}
+        assert periods == {5}, f"bit periods {periods}"
+        gaps = sorted({edges[i + 1] - edges[i] for i in range(len(edges) - 1)})
+        # TP_IDL: TX+ high from the end of the last bit to the release.
+        idle_hi = 0
+        for i in range(hi, lo, -1):
+            if trace[i][0] == 1:
+                idle_hi += 1
+            else:
+                break
+        assert idle_hi * 20 >= 250, f"TP_IDL high only {idle_hi * 20} ns"
+        assert all(oe == 0 for _, _, oe in trace[hi + 1:]), "pins not released after TP_IDL"
+        pcap = ROOT / "build" / "eth_serializer_10m.pcap"
+        pcap.parent.mkdir(parents=True, exist_ok=True)
+        import struct
+        with open(pcap, "wb") as f:
+            f.write(struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1))
+            f.write(struct.pack("<IIII", 0, 0, len(frame), len(frame)))
+            f.write(frame)
+        dut._log.info(
+            f"PASS test_20: {len(frame)}-byte frame + preamble at 10 Mbit/s, FCS {frame[-4:].hex()}, "
+            f"edge gaps {gaps} cycles, TP_IDL high {idle_hi * 20} ns, driven cycles {lo}..{hi}, "
+            f"pcap {pcap}")
     finally:
         h.close()

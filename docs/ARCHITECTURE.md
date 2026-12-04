@@ -55,8 +55,9 @@ The **entire** 4-lane chip hierarchy is written in **[LambdaHDL](https://github.
 | Pin Crossbar Config (`in_sel64`, `out_sel64`) | 128 FFs | 16×4-bit inSel + 16×4-bit outSel |
 | 4 × Non-Halting 4-Deep Host RX FIFOs (`PlumbRxFifo`) | 156 FFs | 39 FFs/lane (4×8B circular buffer + rd/wr/cnt); live SPI streaming (`stream_en`) |
 | Host SPI Loader & Control | 40 FFs | 31-bit shift reg + 5-bit cnt + `lane_en` + `rb_lane` + `stream_en` + `cfg_prev_clk` |
-| **Pre-Layout Synthesis (`sg13cmos5l_typ_1p20V_25C`)** | **4,808 FFs** | `32,688` stdcells · `470,353 µm²` (`38.4%`) · `7.73 ns` delay (`+12.27 ns` slack @ 50 MHz) |
-| **Post-Layout Routed GDS (`LibreLane 3.1.0.dev4`, `ihp-sg13cmos5l`)** | **4,808 FFs** | **`48,847` active cells** (`+63,207` decap/fill) · **`51.954%` routing util** · **`2.428 m` wire** · **`319,473` vias** · **`17.80 mW`** · **`0.252 mV` worst IR drop** |
+| 10BASE-T TX Serializer (`PlumbEthTxStep` + `eth_st`) | 83 FFs | 18-bit config + holding byte + shift byte + bit/byte/half-bit counters + bit-serial CRC-32; `+9.6k µm²` (`+0.8%` of the tile) |
+| **Pre-Layout Synthesis (`sg13cmos5l_typ_1p20V_25C`)** | **4,895 FFs** | `33,368` stdcells · `479,991 µm²` (`39.2%`) · `8.47 ns` delay (`+11.53 ns` slack @ 50 MHz); slow corner `13.33 ns` (`+6.67 ns`) |
+| **Post-Layout Routed GDS (`LibreLane 3.1.0.dev4`, `ihp-sg13cmos5l`), before the 10BASE-T serializer; to be re-hardened** | **4,808 FFs** | **`48,847` active cells** (`+63,207` decap/fill) · **`51.954%` routing util** · **`2.428 m` wire** · **`319,473` vias** · **`17.80 mW`** · **`0.252 mV` worst IR drop** |
 | **Post-Layout Multi-Corner OpenSTA @ 50 MHz (`20.0 ns`)** | **0 violations** | **Slow (`1.08 V, 125 °C`): `+1.913 ns` setup / `+0.634 ns` hold** (`55.3 MHz` Fmax) · **Typ (`1.20 V, 25 °C`): `+6.771 ns` setup (`+8.456 ns` r2r) / `+0.305 ns` hold** (`75.6 MHz` Fmax) · **Fast (`1.32 V, -40 °C`): `+8.533 ns` setup / `+0.118 ns` hold** |
 | **Physical Sign-Off (OpenROAD + Magic + Netgen)** | **100% Clean** | **`0` OpenROAD DRC · `0` Magic DRC · `0` illegal overlaps · `0` antenna violations · `0` Netgen LVS errors · `0` Verilator/Yosys warnings** |
 

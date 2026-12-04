@@ -130,8 +130,14 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.chip_ws2812Tx_frame
 #print axioms Plumb.Proofs.Chip.init_rel
 #print axioms Plumb.Proofs.Chip.chip_step_rel
+#print axioms Plumb.Proofs.Chip.chip_step_rel_eth
 #print axioms Plumb.Proofs.Chip.chip_step_outputs
+#print axioms Plumb.Proofs.Chip.init_rel_eth
 #print axioms Plumb.Proofs.Chip.run_rel
+#print axioms Plumb.Proofs.Chip.run_rel_eth
+#print axioms Plumb.Proofs.EthTx.eth_child
+#print axioms Plumb.Proofs.EthTx.ethTxNext_off
+#print axioms Plumb.Proofs.EthTx.chipOutputsEth_off
 #print axioms Plumb.Proofs.Chip.chip_refines
 #print axioms Plumb.Proofs.Chip.chip_outputs_refine
 -- Firmware to the RTL's pins (whole-chip refinement composed with the chip-level firmware proofs)

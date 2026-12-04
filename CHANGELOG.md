@@ -4,6 +4,36 @@
 
 ---
 
+## [Unreleased] — 2026-12-04 — 10BASE-T at line rate: hardware TX serializer
+
+The firmware-only Ethernet transmitter runs at 1 Mbit/s: a lane cannot toggle a pin every 2.5
+cycles. A small serializer now produces real 10BASE-T (10 Mbit/s Manchester).
+
+- **RTL** (`lean/Plumb/RTL/EthTx.lean`, `src/PlumbEthTxStep.sv`, instance `u_eth`, register
+  `eth_st`, 83 flip-flops). Lanes feed it with the existing `HOST_TX` (no ISA change, no path
+  back into a lane). It adds preamble and SFD, Manchester-codes with configurable half-bits
+  (3/2 cycles = 100 ns per bit at 50 MHz), computes and appends the CRC-32 FCS bit-serially,
+  sends TP_IDL and keeps a 96-bit inter-frame gap. While a frame is on the wire it drives logical
+  outputs 0/1 of one lane before the output crossbar. Configured by SPI command `0x9`
+  (`make_eth_tx_cmd` in `firmware/rp2350_loader.py`); disabled at reset. Receive is unchanged.
+- **Area / timing** (`make synth-ihp`): 470,353 to 479,991 µm² typical (+9,637, +2.0% of the
+  design, +0.79% of the 8x4 tile; 38.4% to 39.2%), 4,808 to 4,895 flip-flops; slow-corner delay
+  12.13 to 13.33 ns, slack +7.87 to +6.67 ns at 50 MHz. The routed GDS in `docs/layout/` predates
+  the serializer and has to be re-hardened.
+- **Model and proofs.** `stepChipEth` / `chipOutputsEth` (`Plumb.Spec.SystemEth`) are the chip
+  plus the serializer; `stepChip` is unchanged. `chip_refines` / `chip_outputs_refine` now relate
+  the RTL to `stepChipEth`, still depending only on `propext`, `Classical.choice` and
+  `Quot.sound`: the serializer's RTL is written in the same shape as its spec, so its
+  refinement is definitional (`EthTxProofs`). The RTL firmware and lane-isolation theorems take
+  the serializer disabled as a hypothesis; `BootToPins` proves it stays disabled through the
+  host's load stream.
+- **Test** `test_20_eth_serializer_10mbps` (lockstep with the Lean golden model):
+  `eth_10m_serializer_tx.pasm` sends a 64-byte frame; an independent edge-timing decoder checks
+  preamble/SFD, bytes, FCS and CRC residue, every bit exactly 100 ns, TX- the complement of TX+,
+  TP_IDL, and the pins released after. The frame is written to `build/eth_serializer_10m.pcap`
+  and tshark reports a good FCS. sigrok has no Manchester / Ethernet PHY decoder, so it is not in
+  `make sigrok-check`.
+
 ## [Unreleased] — 2026-12-04 — Real-world protocol timing (firmware and tests only; `src/` unchanged)
 
 The sigrok decodes of the test captures (`docs/SIGROK.md`) showed four programs running at

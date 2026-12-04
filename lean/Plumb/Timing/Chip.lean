@@ -88,10 +88,11 @@ theorem chip_checkTx_sound {rom : BitVec 6 → BitVec 16} {c : TxContract}
   exact (hwave τ hτ).1
 
 /-- **Transmitter contract on the RTL's pin.** The same, about the `PlumbCore` design's
-    `uo_out` port. -/
+    `uo_out` port (with the 10BASE-T serializer disabled, its reset state). -/
 theorem rtl_checkTx_sound {rom : BitVec 6 → BitVec 16} {c : TxContract}
     (h : checkTx rom c = true) (byte : BitVec 8) (ins : Nat → BitVec 8 × BitVec 8)
     (hrun : ∀ k, runMode (ins k).1) (st : ChipState) (m : ModState) (hR : Rel st m)
+    (hoff : ethOffReg m)
     (hen : lane0On st) (hrom : imem0Holds st rom) (hosel : st.outSel64 = identitySel64)
     (hs : TxReady c st.lane0) (hhead : rxFifoHead st.fifo0 = byte)
     (hvld : rxFifoValid st.fifo0 = 1#1) :
@@ -102,7 +103,7 @@ theorem rtl_checkTx_sound {rom : BitVec 6 → BitVec 16} {c : TxContract}
   obtain ⟨t0, T, hsch, hTF, hw⟩ :=
     chip_checkTx_sound h byte ins hrun st hen hrom hosel hs hhead hvld
   refine ⟨t0, T, hsch, hTF, fun τ hτ => ?_⟩
-  rw [rtl_uo_eq ins hrun st m hR τ]
+  rw [rtl_uo_eq ins hrun st m hR hoff τ]
   exact hw τ hτ
 
 end Plumb.Timing

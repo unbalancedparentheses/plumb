@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-SRCS="src/PlumbPinXbar.sv src/PlumbEventXbar.sv src/PlumbCodecStep.sv src/PlumbRxFifo.sv src/PlumbLaneStep.sv src/PlumbCore.sv src/tt_um_plumb.sv"
+SRCS="src/PlumbPinXbar.sv src/PlumbEventXbar.sv src/PlumbCodecStep.sv src/PlumbRxFifo.sv src/PlumbEthTxStep.sv src/PlumbLaneStep.sv src/PlumbCore.sv src/tt_um_plumb.sv"
 mkdir -p build/yosys
 
 echo "=== [1/6] Synthesizing full tt_um_plumb ASIC (LambdaHDL src/*.sv) and writing gate netlist ==="

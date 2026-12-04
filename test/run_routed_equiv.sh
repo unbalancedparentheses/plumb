@@ -64,7 +64,7 @@ else
   gzip -dc "$OUT/tt_um_plumb.v.gz" > "$GATE"
 fi
 
-SRCS="src/PlumbPinXbar.sv src/PlumbEventXbar.sv src/PlumbCodecStep.sv src/PlumbRxFifo.sv src/PlumbLaneStep.sv src/PlumbCore.sv src/tt_um_plumb.sv"
+SRCS="src/PlumbPinXbar.sv src/PlumbEventXbar.sv src/PlumbCodecStep.sv src/PlumbRxFifo.sv src/PlumbEthTxStep.sv src/PlumbLaneStep.sv src/PlumbCore.sv src/tt_um_plumb.sv"
 
 echo "=== Routed netlist: $(grep -cE '^ sg13cmos5l_' "$GATE") cell instances ==="
 grep -oE '^ sg13cmos5l_\w+' "$GATE" | sed 's/^ //' | sort | uniq -c | sort -rn > "$OUT/cell_usage.txt"
