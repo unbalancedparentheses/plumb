@@ -266,18 +266,22 @@ def uart_points() -> List[Point]:
         pts.append(Point("uart_rx", f, n=N_KEY, key=True, series="proved"))
     for f in (UART_F_FAST + pct(0.25), UART_F_SLOW - pct(0.25)):
         pts.append(Point("uart_rx", f, n=N_KEY, key=True, series="proved"))
-    pts += impairment_series("uart_rx", [0.0, pct(2), pct(-2)])
+    pts += impairment_series("uart_rx", [0.0, pct(2), pct(-2)], UART_UI)
     return pts
 
 
-def impairment_series(rx: str, freqs: List[float], gap_ui: Optional[float] = None) -> List[Point]:
-    """Gaussian jitter, duty-cycle distortion and glitches at a few frequency errors."""
+def impairment_series(rx: str, freqs: List[float], ui: float, n_key: int = N_KEY,
+                      gap_ui: Optional[float] = None) -> List[Point]:
+    """Gaussian jitter (sigma 1/32 .. 3/16 UI), duty-cycle distortion (1/8 .. 3/4 UI) and
+    glitches (1 per 1000 cycles; 0.5, 1 and 2 cycles wide) at a few frequency errors."""
     pts: List[Point] = []
+    sc = ui / 8.0
     for f in freqs:
         for s in (0.25, 0.5, 0.75, 1.0, 1.5):
-            pts.append(Point(rx, f, jitter_gauss=s, n=N_KEY if f == 0 else N_GRID, gap_ui=gap_ui, series="gauss"))
+            pts.append(Point(rx, f, jitter_gauss=round(s * sc, 3), n=n_key if f == 0 else N_GRID,
+                             gap_ui=gap_ui, series="gauss"))
     for d in (1.0, 2.0, 3.0, 4.0, 6.0):
-        pts.append(Point(rx, 0.0, dcd=d, n=N_GRID, gap_ui=gap_ui, series="dcd"))
+        pts.append(Point(rx, 0.0, dcd=round(d * sc, 3), n=N_GRID, gap_ui=gap_ui, series="dcd"))
     for w in (0.5, 1.0, 2.0):
         pts.append(Point(rx, 0.0, glitch_rate=1e-3, glitch_width=w, n=N_GRID, gap_ui=gap_ui, series="glitch"))
     return pts
@@ -344,7 +348,7 @@ def man_points() -> List[Point]:
 
     for f, j, n, k in full_grid(freqs, jits, key):
         pts.append(Point("man_rx", pct(f), jitter_uniform=j, n=n, key=k))
-    pts += impairment_series("man_rx", [0.0])
+    pts += impairment_series("man_rx", [0.0], MAN_UI)
     return pts
 
 
@@ -421,9 +425,11 @@ def eth_points() -> List[Point]:
         return f == 0.0 and j in (0.0, 6.75)
 
     for f, j, n, k in full_grid(freqs, jits, key):
-        pts.append(Point("eth_rx", pct(f), jitter_uniform=j, n=n if not k else N_KEY, key=k))
+        # A frame here is ~2,500 cycles plus a soft reset: 30 frames off the key points.
+        pts.append(Point("eth_rx", pct(f), jitter_uniform=j, n=N_KEY if k else max(N_GRID * 3 // 10, 1), key=k))
     for f in (ETH_SPEC_F, -ETH_SPEC_F):
         pts.append(Point("eth_rx", f, jitter_uniform=ETH_SPEC_JIT_UI * ETH_UI, n=N_KEY, key=True, series="spec"))
+    pts += impairment_series("eth_rx", [0.0], ETH_UI, n_key=N_GRID)
     return pts
 
 
@@ -528,7 +534,7 @@ def usb_points() -> List[Point]:
 
     for f, j, n, k in full_grid(freqs, jits, key):
         pts.append(Point("usb_rx", pct(f), jitter_uniform=j, n=n, key=k))
-    pts += impairment_series("usb_rx", [0.0])
+    pts += impairment_series("usb_rx", [0.0], USB_UI, n_key=300)
     for g in (3.0, 4.0):
         pts.append(Point("usb_rx", 0.0, gap_ui=g, n=N_GRID, series="gap"))
     return pts
