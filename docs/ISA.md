@@ -45,7 +45,7 @@ On every rising clock edge where the lane is enabled (`!cfg_mode && lane_en[i]`)
 3. **If `delay != 0`:** `delay ← delay - 1`; all other architectural state (`pc`, `r0..r3`, `outPin`, `outOe`, `carry`, `hostTx`) is held unchanged.
 4. **If `delay == 0`:** Fetch `inst = imem[pc]` and execute it atomically in 1 clock cycle.
 
-> **Timing theorem property:** Any straight-line sequence of non-waiting instructions `I_0, I_1, ..., I_{k-1}` with inline delays `d_0, ..., d_{k-1}` executes in **exact** `∑ (1 + d_j)` clock cycles.
+> **Timing theorem property:** Any straight-line sequence of non-waiting instructions `I_0, I_1, ..., I_{k-1}` with inline delays `d_0, ..., d_{k-1}` executes in **exact** `∑ (1 + d_j)` clock cycles. Proved for every program in `lean/Plumb/Proofs/ExactTiming.lean` (`block_exact_timing`), lifted to the chip and the RTL (`chip_block_exact_timing`, `rtl_block_exact_timing`). There, "straight-line" excludes `WAITPIN`, `WAITEVT` mode 0, `JMP`, `DJNZ` and `WAITR`; the inline delay is `imm8` for `NOP`, `imm[7:2]` for `OUTBIT`/`INBIT`, else 0.
 
 ---
 
