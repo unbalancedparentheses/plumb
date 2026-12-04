@@ -434,6 +434,77 @@ CHECKS += [
 ]
 
 
+# census fork C (single wire)
+CHECKS += [
+    Check("Stepper STEP/DIR, 5 up, 3 down, 2 up", "test_census_stepper_motor",
+          {"step": sig("uo0"), "dir": sig("uo1")}, "stepper_motor:step=p.step:dir=p.dir",
+          [r": 1 steps$", r": 2 steps$", r": 3 steps$", r": 4 steps$", r": 5 steps$", r": 4 steps$",
+           r": 3 steps$", r": 2 steps$", r": 3 steps$"], "step", 500, corrupt_offset=500,
+          note="10,000 steps/s, STEP high 5 us, DIR setup 5 us"),
+    Check("4-bit Gray encoder, 20 up, 7 down, 3 up", "test_census_graycode",
+          {f"d{k}": sig(f"uo{k}") for k in range(4)}, "graycode:d0=p.d0:d1=p.d1:d2=p.d2:d3=p.d3",
+          [rf"^graycode-1: {n}$" for n in list(range(21)) + list(range(19, 12, -1)) + [14, 15]],
+          "d0+d1", 1000, annotations="graycode=count:increment",
+          forbid=[r"^graycode-1: ([+-][02-9]|\+-|±)"],
+          note="one step per 20 us; every change is one line (the negative control flips two)"),
+    Check("Wiegand 26-bit (H10301, FC 123, card 4567)", "test_census_wiegand",
+          {"d0": sig("uio0"), "d1": sig("uio1")}, "wiegand:d0=p.d0:d1=p.d1:bitwidth_ms=1",
+          [r"^wiegand-1: 26 bits 10111101100010001110101110$"], "d0", 2500, corrupt_offset=5000,
+          annotations="wiegand=state", forbid=[r"invalid"],
+          note="open collector, pulses 50 us, interval 500 us"),
+    Check("PS/2 device: AA, host ED, FA, host 02, FA (open collector, host modelled)", "test_census_ps2",
+          {"clk": sig("uio0"), "data": sig("uio1")}, "ps2:clk=p.clk:data=p.data",
+          [r"Data: aa$", r"Parity OK", r"Data: ed$", r"Parity OK", r"Data: fa$", r"Parity OK",
+           r"Data: 02$", r"Parity OK", r"Data: fa$", r"Parity OK"], "data", 4000,
+          annotations="ps2=word:parity-ok:parity-err", forbid=[r"(?i)parity err"],
+          note="device clock 12.5 kHz (40 us low / 40 us high); host-to-device bytes decoded too"),
+    Check("AM2302/DHT22 host (open drain, sensor modelled)", "test_census_am230x", {"sda": sig("uio0")},
+          "am230x:sda=p.sda", [r"Start", r"Response", r"Humidity: 65.2 %", r"Temperature: -10.1 °C",
+                                r"Checksum: OK", r"End"], "sda", 1500,
+          annotations="am230x=humidity:temperature:checksum:start:response:end", forbid=[r"not OK"],
+          note="start signal 1.004 ms; bits sampled 40 us after the rising edge"),
+    Check("TI SDQ master: reset, CC F0 10 00 written (open drain, bq2023 modelled)", "test_census_sdq",
+          {"sdq": sig("uio0")}, "sdq:sdq=p.sdq:bitrate=14286",
+          [r"Break", r"Byte: 0xcc$", r"Byte: 0xf0$", r"Byte: 0x10$", r"Byte: 0x00$"], "sdq", 3500,
+          annotations="sdq=byte:break",
+          note="sigrok sdq at 1/t(SLOT) = 14,286 bit/s decodes the master's writes; its pulse-width "
+               "rule reads every read slot as 1, so the reads are checked by onewire_link below"),
+    Check("TI SDQ master: reads (1-Wire compatible link)", "test_census_sdq", {"owr": sig("uio0")},
+          "onewire_link:owr=p.owr,onewire_network",
+          [r"Reset/presence: true", r": 0xcc ", r": 0xf0 ", r": 0x10 ", r": 0x00 ", r": 0x61 ",
+           r": 0xa0 ", r": 0xa7 "], "owr", 3500, annotations="onewire_network",
+          note="CRC-8 0x61 of F0 10 00, then memory bytes A0 A7; the network decoder restarts at "
+               "each host readback, so its command names are not meaningful"),
+    Check("SAE J1850 VPW transmitter, two frames", "test_census_j1850_vpw", {"data": sig("uo0")},
+          "sae_j1850_vpw:data=p.data",
+          [r"1x SOF", r": 68$", r": 6a$", r": f1$", r": 09$", r": 02$", r": 77$", r"EOF",
+           r"1x SOF", r": 6c$", r": 10$", r": f1$", r": 22$", r": 11 5c$", r": b5$", r"EOF"], "data", 3200,
+          annotations="sae_j1850_vpw=sof:ifs:prio:dest:src:mode:data:csum:warn",
+          forbid=[r"(?i)unknown|short data|missing"],
+          note="10.4 kbit/s: SOF 200 us, symbols 64/128 us exactly; CRC byte from the host"),
+]
+
+
+@dataclass
+class SessionCheck(Check):
+    """Decoded from a sigrok session file: sigrok-cli gives a decoder the samplerate of a VCD
+    only after start(), and swim needs it there."""
+    session_file: bool = True
+
+
+CHECKS += [
+    SessionCheck("STM8 SWIM host: entry, WOTF and ROTF of SWIM_CSR (open drain, STM8 modelled)",
+                 "test_census_swim", {"swim": sig("uio0")}, "swim:swim=p.swim",
+                 [r"enter sequence$", r"synchronization frame$", r"write on-the-fly$", r"byte count 0x01$",
+                  r"address 0x007f80$", r": 0xa0$", r"read on-the-fly$", r"byte count 0x01$",
+                  r"address 0x007f80$", r": 0xa0$"], "swim", 125,
+                 annotations="swim=enterseq:cmd:cmd-unknown:bytes:address:data-write:data-read:ack:nack",
+                 forbid=[r"nack$", r"unknown$"],
+                 note="entry 4 x 999.78 us + 4 x 499.90 us; low-speed bits 2.76 us, 0 low 2.50 us, "
+                      "1 low 0.26 us; the read byte is ACKed by the host"),
+]
+
+
 def run_segments(rows: List[Row]) -> List[List[Row]]:
     segs, cur = [], []
     for r in rows:
@@ -491,6 +562,12 @@ def decode(check: Check, segs: List[List[Row]], corrupt: bool, sr: List[str]) ->
             p = Path(td) / f"seg{k}.vcd"
             write_vcd(p, chans)
             cmd = sr + ["-I", "vcd:downsample=20", "-i", str(p), "-P", check.decoder]
+            if getattr(check, "session_file", False):
+                # decoders that read the samplerate in start() (swim) only get it from a session file
+                sp = p.with_suffix(".sr")
+                subprocess.run(sr + ["-I", "vcd:downsample=20", "-i", str(p), "-o", str(sp)],
+                               capture_output=True, check=True)
+                cmd = sr + ["-i", str(sp), "-P", check.decoder]
             if check.annotations:
                 cmd += ["-A", check.annotations]
             res = subprocess.run(cmd, capture_output=True, text=True)
