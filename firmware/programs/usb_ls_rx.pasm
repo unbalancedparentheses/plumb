@@ -22,7 +22,13 @@
 ; misread every packet sent 2 bit times after the previous one; docs/JITTER.md.)
 
 .equ BIT_NOP 28             ; 1(INBIT)+1(NRZI_DEC)+1(SHRC)+(1+28)(NOP)+1(DJNZ) = 33 cyc/bit
-.equ SYNC_K_WAIT 247        ; ~7.5 * 33 - 1 cyc from SOP falling edge to center of SYNC bit 7 (K)
+.equ SYNC_K_WAIT 251        ; SOP edge -> SYNC bit 7 (K) sampled 252 cycles later, PID bit k at 285 + 33k
+; The host's bit is 33.33 cycles and this loop's 33, so the samples drift 1/3 cycle per bit
+; against a nominal host. 251 puts the PID samples between 2 cycles late (bit 0) and on centre
+; (bit 7), so a host 1.5 % slow or fast (USB's tolerance) is at most 8 cycles off, leaving
+; 8.7 of the 16.7-cycle half bit for edge jitter (tUJR1, 152 ns between transitions). With 247
+; every sample was 4 cycles early and a slow host lost 4.8 % of packets at that jitter
+; (docs/JITTER.md).
 
         ; One-time shared codec initialization: USB 1.1 CRC16 (0xA001) + NRZI + Bit-Stuffing
         LDI     r0, 0x01

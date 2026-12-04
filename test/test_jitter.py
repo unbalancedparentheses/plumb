@@ -532,6 +532,8 @@ def usb_points() -> List[Point]:
             Point("usb_rx", 0.0, gap_ui=USB_MIN_GAP_UI, n=fast_n(6), key=True),
             Point("usb_rx", USB_SPEC_F, jitter_uniform=2.0, gap_ui=USB_MIN_GAP_UI, n=fast_n(6)),
             Point("usb_rx", -USB_SPEC_F, jitter_uniform=2.0, gap_ui=USB_MIN_GAP_UI, n=fast_n(6)),
+            # A slow host at the tUJR1 jitter (4.8 % lost before the sample-centring fix).
+            Point("usb_rx", -USB_SPEC_F, jitter_uniform=USB_SPEC_EDGE_JIT, gap_ui=USB_MIN_GAP_UI, n=fast_n(20)),
         ]
     pts: List[Point] = []
     freqs = fgrid(-5, 5, 0.5)
