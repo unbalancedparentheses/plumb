@@ -4,6 +4,15 @@
 
 ---
 
+## [Unreleased] — 2026-12-04 — `plumbDesign_wf` back in the kernel
+
+- **Pin:** LambdaHDL main `4df7c56` (lambda-hdl #15 merged). `Check.checkDesign` is kernel-evaluable again:
+  its support analysis and cycle check are defined over association lists, and compiled code
+  runs an equal `Std.HashMap` version through `@[csimp]`.
+- `plumbDesign_wf` is `rfl` again (was `native_decide`), checked by the kernel in about a minute.
+  `make check-sorry`: 2 of 189, only the two CRC residues.
+- `src/` unchanged.
+
 ## [Unreleased] — 2026-12-04 — Smaller pin crossbar and lane opcode select (`HExpr.indexedMux`)
 
 - **Pin crossbar** (`PlumbPinXbar`, 3 instances): each 16-to-1 output mux was a first-match chain
