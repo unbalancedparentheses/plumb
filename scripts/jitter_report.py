@@ -41,7 +41,7 @@ SPEC = {
     "usb_rx": {
         "title": "USB low-speed RX (usb_ls_rx.pasm), host to device, 33.33 cycles/bit nominal",
         "ui": 50e6 / 1.5e6,
-        "boxes": [(0.015, 7.6, "USB 2.0 LS: ±1.5 %, ±152 ns (tUJR1)")],
+        "boxes": [(0.015, 3.8, "USB 2.0 LS: ±1.5 %, tUJR1 ±152 ns between transitions = ±3.8 cycles per edge")],
     },
 }
 
@@ -189,7 +189,8 @@ def svg(rx: str, data: dict) -> str:
     t = math.ceil(fs[0] / step) * step
     while t <= fs[-1] + 1e-9:
         o.append(f'<line x1="{x(t):.1f}" y1="{mt + ph}" x2="{x(t):.1f}" y2="{mt + ph + 4}" stroke="{TEXT2}"/>')
-        o.append(f'<text x="{x(t):.1f}" y="{mt + ph + 17}" text-anchor="middle" fill="{TEXT2}">{t:+.{1 if step < 1 else 0}f}</text>')
+        lab = "0" if abs(t) < 1e-9 else f"{t:+.{1 if step < 1 else 0}f}"
+        o.append(f'<text x="{x(t):.1f}" y="{mt + ph + 17}" text-anchor="middle" fill="{TEXT2}">{lab}</text>')
         t += step
     o.append(f'<text x="{ml + pw / 2}" y="{H - 14}" text-anchor="middle" fill="{TEXT}">frequency error of the '
              f'transmitter, % (+ = fast)</text>')
@@ -245,8 +246,10 @@ def tables(rx: str, data: dict) -> str:
     o = [f"### {spec['title']}", "",
          f"![{rx}]({rx}.svg)", "",
          f"Seed {m['seed']}, {sum(p['n'] for p in pts)} frames, {m['lockstep_cycles']:,} cycles in Lean lockstep, "
-         f"{m['seconds'] / 60:.0f} min.", "",
-         "| peak jitter (cycles) | peak jitter (UI) | zero-error frequency range (grid) | frames per point | first failing point below / above |",
+         f"{m['seconds'] / 60:.0f} min"
+         + (f" (series {', '.join(m['merged_series'])} run separately, {m['merged']['lockstep_cycles']:,} cycles)" if m.get("merged_series") else "")
+         + ".", "",
+         "| peak jitter (cycles) | peak jitter (UI) | zero-error frequency range (grid) | frames per point | frame errors at the next grid point below / above |",
          "| --: | --: | :-: | :-: | :-: |"]
     for j in js:
         row = {f: g[(f, j)] for f in fs if (f, j) in g}
@@ -276,11 +279,12 @@ def tables(rx: str, data: dict) -> str:
               "| --- | --: | --- | --: | --: | --: |"]
         for p in other:
             s = p["series"]
+            gap = "" if p["gap_ui"] is None else f"gap {p['gap_ui']:g} UI"
             par = {"gauss": f"σ = {p['jitter_gauss']:g} cycles",
                    "dcd": f"DCD {p['dcd']:g} cycles",
                    "glitch": f"{p['glitch_rate'] * 1000:g} glitches / 1000 cycles, {p['glitch_width']:g} cycles wide "
                              f"({p['glitches']} injected)",
-                   "gap": f"gap {p['gap_ui']:g} UI"}[s]
+                   "gap": gap}[s]
             o.append(f"| {s} | {p['freq_err'] * 100:+.2f} % | {par} | {p['n']} | {p['frame_errors']} | "
                      f"{p['bit_errors']} / {p['bits']} |")
         o.append("")

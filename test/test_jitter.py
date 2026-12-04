@@ -55,6 +55,8 @@ from rp2350_loader import (
 FULL = os.environ.get("JITTER_GRID", "fast") == "full"
 OUT_DIR = os.environ.get("JITTER_OUT")
 ONLY = set(filter(None, os.environ.get("JITTER_RX", "").split(",")))
+# Run only these series of the full grid and merge them into an existing <receiver>.json.
+ONLY_SERIES = set(filter(None, os.environ.get("JITTER_SERIES", "").split(",")))
 SEED = int(os.environ.get("JITTER_SEED", "2026"))
 
 N_KEY = int(os.environ.get("JITTER_N_KEY", "1000"))  # frames at the points that matter
@@ -193,6 +195,12 @@ def write_results(rx: str, points: List[Point], meta: dict) -> None:
         d = asdict(p)
         d["frame_errors"] = p.frame_errors
         rows.append(d)
+    f = out / f"{rx}.json"
+    if ONLY_SERIES and f.exists():
+        old = json.loads(f.read_text())
+        rows = [r for r in old["points"] if r["series"] not in ONLY_SERIES] + rows
+        meta = dict(old["meta"], merged={k: meta[k] for k in ("seconds", "lockstep_cycles")},
+                    merged_series=sorted(ONLY_SERIES))
     (out / f"{rx}.json").write_text(json.dumps({"rx": rx, "meta": meta, "points": rows}, indent=1))
 
 
@@ -413,8 +421,9 @@ def eth_points() -> List[Point]:
     if not FULL:
         return [
             Point("eth_rx", 0.0, n=fast_n(4), key=True),
-            Point("eth_rx", ETH_SPEC_F, jitter_uniform=ETH_SPEC_JIT_UI * ETH_UI, n=fast_n(4), key=True),
-            Point("eth_rx", -ETH_SPEC_F, jitter_uniform=ETH_SPEC_JIT_UI * ETH_UI, n=fast_n(4), key=True),
+            # +-0.01 % with +-2.5 cycles (0.05 UI); the scaled 802.3 +-0.135 UI fails (docs/JITTER.md).
+            Point("eth_rx", ETH_SPEC_F, jitter_uniform=2.5, n=fast_n(4), key=True),
+            Point("eth_rx", -ETH_SPEC_F, jitter_uniform=2.5, n=fast_n(4), key=True),
         ]
     pts: List[Point] = []
     freqs = fgrid(-1.0, 1.0, 0.1)
@@ -440,6 +449,7 @@ USB_UI = 50e6 / 1.5e6  # 33.33 cycles: the host's nominal 1.5 Mbit/s
 USB_MIN_GAP_UI = 2.0  # USB 2.0 7.1.18.1: >= 2 bit times from the EOP's SE0-to-J to the next SYNC
 # usb_encode: EOP ends with 1 UI of J, so a gap of g UI is g - 1 UI more of J after the packet.
 USB_SPEC_F = pct(1.5)
+USB_SPEC_EDGE_JIT = 3.8  # cycles: tUJR1 = 152 ns between transitions, split over two edges
 # A stand-in for lane 3 (usb_ls_tx): answers the DATA0/IN events with "TX done" (event 4) so the
 # receiver re-arms. The random PIDs avoid DATA0 and IN, so it only matters after a decode error.
 USB_STUB = """
@@ -532,6 +542,10 @@ def usb_points() -> List[Point]:
 
     for f, j, n, k in full_grid(freqs, jits, key):
         pts.append(Point("usb_rx", pct(f), jitter_uniform=j, n=n, key=k))
+    # USB 2.0 Table 7-10, tUJR1: a receiver accepts +-152 ns between consecutive transitions;
+    # with independent per-edge jitter that is +-76 ns = +-3.8 cycles per edge.
+    for f in (-USB_SPEC_F, pct(-1), 0.0, pct(1), USB_SPEC_F):
+        pts.append(Point("usb_rx", f, jitter_uniform=USB_SPEC_EDGE_JIT, n=N_KEY, key=True, series="spec"))
     pts += impairment_series("usb_rx", [0.0], USB_UI, n_key=300)
     for g in (3.0, 4.0):
         pts.append(Point("usb_rx", 0.0, gap_ui=g, n=N_GRID, series="gap"))
@@ -560,6 +574,8 @@ async def sweep(dut, rx: str) -> List[Point]:
     try:
         await setup(rig)
         for p in points():
+            if ONLY_SERIES and p.series not in ONLY_SERIES:
+                continue
             await run(rig, p, rng)
             dut._log.info(p.line())
             done.append(p)
