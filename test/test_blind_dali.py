@@ -22,6 +22,7 @@ from rp2350_loader import make_host_rx_cmd, make_lane_en_cmd
 
 US = 50                      # cycles per microsecond at 50 MHz
 TE = 1_000_000 / 2400 * US   # DALI half bit, 416.67 us = 20,833.3 cycles
+TE_CHIP = 20_833             # the program's half bit (INTERFACE.md)
 LANE = 2
 
 ST_ABORT_MAX, ST_NONE, ST_OK, ST_FERR = 0x08, 0x09, 0x0A, 0x0E
@@ -87,7 +88,8 @@ class DaliGear:
             bits.append(h2)
         end = s + round(2 * nbits * TE)
         edges = [t for t in range(s, end + 2 * round(TE)) if self.wave[t] != self.wave[t - 1]]
-        off = [min((t - s) % TE, TE - (t - s) % TE) for t in edges]
+        # the chip's grid is 20,833 cycles per half bit (INTERFACE.md), 0.0016 % off 2400 Hz
+        off = [min((t - s) % TE_CHIP, TE_CHIP - (t - s) % TE_CHIP) for t in edges]
         frame = {"start": s, "end": end, "bits": bits, "ok": ok and bits[:1] == [1],
                  "grid_err": max(off), "edges": edges}
         data = bits[1:]
@@ -135,7 +137,8 @@ def check_forward(f: dict, frame: List[int]) -> None:
     assert f["ok"], f"gear saw a bad forward frame: bits {f['bits']}"
     assert f["nbits"] == 8 * len(frame) and f["value"] == want, (
         f"gear decoded {f['nbits']} bits 0x{f['value']:x}, expected 0x{want:x}")
-    # every edge on the half-bit grid (the final release is 4 cycles early by design)
+    # every edge on the program's 20,833-cycle half-bit grid (the final release is 4 cycles
+    # early by design); the gear itself sampled at the exact DALI rate
     assert f["grid_err"] <= 5, f"edge {f['grid_err']:.1f} cycles off the half-bit grid"
 
 
