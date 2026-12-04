@@ -106,6 +106,12 @@ def main() -> None:
         failed = True
     for v in verdicts:
         if v[1] != "PASS":
+            if v[0].startswith("blind_"):
+                # Blind-trial programs are kept exactly as the implementers wrote them, before strict
+                # mode existed (docs/blind-trial/RULES.md); they are reported, not fixed.
+                print(f"NOTE {v[0]}.pasm (blind trial record) would be refused in strict mode "
+                      f"(status {v[2]}); it runs only with the debug override (SPI 0xA)")
+                continue
             print(f"FAIL {v[0]}.pasm is rejected by the on-chip checker (status {v[2]})")
             failed = True
     if not failed:
