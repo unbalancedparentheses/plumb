@@ -11,6 +11,7 @@ All results below are reproducible locally:
 nix develop --command make all          # Full proof, RTL, gate-sim, fuzz, SAT & formal flow
 nix develop --command make synth-ihp    # Real IHP 130nm CMOS5L typ & slow STA + area
 nix develop --command make routed-equiv # src/ === routed post-P&R netlist (section 5)
+nix develop --command make gl-timed     # Routed netlist: STA + SDF-timed cocotb at 50 MHz (section 6)
 make verify-playground                  # Bit-exact Plumb Studio browser JS vs Lean 4 golden
 nix develop --command make fpga-ulx3s   # ULX3S ECP5-85F synthesis + P&R
 ```
@@ -440,7 +441,39 @@ cannot pass as a kill.
 - *First clock:* equivalence is claimed from the first clock after reset is asserted, not from
   power-up: before any clock edge the flip-flops hold arbitrary values in both designs.
 - *Timing* is not covered (zero-delay, cycle-level semantics). Setup and hold are covered by
-  post-layout STA (section 4).
+  post-layout STA (section 4) and by the timed gate-level simulation of this same netlist (section 6).
 - *Rerun on a new layout:* `NETLIST=path/to/tt_um_plumb.v.gz make routed-equiv`. The default
   download is pinned to the `cb02e83` netlist by sha256; if `src/` changes, that netlist is stale and
   the check will (correctly) fail until a new layout is published.
+
+## 6. Timing of the routed netlist: STA and timed gate-level simulation (`make gl-timed`)
+
+Section 5 proves the routed netlist logically equal to `src/` with zero delay. This section
+puts the real delays back: OpenSTA on the routed netlist with its extracted SPEF at the three
+IHP corners, and the cocotb suite on the same netlist with an SDF back-annotated from that
+analysis (Icarus, the PDK's cell models with their `specify` blocks), still compared with the
+Lean golden model on every cycle. Full report: [`TIMING_GL.md`](./TIMING_GL.md).
+
+```bash
+nix develop --command make gl-timed        # STA + 4 tests at slow 50 MHz (~15 min)
+nix develop --command make gl-timed-full   # STA + all 22 tests at slow 50, slow 60, fast 50 MHz
+```
+
+Script: [`test/run_timed_gl.sh`](../test/run_timed_gl.sh). Last full result:
+[`docs/layout/timed_gl.log`](./layout/timed_gl.log).
+
+| Corner | Setup WNS @ 50 MHz | Hold WNS | Fmax | @ 60 MHz | Timed sim @ 50 MHz |
+| --- | ---: | ---: | ---: | ---: | :-: |
+| slow (1.08 V, 125 °C) | +1.913 ns | +0.634 ns | 55.3 MHz | −1.421 ns | 22 / 22 PASS, 0 violations |
+| typ (1.20 V, 25 °C) | +6.771 ns | +0.305 ns | 86.6 MHz | +4.771 ns | (not run) |
+| fast (1.32 V, −40 °C) | +8.533 ns | +0.118 ns | 131.5 MHz | +6.533 ns | 22 / 22 PASS, 0 violations |
+
+- The STA constraints reproduce the flow's sign-off slacks in `docs/layout/metrics.json` exactly.
+- Critical path: lane 0's PC → buffer tree → 64:1 `imem0` read mux → decode → ALU → lane-state
+  next-state logic (`lane0_st[51]`, `delay[5]`); about 10.7 of its 17.6 ns are buffer cells.
+- 60 MHz is met at the typical and fast corners, **not at the slow corner**. All 22 tests also
+  pass at slow 60 MHz in simulation, but they do not exercise the failing path; STA is the sign-off.
+- Setup/hold: Icarus ignores `$setuphold`, so a generated monitor checks all 4,808 flip-flops
+  against their SDF setup/hold on every edge: 0 violations in all 66 runs (383,915 cycles each).
+- Not covered: the Tiny Tapeout IO ring and mux (macro only), min/max RC extraction (nominal SPEF
+  only). See the caveats in `TIMING_GL.md`.

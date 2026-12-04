@@ -1,4 +1,4 @@
-.PHONY: sigrok-check mutants all lean emit sync-src smoke verify-asm timing-check check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat routed-equiv routed-equiv-mutants formal synth-ihp verify-playground submission-check fpga-ulx3s fpga-tn20k clean
+.PHONY: sigrok-check mutants all lean emit sync-src smoke verify-asm timing-check check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat routed-equiv routed-equiv-mutants gl-timed gl-timed-full formal synth-ihp verify-playground submission-check fpga-ulx3s fpga-tn20k clean
 
 all: lean emit sync-src smoke verify-asm timing-check check-sorry test test-icarus fuzz-100k yosys-sat gate-sim formal
 
@@ -72,6 +72,16 @@ routed-equiv:
 routed-equiv-mutants:
 	./test/run_routed_equiv.sh --mutants
 
+# Routed netlist + SPEF: OpenSTA at slow/typ/fast (slack, Fmax, SDF), then the cocotb suite on
+# the SDF-annotated netlist in Icarus at the real 50 MHz clock (docs/TIMING_GL.md). Not in `all`:
+# gl-timed runs 4 short tests (~15 min); gl-timed-full runs all 22 at slow 50 MHz, slow 60 MHz and
+# fast 50 MHz (66 simulator processes, ~32 CPU-hours; JOBS=N in parallel, default 8, ~0.5 GB each).
+gl-timed:
+	./test/run_timed_gl.sh
+
+gl-timed-full:
+	./test/run_timed_gl.sh --full
+
 gate-sim: yosys-sat
 	$(MAKE) -C test -f Makefile.gate
 
@@ -94,4 +104,4 @@ fpga-tn20k:
 	./fpga/tangnano20k/build_tn20k.sh
 
 clean:
-	rm -rf test/sim_build test/sim_build_gate test/results.xml test/plumb_formal build/
+	rm -rf test/sim_build test/sim_build_gate test/sim_build_timed test/results.xml test/plumb_formal build/
