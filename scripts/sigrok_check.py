@@ -175,6 +175,11 @@ CHECKS += [
            (172, 992, 1811, 0, 2047, 1024, 1, 1500, 300, 600, 900, 1200, 1400, 1600, 1800, 2000, 0, 0, 0, 1)]
           + [r"^sbus_futaba-1: 0x00$"], "rx", 500, annotations="sbus_futaba", forbid=WARN,
           note="inverted 8E2 at 100 kbaud exactly, parity computed by the firmware"),
+    Check("AVR PDI: STCS x2, LDCS x2 with device replies", "test_census_avr_pdi",
+          {"reset": sig("uio1"), "data": sig("uio0")}, "avr_pdi:reset=p.reset:data=p.data",
+          [r"STCS ctrl 0x03", r"STCS reset 0x59", r"LDCS reset 0x01", r"LDCS ctrl 0x03"],
+          "data", 50, annotations="avr_pdi", forbid=WARN + [r"(?i)parity error|frame"],
+          note="PDI_CLK ~1 MHz (50..62-cycle cells), parity computed by the firmware; device replies decoded too"),
 ]
 
 # census fork A (sync serial)
