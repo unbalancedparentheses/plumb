@@ -274,28 +274,34 @@ theorem chip_uartTx_pop (st : ChipState) (uiIn uioIn : BitVec 8) (h : runMode ui
 
 /-- **UART RX, one frame, from the chip's input pin.** `uart_rx` in lane 0 at its loop head,
     identity input crossbar, run mode. If `ui_in[0]` falls on cycle 0 (START), reads `b` LSB
-    first at the bit centres `12 + 8k`, and is high on cycles 78 and 79 (STOP), then lane 0
-    publishes `b` to its host TX port with the strobe high on cycle 77 and only then, pulses
-    event 1 on cycle 78 and only then, and is back at its loop head on cycle 80. -/
+    first at the bit centres `12 + 8k`, and is high on cycles 72 and 73 (start of STOP), then
+    lane 0 publishes `b` to its host TX port with the strobe high on cycle 70 and only then,
+    pulses event 1 on cycle 71 and only then, and is back at its loop head on cycle 73 (74 if
+    `ui_in[0]` is still low on cycle 71). -/
 theorem chip_uartRx_frame (b : BitVec 8) (ins : Nat → BitVec 8 × BitVec 8)
     (hrun : ∀ k, runMode (ins k).1) (st : ChipState)
     (hrom : imem0Holds st (romOf uartRx)) (hen : lane0On st) (hsel : st.inSel64 = identitySel64)
     (hs : uartRxReady st.lane0)
     (hstart : BitVec.extractLsb' 0 1 (ins 0).1 = 0#1)
     (hbits : ∀ k, k < 8 → BitVec.extractLsb' 0 1 (ins (12 + 8 * k)).1 = BitVec.extractLsb' k 1 b)
-    (hstop0 : BitVec.extractLsb' 0 1 (ins 78).1 = 1#1)
-    (hstop1 : BitVec.extractLsb' 0 1 (ins 79).1 = 1#1) :
-    (chipRun ins st 77).lane0.hostTx = b ∧
-    (∀ t, 1 ≤ t → t ≤ 80 →
-      (chipRun ins st t).lane0.hostTxVld = (if t = 77 then 1#1 else 0#1) ∧
-      (chipRun ins st t).lane0.evtOut = (if t = 78 then 1#4 else 0#4)) ∧
-    uartRxReady (chipRun ins st 80).lane0 := by
+    (hstop0 : BitVec.extractLsb' 0 1 (ins 72).1 = 1#1)
+    (hstop1 : BitVec.extractLsb' 0 1 (ins 73).1 = 1#1) :
+    (chipRun ins st 70).lane0.hostTx = b ∧
+    (∀ t, 1 ≤ t → t ≤ (if BitVec.extractLsb' 0 1 (ins 71).1 = 1#1 then 73 else 74) →
+      (chipRun ins st t).lane0.hostTxVld = (if t = 70 then 1#1 else 0#1) ∧
+      (chipRun ins st t).lane0.evtOut = (if t = 71 then 1#4 else 0#4)) ∧
+    uartRxReady
+      (chipRun ins st (if BitVec.extractLsb' 0 1 (ins 71).1 = 1#1 then 73 else 74)).lane0 := by
   have hsim := chip_lane0_eq_runF (romOf uartRx) ins hrun st hen hrom
   have hpin := chipLane0In_pin ins hrun st hsel
   have hf := uartRx_frame b (chipLane0In ins st) st.lane0 hs
     ((hpin 0 0 (by omega)).trans hstart)
     (fun k hk => (hpin _ 0 (by omega)).trans (hbits k hk))
-    ((hpin 78 0 (by omega)).trans hstop0) ((hpin 79 0 (by omega)).trans hstop1)
+    ((hpin 72 0 (by omega)).trans hstop0) ((hpin 73 0 (by omega)).trans hstop1)
+  have hend : uartRxEnd (chipLane0In ins st) =
+      (if BitVec.extractLsb' 0 1 (ins 71).1 = 1#1 then 73 else 74) := by
+    unfold uartRxEnd; rw [hpin 71 0 (by omega)]
+  rw [hend] at hf
   refine ⟨?_, fun t h1 ht => ?_, ?_⟩
   · rw [hsim]; exact hf.1
   · rw [hsim]; exact hf.2.1 t h1 ht

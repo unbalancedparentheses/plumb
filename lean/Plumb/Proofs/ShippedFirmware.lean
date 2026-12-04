@@ -160,22 +160,29 @@ theorem uartRx_idle (inp : Nat → LaneIn) (s : LaneState) (hs : uartRxReady s)
   lane_step [uartRx_words, hp, hhi]
   simp [runF_zero, uartRxReady, hhi]
 
+/-- The cycle on which `uart_rx` is back at its loop head after a frame whose START edge is on
+    cycle 0: `WAITPIN_HI` runs on cycle 71 and passes at once if the line is already high (bit 7
+    ended early or was a 1), otherwise one cycle later. -/
+def uartRxEnd (inp : Nat → LaneIn) : Nat := if pinIn (inp 71) 0 = 1#1 then 73 else 74
+
 set_option maxRecDepth 20000 in
 /-- **UART RX, one frame of the shipped program.** The receiver detects the falling edge of
     START on cycle 0 and samples data bit `k` on cycle `12 + 8k`, the centre of the bit cell
     (START covers cycles `0..7`, bit `k` covers `8 + 8k .. 15 + 8k`). If those samples read
-    `b` LSB first and the line is high (STOP) on cycles 78 and 79, the lane publishes `b` with
-    `hostTxVld` high on cycle 77 and only then, pulses event 1 on cycle 78 and only then, and is
-    back at the loop head on cycle 80. The line on every other cycle is unconstrained. -/
+    `b` LSB first and the line is high on cycles 72 and 73 (the start of STOP, which nominally
+    covers `72..79`), the lane publishes `b` with `hostTxVld` high on cycle 70 and only then,
+    pulses event 1 on cycle 71 and only then, and is back at the loop head on cycle
+    `uartRxEnd inp` (73, or 74 if the line is still low on cycle 71), 6 or 7 cycles before the
+    nominal end of the frame. The line on every other cycle is unconstrained. -/
 theorem uartRx_frame (b : BitVec 8) (inp : Nat → LaneIn) (s : LaneState) (hs : uartRxReady s)
     (hstart : pinIn (inp 0) 0 = 0#1)
     (hbits : ∀ k, k < 8 → pinIn (inp (12 + 8 * k)) 0 = BitVec.extractLsb' k 1 b)
-    (hstop0 : pinIn (inp 78) 0 = 1#1) (hstop1 : pinIn (inp 79) 0 = 1#1) :
-    (runF (romOf uartRx) inp s 77).hostTx = b ∧
-    (∀ t, 1 ≤ t → t ≤ 80 →
-      (runF (romOf uartRx) inp s t).hostTxVld = (if t = 77 then 1#1 else 0#1) ∧
-      (runF (romOf uartRx) inp s t).evtOut = (if t = 78 then 1#4 else 0#4)) ∧
-    uartRxReady (runF (romOf uartRx) inp s 80) := by
+    (hstop0 : pinIn (inp 72) 0 = 1#1) (hstop1 : pinIn (inp 73) 0 = 1#1) :
+    (runF (romOf uartRx) inp s 70).hostTx = b ∧
+    (∀ t, 1 ≤ t → t ≤ uartRxEnd inp →
+      (runF (romOf uartRx) inp s t).hostTxVld = (if t = 70 then 1#1 else 0#1) ∧
+      (runF (romOf uartRx) inp s t).evtOut = (if t = 71 then 1#4 else 0#4)) ∧
+    uartRxReady (runF (romOf uartRx) inp s (uartRxEnd inp)) := by
   obtain ⟨pc, r0, r1, r2, r3, op, oe, dl, ev, pi, cy, htx, hv⟩ := s
   obtain ⟨hpc, hd, hp⟩ := hs
   simp only at hpc hd hp
@@ -184,19 +191,96 @@ theorem uartRx_frame (b : BitVec 8) (inp : Nat → LaneIn) (s : LaneState) (hs :
   have h2 := hbits 2 (by omega); have h3 := hbits 3 (by omega)
   have h4 := hbits 4 (by omega); have h5 := hbits 5 (by omega)
   have h6 := hbits 6 (by omega); have h7 := hbits 7 (by omega)
-  simp only [pinIn, Nat.reduceMul, Nat.reduceAdd] at hstart h0 h1 h2 h3 h4 h5 h6 h7 hstop0 hstop1
-  refine ⟨?_, ?_, ?_⟩
-  · iterate 77 (lane_step [uartRx_words, hp, hstart, hstop0])
+  unfold uartRxEnd
+  simp only [pinIn, Nat.reduceMul, Nat.reduceAdd] at hstart h0 h1 h2 h3 h4 h5 h6 h7 hstop0 hstop1 ⊢
+  refine ⟨?_, ?_⟩
+  · iterate 70 (lane_step [uartRx_words, hp, hstart])
     simp only [runF_zero]
     bv_decide
-  · intro t h1t ht
-    iterate 81 (
-      rcases t with _ | t
-      · first | omega | simp [runF_zero]
-      lane_step [uartRx_words, hp, hstart, hstop0])
-    omega
-  · iterate 80 (lane_step [uartRx_words, hp, hstart, hstop0])
-    simp [runF_zero, uartRxReady, hstop1]
+  by_cases h71 : BitVec.extractLsb' 0 1 (inp 71).inPin = 1#1
+  · simp only [h71, if_true]
+    refine ⟨?_, ?_⟩
+    · intro t h1t ht
+      iterate 74 (
+        rcases t with _ | t
+        · first | omega | simp [runF_zero]
+        lane_step [uartRx_words, hp, hstart, h71, hstop0])
+      omega
+    · iterate 73 (lane_step [uartRx_words, hp, hstart, h71, hstop0])
+      simp [runF_zero, uartRxReady, hstop0]
+  · have h71' : BitVec.extractLsb' 0 1 (inp 71).inPin = 0#1 := by
+      revert h71; generalize BitVec.extractLsb' 0 1 (inp 71).inPin = x; revert x; decide
+    simp only [h71, if_false]
+    refine ⟨?_, ?_⟩
+    · intro t h1t ht
+      iterate 75 (
+        rcases t with _ | t
+        · first | omega | simp [runF_zero]
+        lane_step [uartRx_words, hp, hstart, h71', hstop0, hstop1])
+      omega
+    · iterate 74 (lane_step [uartRx_words, hp, hstart, h71', hstop0, hstop1])
+      simp [runF_zero, uartRxReady, hstop1]
+
+/-- **UART RX, idle for `m` cycles.** `uartRx_idle` iterated: while the line stays high the
+    receiver stays at its loop head. -/
+theorem uartRx_idle_n (inp : Nat → LaneIn) (s : LaneState) (hs : uartRxReady s) (m : Nat)
+    (hhi : ∀ t, t < m → pinIn (inp t) 0 = 1#1) :
+    uartRxReady (runF (romOf uartRx) inp s m) := by
+  induction m with
+  | zero => simpa [runF_zero] using hs
+  | succ m ih =>
+    rw [runF_add]
+    exact (uartRx_idle _ _ (ih fun t ht => hhi t (by omega)) (by simpa using hhi m (by omega))).1
+
+/-- **UART RX, ready for the next frame from cycle 74.** After a frame whose START edge is on
+    cycle 0, read as in `uartRx_frame`, if the line stays high (STOP, then idle) from cycle 72
+    up to cycle `n - 1`, the receiver is at its loop head, having seen the line high, on every
+    cycle `n ≥ 74`. So the next START edge may arrive on any cycle from 74 on, 6 cycles (3/4
+    of a bit) before the nominal end of the frame at 80, and `uartRx_frame` applies again
+    from there (`uartRx_back_to_back`). -/
+theorem uartRx_ready_by (b : BitVec 8) (inp : Nat → LaneIn) (s : LaneState) (hs : uartRxReady s)
+    (hstart : pinIn (inp 0) 0 = 0#1)
+    (hbits : ∀ k, k < 8 → pinIn (inp (12 + 8 * k)) 0 = BitVec.extractLsb' k 1 b)
+    (n : Nat) (hn : 74 ≤ n) (hidle : ∀ t, 72 ≤ t → t < n → pinIn (inp t) 0 = 1#1) :
+    uartRxReady (runF (romOf uartRx) inp s n) := by
+  have hf := uartRx_frame b inp s hs hstart hbits (hidle 72 (by omega) (by omega))
+    (hidle 73 (by omega) (by omega))
+  have he : uartRxEnd inp ≤ 74 := by unfold uartRxEnd; split <;> omega
+  have he' : 73 ≤ uartRxEnd inp := by unfold uartRxEnd; split <;> omega
+  obtain ⟨m, rfl⟩ : ∃ m, n = uartRxEnd inp + m := ⟨n - uartRxEnd inp, by omega⟩
+  rw [runF_add]
+  exact uartRx_idle_n _ _ hf.2.2 m (fun t ht => hidle _ (by omega) (by omega))
+
+/-- **UART RX, two frames back to back.** A second START edge on any cycle `n ≥ 74` after the
+    first (the nominal frame is 80 cycles, so up to 6 cycles early) is caught: both bytes are published, `b₁` on cycle 70 and `b₂` on
+    cycle `n + 70`. The line must be high from cycle 72 until the second START edge and on
+    cycles `n + 72`, `n + 73`; everywhere else only the sampling cycles are constrained. -/
+theorem uartRx_back_to_back (b₁ b₂ : BitVec 8) (inp : Nat → LaneIn) (s : LaneState)
+    (hs : uartRxReady s) (n : Nat) (hn : 74 ≤ n)
+    (hstart₁ : pinIn (inp 0) 0 = 0#1)
+    (hbits₁ : ∀ k, k < 8 → pinIn (inp (12 + 8 * k)) 0 = BitVec.extractLsb' k 1 b₁)
+    (hidle : ∀ t, 72 ≤ t → t < n → pinIn (inp t) 0 = 1#1)
+    (hstart₂ : pinIn (inp n) 0 = 0#1)
+    (hbits₂ : ∀ k, k < 8 → pinIn (inp (n + 12 + 8 * k)) 0 = BitVec.extractLsb' k 1 b₂)
+    (hstop₂ : pinIn (inp (n + 72)) 0 = 1#1) (hstop₂' : pinIn (inp (n + 73)) 0 = 1#1) :
+    (runF (romOf uartRx) inp s 70).hostTx = b₁ ∧
+    (runF (romOf uartRx) inp s 70).hostTxVld = 1#1 ∧
+    (runF (romOf uartRx) inp s (n + 70)).hostTx = b₂ ∧
+    (runF (romOf uartRx) inp s (n + 70)).hostTxVld = 1#1 := by
+  have h₁ := uartRx_frame b₁ inp s hs hstart₁ hbits₁ (hidle 72 (by omega) (by omega))
+    (hidle 73 (by omega) (by omega))
+  have hr := uartRx_ready_by b₁ inp s hs hstart₁ hbits₁ n hn hidle
+  have h₂ := uartRx_frame b₂ (fun k => inp (k + n)) _ hr (by simpa using hstart₂)
+    (fun k hk => by
+      have h := hbits₂ k hk
+      rw [show n + 12 + 8 * k = 12 + 8 * k + n by omega] at h
+      exact h)
+    (by simpa [Nat.add_comm] using hstop₂) (by simpa [Nat.add_comm] using hstop₂')
+  have he : 70 ≤ uartRxEnd inp := by unfold uartRxEnd; split <;> omega
+  have he₂ : 70 ≤ uartRxEnd (fun k => inp (k + n)) := by unfold uartRxEnd; split <;> omega
+  refine ⟨h₁.1, by simpa using (h₁.2.1 70 (by omega) he).1, ?_, ?_⟩
+  · rw [runF_add]; exact h₂.1
+  · rw [runF_add]; simpa using (h₂.2.1 70 (by omega) he₂).1
 
 -- ============================================================================
 -- SPI master (`spi_master.pasm`)

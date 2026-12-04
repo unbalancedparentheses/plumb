@@ -38,16 +38,19 @@ def uartTx : List (BitVec 16) :=
   , jmp 0#2 0#2 3#6 ]        -- 13        JMP     wait_byte
 
 /-- `firmware/programs/uart_rx.pasm`: 8N1 receiver on pin 0, samples at bit centres (8 cycles
-    per bit), publishes the byte with `HOST_TX` and pulses event 1. Loop head is word 0. -/
+    per bit), publishes the byte with `HOST_TX` and pulses event 1. Bit 7 is sampled outside the
+    loop with no trailing delay, so the receiver is back at its loop head (word 0) early in the
+    STOP bit and catches a following frame even from a fast transmitter. -/
 def uartRx : List (BitVec 16) :=
   [ waitpin 3#2 0#2 10#8         -- 0 rx_idle: WAITPIN_FALL 0, 10
-  , ldi 1#2 8#8                  -- 1          LDI r1, 8
+  , ldi 1#2 7#8                  -- 1          LDI r1, 7
   , inbit 0#2 0#2 6#6 0#1 0#1    -- 2 rx_loop: INBIT r0, 0, 6, 0, 0
   , djnz 1#2 2#6                 -- 3          DJNZ r1, rx_loop
-  , hostio 0#2 0#2               -- 4          HOST_TX r0
-  , evtout 1#4                   -- 5          EVTOUT 1
-  , waitpin 1#2 0#2 0#8          -- 6          WAITPIN_HI 0, 0
-  , jmp 0#2 0#2 0#6 ]            -- 7          JMP rx_idle
+  , inbit 0#2 0#2 0#6 0#1 0#1    -- 4          INBIT r0, 0, 0, 0, 0
+  , hostio 0#2 0#2               -- 5          HOST_TX r0
+  , evtout 1#4                   -- 6          EVTOUT 1
+  , waitpin 1#2 0#2 0#8          -- 7          WAITPIN_HI 0, 0
+  , jmp 0#2 0#2 0#6 ]            -- 8          JMP rx_idle
 
 /-- `firmware/programs/spi_master.pasm`: SPI mode 0 master. Pin 0 MOSI, pin 1 SCLK, pin 2 CS_n;
     input pin 0 MISO. Loop head `spi_wait` is word 2. -/
@@ -205,7 +208,8 @@ theorem uartTx_words : uartTx =
      0x0006#16, 0x6018#16, 0xA409#16, 0x4011#16, 0x0007#16, 0x9003#16] := by decide
 
 theorem uartRx_words : uartRx =
-    [0x8C0A#16, 0x1408#16, 0x7018#16, 0xA402#16, 0xF000#16, 0xC001#16, 0x8400#16, 0x9000#16] := by
+    [0x8C0A#16, 0x1407#16, 0x7018#16, 0xA402#16, 0x7000#16, 0xF000#16, 0xC001#16, 0x8400#16,
+     0x9000#16] := by
   decide
 
 theorem spiMaster_words : spiMaster =

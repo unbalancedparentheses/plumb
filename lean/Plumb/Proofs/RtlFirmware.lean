@@ -105,19 +105,21 @@ theorem rtl_ws2812Tx_frame (b : BitVec 8) (ins : Nat → BitVec 8 × BitVec 8)
 
 /-- **UART RX from the RTL's pin to the host.** With the shipped `uart_rx` loaded in lane 0 at its
     loop head and the reset input crossbar, if `ui_in[0]` carries a START bit, the eight bits of
-    `b` at the sampling cycles and a STOP bit, then on cycle 77 the `PlumbCore` design's lane 0
-    register publishes `b` to the host with its valid bit set. -/
+    `b` at the sampling cycles and is high on cycles 72 and 73 (the start of STOP), then on
+    cycle 70 the `PlumbCore` design's lane 0 register publishes `b` to the host with its valid
+    bit set. -/
 theorem rtl_uartRx_frame (b : BitVec 8) (ins : Nat → BitVec 8 × BitVec 8)
     (hrun : ∀ k, runMode (ins k).1) (s : ChipState) (m : ModState) (hR : Rel s m)
     (hrom : imem0Holds s (romOf uartRx)) (hen : lane0On s) (hsel : s.inSel64 = identitySel64)
     (hs : uartRxReady s.lane0)
     (hstart : BitVec.extractLsb' 0 1 (ins 0).1 = 0#1)
     (hbits : ∀ k, k < 8 → BitVec.extractLsb' 0 1 (ins (12 + 8 * k)).1 = BitVec.extractLsb' k 1 b)
-    (hstop0 : BitVec.extractLsb' 0 1 (ins 78).1 = 1#1)
-    (hstop1 : BitVec.extractLsb' 0 1 (ins 79).1 = 1#1) :
-    ∃ L, (rtlRunN ins m 77).regs.bvs 72 "lane0_st" = packLane L ∧
+    (hstop0 : BitVec.extractLsb' 0 1 (ins 72).1 = 1#1)
+    (hstop1 : BitVec.extractLsb' 0 1 (ins 73).1 = 1#1) :
+    ∃ L, (rtlRunN ins m 70).regs.bvs 72 "lane0_st" = packLane L ∧
       L.hostTx = b ∧ L.hostTxVld = 1#1 := by
   have h := chip_uartRx_frame b ins hrun s hrom hen hsel hs hstart hbits hstop0 hstop1
-  exact ⟨_, rtl_lane0_eq ins s m hR 77, h.1, ((h.2.1 77 (by omega) (by omega)).1).trans (by simp)⟩
+  exact ⟨_, rtl_lane0_eq ins s m hR 70, h.1,
+    ((h.2.1 70 (by omega) (by split <;> omega)).1).trans (by simp)⟩
 
 end Plumb.Proofs.RtlFirmware
