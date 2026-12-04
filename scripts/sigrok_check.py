@@ -150,6 +150,25 @@ CHECKS += [
            r"CHANNEL 3: 128$", r"CHANNEL 4: 85$", r"CHANNEL 5: 1$", r"BREAK", r"MARK AFTER BREAK",
            r"STARTCODE 0", r"CHANNEL 1: 170$", r"CHANNEL 2: 15$"], "tx", 200, forbid=WARN, annotations="dmx512",
           note="250 kbit/s (200 cycles/bit), BREAK 176 us, MAB 16 us, BREAK to BREAK >= 1204 us"),
+    Check("MIDI OUT, four channel messages", "test_census_midi", {"rx": sig("uo0")},
+          "uart:rx=p.rx:baudrate=31250,midi",
+          [r"Channel 1: note on \(note = 60 'C4', velocity = 100\)", r"Channel 1: note off \(note = 60",
+           r"Channel 1: control change 'channel volume MSB.*param = 0x7f", r"Channel 6: program change"],
+          "rx", 1600, annotations="midi", forbid=WARN, note="31,250 baud exactly (1600 cycles/bit)"),
+    Check("LIN 2.x master, two frames", "test_census_lin", {"rx": sig("uo0")},
+          "uart:rx=p.rx:baudrate=19200,lin",
+          [r"Break condition", r"^lin-1: Sync$", r"ID: 10 Parity: 1 \(ok\)", r"Data: 0x12", r"Data: 0x34",
+           r"Data: 0xAB", r"Data: 0xFF", r"Checksum: 0xBD", r"Break condition", r"^lin-1: Sync$",
+           r"ID: 23 Parity: 2 \(ok\)", r"Data: 0x80", r"Checksum: 0xDB"],
+          "rx", 2604, annotations="lin", forbid=WARN + [r"(?i)bad|!="],
+          note="19,201 baud (2604 cycles/bit), break 13 Tbit, enhanced checksum computed by the firmware"),
+    Check("Modbus RTU master, two frames", "test_census_modbus_rtu", {"tx": sig("uo0")},
+          "uart:tx=p.tx:baudrate=19200:parity=even,modbus",
+          [r"Slave ID: 17", r"Function 3: Read Holding Registers", r"Start at address 0x6B", r"Read 3 units",
+           r"CRC correct", r"Slave ID: 1$", r"Function 6: Write Single Register", r"Address 0x1 ",
+           r"Register Value 0x3 ", r"CRC correct"],
+          "tx", 2604, annotations="modbus", forbid=WARN,
+          note="8E1 at 19,201 baud, CRC-16 computed by the firmware with the codec"),
 ]
 
 
@@ -243,7 +262,8 @@ def main() -> int:
     lines = ["# sigrok decodes of the RTL test captures", "",
              "| Check | Capture | sigrok decoder | Result | Note |", "|---|---|---|---|---|"]
     for c, status, good, _ in results:
-        lines.append(f"| {c.name} | `{c.capture}` | `{c.decoder.split(':')[0]}` | {status} | {c.note} |")
+        stack = "+".join(d.split(":")[0] for d in c.decoder.split(","))
+        lines.append(f"| {c.name} | `{c.capture}` | `{stack}` | {status} | {c.note} |")
     report = "\n".join(lines) + "\n"
     print(report)
     for c, status, good, bad in results:
