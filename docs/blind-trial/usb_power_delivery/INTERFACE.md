@@ -12,10 +12,10 @@ Clock: 50 MHz design clock, 1 cycle = 20 ns. All times below are in chip cycles.
 
 | Lane | Program (`firmware/programs/`) | Job |
 | --- | --- | --- |
-| 1 | `blind_usb_power_delivery_sop.pasm` | Preamble + SOP bits (no pins) |
+| 1 | `blind_usb_power_delivery_sop.pasm` | Preamble + SOP bits (no pins); GoodCRC bit slicer if requested |
 | 2 | `blind_usb_power_delivery_phy.pasm` | BMC transmitter on CC |
 | 3 | `blind_usb_power_delivery.pasm` | host FIFO, CRC-32, 4b5b, EOP (uses the shared codec) |
-| 0 | unused | free |
+| 0 | `blind_usb_power_delivery_rx.pasm` (optional) | GoodCRC check, only for reception (see below) |
 
 Load each program at address 0 of its lane (`0x1` Write IMEM, words from `firmware/plumb_asm.py`),
 then enable lanes 1, 2, 3 together: lane enable mask `0b1110` (`0x2` command). The pin and event
@@ -29,7 +29,8 @@ crossbars stay at their reset (identity) setting.
 | `uio[1..7]` | none | never driven (`uio_oe = 0`); `uio_out[1..3]` stay 0 |
 | `uo_out[7:0]` | output | not used by the program (all 0 while running); in `cfg_mode` the host readback byte |
 | `ui_in[7:5]` | input | host SPI (`cfg_mode`, `cfg_sclk`, `cfg_mosi`) as in docs/ISA.md section 5 |
-| `uio_in`, `ui_in[4:0]` | input | ignored |
+| `uio_in[0]` | input | CC from the far end, read only when GoodCRC reception is requested (below) |
+| other `uio_in`, `ui_in[4:0]` | input | ignored |
 
 Note: in `cfg_mode = 1` the chip forces `uio_oe = 0` and the lanes pause, so the host must not
 enter `cfg_mode` while a frame is on the wire. Push the bytes that do not fit the FIFO with live
@@ -92,9 +93,55 @@ at `t0`. The level before `t0` is low, so the first Preamble edge rises.
 
 - Lane 2 `HOST_TX` = number of frames sent since the lanes were enabled (mod 256), written when
   CC is released. Read it with `0x7` Select Readback Lane = 2 and `cfg_mode = 1` (`uo_out`).
-- No GoodCRC reception in this version. The input pins are not read. If GoodCRC reception is
-  added later it will use lane 0 only and be described in a new section here; nothing above
-  will change.
+- GoodCRC reception: see the next section (lanes 0 and 1, opt-in per frame).
+
+## GoodCRC reception (optional, added after the first version of this file)
+
+The transmit behaviour above does not change. Reception is opt-in per frame, so a host that
+never asks for it sees exactly the transmitter described above.
+
+Setup (once, in `cfg_mode`):
+
+- Load `firmware/programs/blind_usb_power_delivery_rx.pasm` into lane 0 and enable all four
+  lanes: lane enable mask `0b1111` (lanes 1-3 load as above).
+- Input crossbar: route lane 1's four logical inputs to `uio_in[0]`: `0x4` Set Input Crossbar
+  with `log_in = 4, 5, 6, 7` and `phys_src = 8` (four commands). Lane 0's inputs are not used.
+
+Per frame: push one byte (any value) into **lane 1's** FIFO (`0x5`, lane = 1) before the
+frame's SOP has been sent (simplest: together with `N`, before the lanes run). Lane 1 takes it
+at the end of the SOP; with no byte there, lane 1 goes back to idle as in the TX-only case.
+
+What happens:
+
+1. The end of our frame is detected inside the chip at trailing edge - 2. Lane 0 then sets its
+   `HOST_TX` to `0xFE` (reply awaited).
+2. `uio_in[0]` is read as CC while `uio_oe[0] = 0`. What the far end model puts on `uio_in[0]`
+   while the chip drives CC does not matter, nor does the idle level between frames.
+3. The receiver resyncs on every bit-start edge and samples the level 115 to 118 cycles after
+   it; a level change by then is a 1. This works for far-end bit times of about 125 to 225
+   cycles (the spec's 270-330 kbit/s is 151-185 cycles). It looks for the end of an SOP (the
+   last two bits of Sync-1 and all of Sync-2, after a Preamble), then reads 12 data symbols
+   and expects EOP as symbol 13. It does not check the Preamble length or the first K-codes.
+4. The 12 symbols are decoded 4b5b to 6 bytes (header + CRC-32) and the CRC-32 residual is
+   checked on chip.
+5. Lane 0 `HOST_TX` result:
+   - `0x00`..`0x0F`: a frame of exactly 2 bytes (header with NumDataObjects = 0, i.e. a control
+     message such as GoodCRC) with a correct CRC-32 and EOP. The value is header bits 11..8:
+     `MessageID << 1 | PortPowerRole`. The host compares the MessageID with the one it sent
+     (and PortPowerRole = 0 for a sink). The message type itself is not checked on chip.
+   - `0xFF`: no valid reply: wrong CRC, no EOP where expected (the frame is longer or shorter
+     than 2 bytes), edges stopping mid-frame, or no SOP at all within 51,200 cycles (1.02 ms)
+     of the end of our frame. A 5b code that is not in the table is not rejected by itself; it
+     decodes to some nibble and the CRC fails.
+6. Timing: lane 0 writes the result when it has seen EOP (good frame) or when lane 1 gives up:
+   256 cycles after the last edge once an SOP was found, or 51,200 cycles after the end of our
+   frame if no SOP came (stray edges that never form an SOP restart that wait). Lane 1 is busy
+   until then.
+
+Rules for the host when reception is requested: do not enter `cfg_mode` (readback, pushes in
+`cfg_mode`) until the reply has ended plus 600 cycles, or 52,000 cycles after our frame if no
+reply comes, because `cfg_mode` pauses the lanes; and do not queue the next frame's `N` before
+that either. Then read lane 0's `HOST_TX` (`0x7` with lane 0, `cfg_mode = 1`).
 
 ## Example
 
