@@ -1,5 +1,6 @@
 import Plumb.Proofs.ChipRefinement
 import Plumb.Proofs.ChipFirmware
+import Plumb.Proofs.EthTxPins
 
 /-!
 # Firmware to RTL pins (`Plumb.Proofs.RtlFirmware`)
@@ -61,6 +62,71 @@ theorem rtl_uo_eq (ins : Nat → BitVec 8 × BitVec 8) (hrun : ∀ k, runMode (i
   rw [rtlOut]
   exact h
 
+/-- The RTL's 10BASE-T serializer does not transmit on lane 0: it is disabled, or its TX lane is
+    another lane. It may be enabled and sending frames on another lane's pins. -/
+abbrev ethSparesLane0 (m : ModState) : Prop :=
+  EthTx.en (m.regs.bvs 83 "eth_st") = false ∨ EthTx.ovLane (m.regs.bvs 83 "eth_st") ≠ 0#2
+
+/-- In run mode the RTL serializer's configuration is constant. -/
+theorem run_eth_cfg (ins : Nat → BitVec 8 × BitVec 8) (hrun : ∀ k, runMode (ins k).1)
+    (s : ChipState) (m : ModState) (hR : Rel s m) (n : Nat) :
+    (Plumb.Proofs.EthTx.unpackF ((rtlRunN ins m n).regs.bvs 83 "eth_st")).cfg =
+      (Plumb.Proofs.EthTx.unpackF (m.regs.bvs 83 "eth_st")).cfg := by
+  induction n generalizing ins s m with
+  | zero => rfl
+  | succ n ih =>
+    refine (ih (fun k => ins (k + 1)) (fun k => hrun (k + 1)) _ _
+      (chip_step_rel hR (ins 0).1 (ins 0).2)).trans ?_
+    rw [F_eth hR (ins 0).1 (ins 0).2 rfl]
+    obtain ⟨c, hc⟩ := Plumb.Proofs.EthTx.ethTxNext_run s _ (ins 0).1 (hrun 0)
+    rw [hc]
+    exact Plumb.Proofs.EthTx.ethTxStep_run_cfg _ _ _
+
+theorem free_lane0 (e : BitVec 83)
+    (h : EthTx.en e = false ∨ EthTx.ovLane e ≠ 0#2) (j : Nat) (hj : j < 4) :
+    Plumb.Proofs.EthTx.ethFree e (Plumb.Proofs.LaneIsolation.selEntry identitySel64 j) := by
+  unfold Plumb.Proofs.EthTx.ethFree
+  rw [Plumb.Proofs.LaneIsolation.selEntry_identity j (by omega), show j / 4 = 0 by omega]
+  rcases h with h | h
+  · exact Or.inl h
+  · refine Or.inr (Or.inl fun h0 => h ?_)
+    exact BitVec.eq_of_toNat_eq (by simpa using h0)
+
+theorem low_bit (a b : BitVec 8) (j : Nat) (hj : j < 8) :
+    BitVec.extractLsb' j 1 (a ++ b) = BitVec.extractLsb' j 1 b := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append]
+  have : i = 0 := by omega
+  subst this
+  simp [show j < 8 from hj]
+
+/-- **Lane 0's pins on the RTL, serializer on or off.** With the identity output crossbar and the
+    serializer not transmitting on lane 0, bits 0–3 of the RTL's `uo_out` are the spec chip's on
+    every run-mode cycle. -/
+theorem rtl_uo_lane0_bit (ins : Nat → BitVec 8 × BitVec 8) (hrun : ∀ k, runMode (ins k).1)
+    (s : ChipState) (m : ModState) (hR : Rel s m) (hosel : s.outSel64 = identitySel64)
+    (hsp : ethSparesLane0 m) (t j : Nat) (hj : j < 4) :
+    BitVec.extractLsb' j 1 ((rtlOut ins m t).bvs 8 "uo_out") =
+      BitVec.extractLsb' j 1 (chipOutputs (chipRun ins s t) false).uoOut := by
+  let S : ChipStateEth := ⟨chipRun ins s t, (rtlRunN ins m t).regs.bvs 83 "eth_st"⟩
+  have h := (chip_step_outputs (S := S) ⟨run_rel_N ins s m hR t, rfl⟩ (ins t).1 (ins t).2).1
+  have hc : Sig.cfgMode (ins t).1 = false := by
+    have := hrun t; unfold runMode at this; simp [Sig.cfgMode, this]
+  rw [hc] at h
+  rw [rtlOut, h]
+  have hsel : S.chip.outSel64 = identitySel64 := by
+    show (chipRun ins s t).outSel64 = _
+    rw [(chipRun_cfg ins hrun s t).2.2.2, hosel]
+  have hfree : Plumb.Proofs.EthTx.ethFree S.eth (Plumb.Proofs.LaneIsolation.selEntry S.chip.outSel64 j) := by
+    rw [hsel]
+    exact Plumb.Proofs.EthTx.free_of_cfg (run_eth_cfg ins hrun s m hR t) (free_lane0 _ hsp j hj)
+  have q := (Plumb.Proofs.EthTx.pin_eth S j (by omega)).1
+  rw [Plumb.Proofs.EthTx.not_owns_of_free hfree] at q
+  simp only [Bool.false_eq_true, ↓reduceIte, Plumb.Proofs.EthTx.pinsOutEth, Plumb.Proofs.LaneIsolation.pinsOut] at q
+  rw [low_bit _ _ j (by omega), low_bit _ _ j (by omega)] at q
+  exact q
+
 /-- **UART TX from firmware to the RTL's pin.** Take any RTL state related to a spec state in
     which `uart_tx` (the shipped program) is loaded in lane 0 at its loop head with the reset
     crossbars, and byte `b` is at the head of FIFO 0. If the chip stays in run mode, then on every
@@ -68,11 +134,11 @@ theorem rtl_uo_eq (ins : Nat → BitVec 8 × BitVec 8) (hrun : ∀ k, runMode (i
     the eight bits of `b` LSB first at 8 cycles per bit, STOP. Whatever the other lanes and pins
     do. -/
 theorem rtl_uartTx_frame (b : BitVec 8) (ins : Nat → BitVec 8 × BitVec 8)
-    (hrun : ∀ k, runMode (ins k).1) (s : ChipState) (m : ModState) (hR : Rel s m) (hoff : ethOffReg m)
-    (hs : chipUartTxReady s) (hhead : rxFifoHead s.fifo0 = b) (hvld : rxFifoValid s.fifo0 = 1#1) :
+    (hrun : ∀ k, runMode (ins k).1) (s : ChipState) (m : ModState) (hR : Rel s m)
+    (hsp : ethSparesLane0 m) (hs : chipUartTxReady s) (hhead : rxFifoHead s.fifo0 = b) (hvld : rxFifoValid s.fifo0 = 1#1) :
     ∀ t, t ≤ 85 → BitVec.extractLsb' 0 1 ((rtlOut ins m t).bvs 8 "uo_out") = uartTxWave b t := by
   intro t ht
-  rw [rtl_uo_eq ins hrun s m hR hoff t]
+  rw [rtl_uo_lane0_bit ins hrun s m hR hs.2.2.1 hsp t 0 (by decide)]
   exact (chip_uartTx_frame b ins hrun s hs hhead hvld).1 t ht
 
 /-- The RTL's lane 0 register after `t` cycles holds the spec chip's lane 0 state. -/
@@ -88,7 +154,7 @@ theorem rtl_lane0_eq (ins : Nat → BitVec 8 × BitVec 8) (s : ChipState) (m : M
     MOSI carrying `b`; and on cycle 47 lane 0's register publishes `m` to the host. -/
 theorem rtl_spiMaster_frame (b mi : BitVec 8) (ins : Nat → BitVec 8 × BitVec 8)
     (hrun : ∀ k, runMode (ins k).1) (s : ChipState) (m : ModState) (hR : Rel s m)
-    (hoff : ethOffReg m) (hrom : imem0Holds s (romOf spiMaster)) (hen : lane0On s)
+    (hsp : ethSparesLane0 m) (hrom : imem0Holds s (romOf spiMaster)) (hen : lane0On s)
     (hisel : s.inSel64 = identitySel64) (hosel : s.outSel64 = identitySel64)
     (hs : spiReady s.lane0)
     (hhead : rxFifoHead s.fifo0 = b) (hvld : rxFifoValid s.fifo0 = 1#1)
@@ -103,7 +169,9 @@ theorem rtl_spiMaster_frame (b mi : BitVec 8) (ins : Nat → BitVec 8 × BitVec 
       L.hostTx = mi ∧ L.hostTxVld = 1#1) := by
   have h := chip_spiMaster_frame b mi ins hrun s hrom hen hisel hosel hs hhead hvld hmiso
   refine ⟨fun t ht => ?_, ⟨_, rtl_lane0_eq ins s m hR 47, h.2.1, h.2.2.1⟩⟩
-  rw [rtl_uo_eq ins hrun s m hR hoff t]
+  rw [rtl_uo_lane0_bit ins hrun s m hR hosel hsp t 2 (by decide),
+    rtl_uo_lane0_bit ins hrun s m hR hosel hsp t 1 (by decide),
+    rtl_uo_lane0_bit ins hrun s m hR hosel hsp t 0 (by decide)]
   exact h.1 t ht
 
 /-- **WS2812B from firmware to the RTL's pin.** With the shipped `ws2812_tx` loaded in lane 0 at
@@ -114,7 +182,7 @@ theorem rtl_spiMaster_frame (b mi : BitVec 8) (ins : Nat → BitVec 8 × BitVec 
 theorem rtl_ws2812Tx_frame (bs : List (BitVec 8)) (hne : 0 < bs.length)
     (ins : Nat → BitVec 8 × BitVec 8)
     (hrun : ∀ k, runMode (ins k).1) (s : ChipState) (m : ModState) (hR : Rel s m)
-    (hoff : ethOffReg m) (hrom : imem0Holds s (romOf ws2812Tx)) (hen : lane0On s)
+    (hsp : ethSparesLane0 m) (hrom : imem0Holds s (romOf ws2812Tx)) (hen : lane0On s)
     (hosel : s.outSel64 = identitySel64) (hs : wsReady s.lane0)
     (hin : ∀ i (hi : i < bs.length),
       rxFifoHead (chipRun ins s (wsByteAt i)).fifo0 = bs[i] ∧
@@ -128,9 +196,9 @@ theorem rtl_ws2812Tx_frame (bs : List (BitVec 8)) (hne : 0 < bs.length)
       BitVec.extractLsb' 0 1 ((rtlOut ins m t).bvs 8 "uo_out") = 0#1) := by
   have h := chip_ws2812Tx_frame bs hne ins hrun s hrom hen hosel hs hin hend
   refine ⟨fun t ht => ?_, fun i hi k hk j hj => ?_, fun t h1 h2 => ?_⟩
-  · rw [rtl_uo_eq ins hrun s m hR hoff t]; exact h.1 t ht
-  · rw [rtl_uo_eq ins hrun s m hR hoff]; exact h.2.1 i hi k hk j hj
-  · rw [rtl_uo_eq ins hrun s m hR hoff t]; exact h.2.2.1 t h1 h2
+  · rw [rtl_uo_lane0_bit ins hrun s m hR hosel hsp t 0 (by decide)]; exact h.1 t ht
+  · rw [rtl_uo_lane0_bit ins hrun s m hR hosel hsp _ 0 (by decide)]; exact h.2.1 i hi k hk j hj
+  · rw [rtl_uo_lane0_bit ins hrun s m hR hosel hsp t 0 (by decide)]; exact h.2.2.1 t h1 h2
 
 /-- **UART RX from the RTL's pin to the host.** With the shipped `uart_rx` loaded in lane 0 at its
     loop head and the reset input crossbar, if `ui_in[0]` carries a START bit, the eight bits of

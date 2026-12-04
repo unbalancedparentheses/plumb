@@ -217,9 +217,11 @@ for any stream of inputs with `rst_n` high, the `PlumbCore` RTL's state is relat
 whole-chip model `stepChipEth` (`stepChip` plus the 10BASE-T serializer register), and its
 `uo_out`, `uio_out` and `uio_oe` equal the model's (`chipOutputsEth`) on every cycle. The
 serializer only reads chip state, so `(stepChipEth S ..).chip = stepChip S.chip ..` by
-definition, and with the serializer disabled (its reset state) the pins are exactly
-`chipOutputs`; the RTL firmware and lane-isolation theorems carry that hypothesis, and the boot
-theorems prove it from reset. Proving it found no mismatch.
+definition. Each RTL output pin carries either the spec chip's pin or, when the serializer owns
+its source, the serializer's TX+ / TX- (`rtl_pin_eth`); the lane-isolation and firmware
+theorems hold with the serializer enabled, for every pin it cannot take. On the RTL's TX+ pin
+every preamble, data and FCS bit is `~b` for `h1` cycles then `b` for `h2` (`rtl_eth_bit_cell`;
+5 cycles, 100 ns at 50 MHz with the shipped 3/2). Proving it found no mismatch.
 
 **Shipped firmware.** The programs in `firmware/programs/` are defined in Lean, and
 `make verify-asm` checks the `.pasm` files assemble to exactly those words. For every byte

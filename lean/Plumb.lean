@@ -25,12 +25,15 @@ import Plumb.Proofs.SwdHost
 import Plumb.Proofs.ChipFirmware
 import Plumb.Proofs.SystemProofs
 import Plumb.Proofs.EthTxProofs
+import Plumb.Proofs.EthTxTiming
+import Plumb.Proofs.EthTxPins
 import Plumb.Proofs.ChipRefinement
 import Plumb.Proofs.RtlFirmware
 import Plumb.Proofs.BootToPins
 import Plumb.Proofs.StretchProofs
 import Plumb.Proofs.ExactTiming
 import Plumb.Proofs.LaneIsolation
+import Plumb.Proofs.RtlEthTx
 import Plumb.Proofs.RtlLaneIsolation
 import Plumb.Timing.Abstract
 import Plumb.Timing.Arith
