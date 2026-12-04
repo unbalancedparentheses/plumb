@@ -188,7 +188,7 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 2. **Loading proved only for UART TX;** other programs start from a loaded chip. 16 of 21 programs (USB, Ethernet, CAN, 1-Wire, Manchester, MitM) are tested but not proved.
 
 ### In progress
-- **Evidence that the tests and docs are strong enough** (Dec 4). Three items, none changes the chip; ideas taken from reviewing a competing entry (`josusanmartin/wirelingo`), which has them and lacks RTL-level proofs:
+- **Evidence that the tests and docs are strong enough** (Dec 4). None of these changes the chip; ideas taken from reviewing a competing entry (`josusanmartin/wirelingo`), which has them and lacks RTL-level proofs:
   1. **Mutation testing** (`make mutants`): plant one bug at a time in `src/*.sv` (and later in firmware and the assembler), run the cocotb suite on Verilator, and report which bugs no test catches. Each survivor becomes a new test or a documented reason it cannot be caught. Reported as killed/total in the write-up.
   2. **Blind protocol test**: write a spec for a protocol Plumb has never run, keep the checker out of the repo the implementer sees, and have a fresh agent (no conversation history) write the firmware from `docs/ISA.md`, the assembler and the simulator alone. Record the time taken, every gap it hit in the docs, and the hidden checker's result on RTL and gate level. Gaps found go into the docs.
   3. **Timed gate-level simulation**: run the protocol tests on the routed netlist with slow-corner SDF delays, and report the worst pin-timing error per protocol (today's gate-level tests use no delays).
