@@ -25,3 +25,6 @@ import Plumb.Proofs.ChipRefinement
 import Plumb.Proofs.RtlFirmware
 import Plumb.Proofs.BootToPins
 import Plumb.Proofs.StretchProofs
+import Plumb.Proofs.ExactTiming
+import Plumb.Proofs.LaneIsolation
+import Plumb.Proofs.RtlLaneIsolation

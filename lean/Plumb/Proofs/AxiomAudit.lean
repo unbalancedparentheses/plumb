@@ -14,6 +14,9 @@ import Plumb.Proofs.ChipRefinement
 import Plumb.Proofs.RtlFirmware
 import Plumb.Proofs.BootToPins
 import Plumb.Proofs.StretchProofs
+import Plumb.Proofs.ExactTiming
+import Plumb.Proofs.LaneIsolation
+import Plumb.Proofs.RtlLaneIsolation
 
 /-!
 # Formal Axiom Audit (`Plumb.Proofs.AxiomAudit`)
@@ -140,3 +143,23 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.RtlFirmware.rtl_spiMaster_frame
 #print axioms Plumb.Proofs.RtlFirmware.rtl_ws2812Tx_frame
 #print axioms Plumb.Proofs.RtlFirmware.rtl_uartRx_frame
+-- Every program: exact straight-line block timing (`Plumb.Proofs.ExactTiming`)
+#print axioms Plumb.Proofs.ExactTiming.step_straight
+#print axioms Plumb.Proofs.ExactTiming.block_exact_timing
+#print axioms Plumb.Proofs.ExactTiming.block_duration
+-- Every program: lane timing isolation on the chip model (`Plumb.Proofs.LaneIsolation`)
+#print axioms Plumb.Proofs.LaneIsolation.stepChip_local
+#print axioms Plumb.Proofs.LaneIsolation.lane_trajectory
+#print axioms Plumb.Proofs.LaneIsolation.lane_noninterference
+#print axioms Plumb.Proofs.LaneIsolation.lane_noninterference_same_inputs
+#print axioms Plumb.Proofs.LaneIsolation.lane_isolated_without_shared
+#print axioms Plumb.Proofs.LaneIsolation.sharedCodec_winner
+#print axioms Plumb.Proofs.LaneIsolation.codec_collision
+#print axioms Plumb.Proofs.LaneIsolation.codec_never_stalls
+#print axioms Plumb.Proofs.LaneIsolation.pin_from_lane
+#print axioms Plumb.Proofs.LaneIsolation.chip_block_exact_timing
+-- Every program, on the PlumbCore RTL from reset (`Plumb.Proofs.RtlLaneIsolation`)
+#print axioms Plumb.Proofs.RtlLane.rtl_lane_noninterference
+#print axioms Plumb.Proofs.RtlLane.rtl_lane_isolated_without_shared
+#print axioms Plumb.Proofs.RtlLane.rtl_codec_winner
+#print axioms Plumb.Proofs.RtlLane.rtl_block_exact_timing
