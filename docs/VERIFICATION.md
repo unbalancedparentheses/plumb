@@ -10,6 +10,7 @@ All results below are reproducible locally:
 ```bash
 nix develop --command make all          # Full proof, RTL, gate-sim, fuzz, SAT & formal flow
 nix develop --command make synth-ihp    # Real IHP 130nm CMOS5L typ & slow STA + area
+nix develop --command make routed-equiv # src/ === routed post-P&R netlist (section 5)
 make verify-playground                  # Bit-exact Plumb Studio browser JS vs Lean 4 golden
 nix develop --command make fpga-ulx3s   # ULX3S ECP5-85F synthesis + P&R
 ```
@@ -240,6 +241,94 @@ Executed via C++ Verilator (`test/fuzz_100k.cpp`) against compiled Lean 4 `plumb
   - **Post-Layout Power-Aware Gate-Level Sim (`GL_TEST`, Icarus Verilog + `tt_um_plumb.pnl.v` + `sg13cmos5l_stdcell.v` + `sg13cmos5l_udp.v`):** **`18/18 PASS`** (**`160,523` cycles**, **0 divergences** vs Lean 4 `plumb-golden`!).
 - **Pre-Layout IHP 130nm CMOS5L Local Synthesis (`make synth-ihp`):** `32,688` stdcells (`38.4%`), `+12.27 ns` typ / `+7.87 ns` slow pre-layout ABC slack @ 50 MHz.
 - **7/7 Yosys SAT Proofs (`test/run_yosys_checks.sh`):** Combinational & temporal-induction SAT equivalence across `PlumbLaneStep`, `PlumbCodecStep`, `PlumbPinXbar`, `PlumbEventXbar`, `PlumbRxFifo`, sequential `PlumbLane`/`PlumbCodec`, and `rtl/gen/plumb_design.sv` ≡ `src/*.sv`.
+- **Routed-netlist equivalence (`make routed-equiv`, section 5):** `src/*.sv` ≡ the post-place-and-route netlist from Tiny Tapeout's CI run (`layout-cb02e83`): 4,808/4,808 points proven by induction plus a reset lemma, 0 unproven; 4/4 planted single-gate mutants rejected.
 - **SymbiYosys (`abc pdr`, `mode prove`):** `Property proved. Time = 2.23 sec — DONE (PASS, rc=0)` proving all **21/21** safety assertions unboundedly (`∀ t ≥ 0`): config Hi-Z, reset identity, **4× FIFO non-overflow (`cnt <= 4`)**, run-mode IMEM/crossbar/`stream_en` immutability, and disabled-lane isolation across **all 4 lanes (`lane0_st..lane3_st`)**.
 - **Plumb Studio Browser Playground Verification (`make verify-playground`):** **98,283 cycles** across 6 flagship demos (incl. live-stream 10BASE-T Ethernet & CAN 2.0A) match compiled Lean 4 `plumb-golden` with **0 divergences**.
 - **ULX3S 85F FPGA P&R (`nextpnr-ecp5`):** **`49.22 MHz`** (`PASS` at `25.00 MHz`), `14%` LUT4s, `5%` DFFs (`4,808/83,640`).
+
+---
+
+## 5. Routed-netlist equivalence (`make routed-equiv`)
+
+`src/*.sv` (top `tt_um_plumb`) is proved equivalent to the **routed, post-place-and-route gate
+netlist** that Tiny Tapeout's own CI produced from commit `cb02e83`
+([run 46911267757](https://github.com/unbalancedparentheses/plumb/actions/runs/46911267757),
+release asset [`layout-cb02e83/tt_um_plumb.v.gz`](https://github.com/unbalancedparentheses/plumb/releases/tag/layout-cb02e83),
+sha256 `c3b220a7…`). `src/` has not changed since `cb02e83`. `make yosys-sat` (section 4) only
+covers Yosys's own re-synthesis; this check covers the netlist that went to the GDS, after
+LibreLane's resizing, buffering, hold fixing, clock-tree synthesis and fill insertion.
+
+```bash
+nix develop --command make routed-equiv          # proof only (about 5 min)
+nix develop --command make routed-equiv-mutants  # proof + negative control (about 14 min)
+```
+
+Script: [`test/run_routed_equiv.sh`](../test/run_routed_equiv.sh). Last result:
+[`docs/layout/routed_equiv.log`](./layout/routed_equiv.log).
+
+**Result: 0 unproven points.**
+
+| Step | What is proved | Points | Result |
+| --- | --- | ---: | :-: |
+| [1] Cell models | For each of the 47 logic cell types in the netlist (52 types in all; the other 5 are fill, decap and antenna cells with no outputs), the Liberty function Yosys uses equals the PDK's Verilog/UDP simulation model (Icarus, 4-state compare): exhaustive for every combinational cell, 2,000 random clock/reset/data steps for `sg13cmos5l_dfrbpq_1` | 2,377 vectors | PASS |
+| [2a] Reset lemma | With `rst_n = 0`, one clock later every paired register bit and every output bit agree, **from any state of either design** | 4,809 / 4,809 | PASS |
+| [2b] Induction | If every paired register bit agrees at cycle *t*, then all 24 output bits agree at *t* and every pair agrees at *t + 1*, for every input | 4,808 / 4,808 | PASS |
+| [3] Negative control | 4 single-gate mutants of the routed netlist must be rejected | 4 / 4 killed | PASS |
+
+Together, 2a and 2b give: **after one reset clock, the routed netlist and `src/` produce
+identical `uo_out`, `uio_out` and `uio_oe` on every cycle, for every input sequence, whatever
+state the flip-flops powered up in.** The 4,808 points of 2b are the 24 output bits and the
+4,784 register bits of the netlist; the reset lemma has one extra point, the internal
+`rst_n` net that it ties to 0.
+
+**Method.**
+- *Gold:* `src/*.sv` → `proc; flatten; memory -nomap -nordff; memory_map; opt -fast`
+  (4,788 register bits, of which 4,096 are the four 64×16 instruction memories; no latches,
+  no SRAM macros, no asynchronous resets).
+- *Gate:* the routed netlist, read with the IHP SG13CMOS5L Liberty file
+  (`read_liberty`, IHP-Open-PDK commit `89d42ee`, the one the flow used per
+  `docs/layout/pdk.json`), flattened. The netlist has no power pins, so `USE_POWER_PINS`
+  plays no role. Of its 112,054 instances, 63,207 fill/decap cells and 249 antenna diodes have
+  no outputs and disappear; 4,808 `tiehi` cells become constants; buffers and the 4,745
+  hold-fix delay cells become wires. Every `sg13cmos5l_dfrbpq_1` has `RESET_B` tied high,
+  so its asynchronous reset is removed as never active (the script asserts no async FF is left).
+- *Register correspondence:* `equiv_make` pairs points by name. The flow kept the RTL register
+  names (`u_core.imem3[61][0]`, `u_core._sl_103[18]`, …), so no name map is needed.
+  24 netlist flip-flops have no RTL name; they are structural duplicates (identical next-state
+  logic) of named registers and `opt_merge` folds them in. All 4,784 remaining netlist
+  registers are paired. 4 `src/` register bits have no partner (the flow optimized them away);
+  the induction leaves them unconstrained, so the proof holds whatever their value.
+- *2a:* `rst_n` tied to 0 in both designs, then `equiv_simple -seq 2`.
+  *2b:* `equiv_induct -seq 1`, i.e. one-step induction on the paired state with no assumption
+  about the initial state. Both end with `equiv_status -assert`, which fails the run if any
+  point is unproven.
+
+**Negative control** (`--mutants`). Each mutant changes one cell of the routed netlist
+(fixed occurrence numbers, so the run is reproducible), and each must leave at least one point unproven:
+
+| Mutant | Instance | Caught by | Unproven points |
+| --- | --- | --- | ---: |
+| `nand2_1` → `nor2_1` | `_57550_` | induction | 1 |
+| `a21oi_1` → `o21ai_1` | `_58148_` | induction | 9 |
+| `mux2_1` with `A0`/`A1` swapped | `_52819_` | induction | 305 |
+| `nand3_1` → `nor3_1` | `_47385_` | reset lemma | 1 |
+
+The script also aborts if a mutant run dies before reporting unproven points, so a crash
+cannot pass as a kill.
+
+**Caveats.**
+- *Trusted base:* Yosys (`read_liberty`, `proc`, memory mapping, `opt`, the SAT-based `equiv_*`
+  passes) and the IHP Liberty functions. Step [1] checks those functions against the PDK's
+  Verilog models for every cell type used, but the Verilog models are themselves trusted.
+  Physical correctness of the layout against this netlist is LVS (section 4), not this check.
+- *Undefined values:* Yosys's `proc` turns unassigned branches in `src/` into `x` (for example
+  memory write data when the write enable is low). The SAT passes run without `-undef`, so an
+  `x` is not treated as a don't-care. That can only make the check stricter (a false failure),
+  never let a wrong netlist pass.
+- *First clock:* equivalence is claimed from the first clock after reset is asserted, not from
+  power-up: before any clock edge the flip-flops hold arbitrary values in both designs.
+- *Timing* is not covered (zero-delay, cycle-level semantics). Setup and hold are covered by
+  post-layout STA (section 4).
+- *Rerun on a new layout:* `NETLIST=path/to/tt_um_plumb.v.gz make routed-equiv`. The default
+  download is pinned to the `cb02e83` netlist by sha256; if `src/` changes, that netlist is stale and
+  the check will (correctly) fail until a new layout is published.
