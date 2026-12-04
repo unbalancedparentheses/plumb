@@ -1890,3 +1890,35 @@ async def test_19_swd_host_reads_rp2040_dpidr(dut):
         )
     finally:
         h.close()
+
+
+@cocotb.test()
+async def test_output_crossbar_all_routes(dut):
+    """Every physical output must carry both levels from each of the 16 logical sources."""
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    h = LockstepHarness(dut)
+    try:
+        await h.reset()
+        # The four bit planes identify each source by its index. Their complements
+        # also exercise stuck-high and stuck-low faults on sources 0 and 15.
+        patterns = [sum(((src >> bit) & 1) << src for src in range(16)) for bit in range(4)]
+        patterns += [pattern ^ 0xFFFF for pattern in patterns]
+        for lane in range(4):
+            program = ["SETOE 15, 15"]
+            program.extend(f"SETPIN {(pattern >> (4 * lane)) & 15}, 15" for pattern in patterns)
+            for addr, word in enumerate(plumb_asm.assemble("\n".join(program))):
+                await h.send_cmd(make_imem_cmd(lane, addr, word))
+        await h.send_cmd(make_lane_en_cmd(0xF))
+
+        for offset in range(16):
+            for pin in range(16):
+                await h.send_cmd(make_out_xbar_cmd(pin, (pin + offset) % 16))
+            await h.send_cmd(make_soft_reset_cmd())
+            await h.step(1, 0, 0)  # SETOE on all four lanes
+            for pattern in patterns:
+                uo, uio, oe = await h.step(1, 0, 0)
+                expected = ((pattern >> offset) | (pattern << (16 - offset))) & 0xFFFF
+                assert oe == 0xFF
+                assert uio << 8 | uo == expected, (offset, hex(pattern), hex(uio << 8 | uo))
+    finally:
+        h.close()

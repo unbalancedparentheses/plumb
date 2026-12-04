@@ -185,7 +185,8 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 
 ### Open problems
 1. **Real USB enumeration** is not implemented (addressing, descriptors, DATA0/DATA1). Plan: Plumb handles the wire, the Pico supplies descriptors through the FIFO.
-2. **Loading proved only for UART TX;** other programs start from a loaded chip. 16 of 21 programs (USB, Ethernet, CAN, 1-Wire, Manchester, MitM) are tested but not proved.
+2. **From loading to protocol behavior.** The generic SPI loading theorem in `BootToPins.lean` covers any sequence of 0–64 instruction words on any lane. From reset the selected memory matches the firmware ROM, including its zero-filled tail. A shorter reload preserves the old words beyond the new program. UART TX has the complete reset-to-pin waveform proof. Each additional protocol still needs its own boot, input, routing and waveform argument.
+3. **Lane symmetry and I2C.** Prove which lane renamings preserve execution when programs, FIFOs, host lane selections and pin routes move together. The event bus combines lanes by OR, while simultaneous codec requests have fixed lane priority. Start with codec-free I2C, route SDA and SCL to two bidirectional pads, and prove the shipped waveform on both `uio_out` and `uio_oe` and relate the ACK readback to the sampled SDA input.
 
 ### In progress
 - **Evidence that the tests and docs are strong enough** (Dec 4). None of these changes the chip; ideas taken from reviewing a competing entry (`josusanmartin/wirelingo`), which has them and lacks RTL-level proofs:
@@ -200,7 +201,7 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 | --- | --- | --- | --- |
 | Federico | Buy the Barcelona hardware list; report the arrival date in Buenos Aires | — | This week |
 | Federico | Merge `proofs/close-gaps` into `main` (pull request open; the public README on `main` is still the old one) | No | Today |
-| Claude | I2C on lane 2 or 3 to the pins; boot proofs for the other programs; decide what to do about `uo_out[0]` being low for one cycle at lane start (put UART TX on a `uio` pin with output enable, or document it for the demo) | No | Days |
+| Claude | Apply the generic loading proof to a second reset-to-pin protocol, then use the lane symmetry result to lift I2C to the bidirectional pads. Decide how to handle the one-cycle UART TX startup low for the demo. | No | Days |
 | Claude + team | **New protocol after tapeout: SWD.** A Plumb SWD host (line reset, dormant-to-SWD wake-up and `TARGETSEL` for the RP2040/RP2350's multidrop SWD, request/turnaround/ACK/parity), proved in Lean, reading the `DPIDR` of a real Pico; stretch: write its RAM or flash it. Long sequences (the 128-bit selection alert) are streamed from the host through the FIFO. Video: new program, proof checks, load, works on hardware; the write-up records how long it took. Fallback: PS/2 | Partly (a Pico as target) | ~1 week |
 | Claude | USB enumeration with the Pico supplying descriptors | Partly | 1–2 weeks, risky |
 | Team | Bring-up on Tang Nano 20K: check header pins, USB electrical, SWD to a Pico | Yes | ~1 week |
