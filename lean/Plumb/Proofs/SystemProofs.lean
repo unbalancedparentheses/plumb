@@ -94,14 +94,7 @@ set_option maxHeartbeats 800000 in
     + 4 × 64×16 `combLUT` IMEMs) has zero duplicate declarations, zero undefined/ill-typed
     references, zero combinational loops, and exact submodule port/type agreement! -/
 theorem plumbDesign_wf :
-    LambdaHDL.Check.checkDesign Plumb.RTL.plumbDesign = .ok () := by
-  generalize h : LambdaHDL.Check.checkDesign Plumb.RTL.plumbDesign = r
-  have hb : (match LambdaHDL.Check.checkDesign Plumb.RTL.plumbDesign with
-      | .ok _ => true | .error _ => false) = true := by native_decide
-  rw [h] at hb
-  cases r with
-  | ok u => cases u; rfl
-  | error e => simp at hb
+    LambdaHDL.Check.checkDesign Plumb.RTL.plumbDesign = .ok () := rfl
 
 open LambdaHDL
 

@@ -287,12 +287,11 @@ the way firmware is written today.
   `bv_bits_goal` in `Plumb.Proofs.BitLemmas`, named `plumb_bv_bits*` since LambdaHDL ships its own
   `bv_bits`; `bv_omega`, `decide`), not `bv_decide`.
   `make check-sorry` prints how many headline theorems still trust Lean's compiler
-  (`Lean.ofReduceBool` via `bv_decide`, or `native_decide`): 3 of 187. Two are the universal USB
+  (`Lean.ofReduceBool` via `bv_decide`, or `native_decide`): 2 of 189, the universal USB
   CRC16 and Ethernet CRC-32 residue theorems (`usb_crc16_universal_residue`,
-  `eth_crc32_universal_residue`), spec-level properties of the codec, not on the RTL path. The
-  third is `plumbDesign_wf`: since LambdaHDL v0.18 `checkDesign` uses `Std.HashMap` keyed by
-  `String`, whose hash the kernel cannot evaluate, so it is `native_decide` instead of `rfl`.
-  Nothing depends on it. `AxiomAudit.lean` prints the full
+  `eth_crc32_universal_residue`), spec-level properties of the codec, not on the RTL path.
+  `plumbDesign_wf` is `rfl`: the kernel runs LambdaHDL's checker on the whole design.
+  `AxiomAudit.lean` prints the full
   axiom footprint of each theorem.
 
 ### 4.2 What is checked by tools
