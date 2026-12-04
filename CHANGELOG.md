@@ -4,6 +4,26 @@
 
 ---
 
+## [Unreleased] — 2026-12-04 — Shipped 10BASE-T feeder proved end to end
+
+- **`HOST_TX` cadence contract** (`Plumb.Timing.HostTx`). `checkHostTx` runs a program from the
+  reset lane state to a parking loop and lists every `HOST_TX` (cycle, byte); `astepX` adds the
+  ALU on known operands to the abstract interpreter. `checkHostTx_sound`: for every program it
+  accepts, the lane publishes exactly those bytes on those cycles and nothing else, for every
+  input, forever. `cadenceOk` checks the events against the serializer's bit period.
+  `plumb-timing hosttx` and a `contracts.json` entry run it in `make timing-check`.
+- **Hand-over hypothesis discharged** (`EthFeeder`). `sched_implies_SchedHyp`: a checked cadence
+  that fits the bit period gives the serializer's `SchedHyp` on the chip, for any program on
+  lane 0. `feeder_hostTx` (kernel evaluation) and `feeder_schedHyp` instantiate it for
+  `eth_10m_serializer_tx.pasm`, now a Lean program (`eth10mSerializerTx`, checked word for word
+  by `make verify-asm`).
+- **End to end** (`rtl_eth_feeder_frame`): shipped feeder + serializer ⇒ the 72-byte 10BASE-T
+  frame (FCS `0xD1CC7123`) at 100 ns per bit, TP_IDL, release, on every RTL pin routed from TX+,
+  with no hand-over hypothesis. Assumes the state after the loading/configuration prefix.
+- Kernel-checked: `make check-sorry` reports 2 of 187 headline theorems on `bv_decide` (the two
+  universal CRC residues). #30 (`timing/loops`) was not needed and is not a base: the contract
+  extends main's `Abstract` interpreter.
+
 ## [Unreleased] — 2026-12-04 — Whole 10BASE-T frames proved
 
 - **Whole-frame emission** (`EthTxFrame`, `RtlEthTx`). `frame_emission` (fields) and

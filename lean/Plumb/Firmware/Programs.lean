@@ -219,10 +219,56 @@ def swdHost : List (BitVec 16) :=
   , setpin 0#4 2#4               -- 60           SETPIN 0x0, 0x2
   , jmp 0#2 0#2 34#6 ]           -- 61           JMP tail
 
+/-- `firmware/programs/eth_10m_serializer_tx.pasm`: feeds the 10BASE-T serializer one byte per
+    `HOST_TX` on lane 0: byte 0 on cycle 3, byte 1 340 cycles later, then one byte every 40
+    cycles (60 bytes: broadcast destination, source `02:50:4C:55:4D:42`, EtherType `0x88B5`,
+    payload `00 .. 2D`), then parks at `done` (word 38). -/
+def eth10mSerializerTx : List (BitVec 16) :=
+  [ ldi 0#2 0xFF#8               --  0       LDI r0, 0xFF
+  , ldi 2#2 5#8                  --  1       LDI r2, 5
+  , ldi 1#2 0#8                  --  2       LDI r1, 0
+  , hostio 0#2 0#2               --  3       HOST_TX r0
+  , nop 255#8                    --  4       NOP 255
+  , nop 82#8                     --  5       NOP 82
+  , hostio 0#2 0#2               --  6 dst:  HOST_TX r0
+  , nop 37#8                     --  7       NOP 37
+  , djnz 2#2 6#6                 --  8       DJNZ r2, dst
+  , ldi 0#2 0x02#8               --  9       LDI r0, 0x02
+  , hostio 0#2 0#2               -- 10       HOST_TX r0
+  , nop 37#8                     -- 11       NOP 37
+  , ldi 0#2 0x50#8               -- 12       LDI r0, 0x50
+  , hostio 0#2 0#2               -- 13       HOST_TX r0
+  , nop 37#8                     -- 14       NOP 37
+  , ldi 0#2 0x4C#8               -- 15       LDI r0, 0x4C
+  , hostio 0#2 0#2               -- 16       HOST_TX r0
+  , nop 37#8                     -- 17       NOP 37
+  , ldi 0#2 0x55#8               -- 18       LDI r0, 0x55
+  , hostio 0#2 0#2               -- 19       HOST_TX r0
+  , nop 37#8                     -- 20       NOP 37
+  , ldi 0#2 0x4D#8               -- 21       LDI r0, 0x4D
+  , hostio 0#2 0#2               -- 22       HOST_TX r0
+  , nop 37#8                     -- 23       NOP 37
+  , ldi 0#2 0x42#8               -- 24       LDI r0, 0x42
+  , hostio 0#2 0#2               -- 25       HOST_TX r0
+  , nop 37#8                     -- 26       NOP 37
+  , ldi 0#2 0x88#8               -- 27       LDI r0, 0x88
+  , hostio 0#2 0#2               -- 28       HOST_TX r0
+  , nop 37#8                     -- 29       NOP 37
+  , ldi 0#2 0xB5#8               -- 30       LDI r0, 0xB5
+  , hostio 0#2 0#2               -- 31       HOST_TX r0
+  , ldi 2#2 46#8                 -- 32       LDI r2, 46
+  , nop 37#8                     -- 33       NOP 37
+  , hostio 0#2 1#2               -- 34 pay:  HOST_TX r1
+  , alu AluSub.INC 1#2 0#2       -- 35       INC r1
+  , nop 36#8                     -- 36       NOP 36
+  , djnz 2#2 34#6                -- 37       DJNZ r2, pay
+  , jmp 0#2 0#2 38#6 ]           -- 38 done: JMP done
+
 /-- Every shipped program, by file name, for `plumb-firmware`. -/
 def shipped : List (String × List (BitVec 16)) :=
   [ ("uart_tx", uartTx), ("uart_rx", uartRx), ("spi_master", spiMaster)
-  , ("i2c_master", i2cMaster), ("ws2812_tx", ws2812Tx), ("swd_host", swdHost) ]
+  , ("i2c_master", i2cMaster), ("ws2812_tx", ws2812Tx), ("swd_host", swdHost)
+  , ("eth_10m_serializer_tx", eth10mSerializerTx) ]
 
 theorem uartTx_words : uartTx =
     [0x4011#16, 0x5011#16, 0x0003#16, 0xF100#16, 0x9C06#16, 0x9003#16, 0x1408#16, 0x4001#16,
@@ -261,5 +307,12 @@ theorem swdHost_words : swdHost =
      0x9002#16, 0x1804#16, 0xFD00#16, 0x9C2D#16, 0x902A#16, 0x1408#16, 0x7004#16, 0x4022#16,
      0x0003#16, 0x4002#16, 0xA42E#16, 0xF000#16, 0xA82A#16, 0xFD00#16, 0x9C38#16, 0x9035#16,
      0x1000#16, 0x7004#16, 0x4022#16, 0x0003#16, 0x4002#16, 0x9022#16] := by decide
+
+theorem eth10mSerializerTx_words : eth10mSerializerTx =
+    [0x10FF#16, 0x1805#16, 0x1400#16, 0xF000#16, 0x00FF#16, 0x0052#16, 0xF000#16, 0x0025#16,
+     0xA806#16, 0x1002#16, 0xF000#16, 0x0025#16, 0x1050#16, 0xF000#16, 0x0025#16, 0x104C#16,
+     0xF000#16, 0x0025#16, 0x1055#16, 0xF000#16, 0x0025#16, 0x104D#16, 0xF000#16, 0x0025#16,
+     0x1042#16, 0xF000#16, 0x0025#16, 0x1088#16, 0xF000#16, 0x0025#16, 0x10B5#16, 0xF000#16,
+     0x182E#16, 0x0025#16, 0xF400#16, 0x2406#16, 0x0024#16, 0xA822#16, 0x9026#16] := by decide
 
 end Plumb.Firmware
