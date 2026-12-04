@@ -15,3 +15,5 @@ from census_mdio import test_census_mdio  # noqa: F401, E402
 from census_jtag import test_census_jtag  # noqa: F401, E402
 from census_st7735 import test_census_st7735  # noqa: F401, E402
 from census_avr_pdi import test_census_avr_pdi  # noqa: F401, E402
+from census_miller import test_census_miller  # noqa: F401, E402
+from census_spdif import test_census_spdif  # noqa: F401, E402
