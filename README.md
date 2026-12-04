@@ -47,7 +47,7 @@ nix develop
 #   1. Lean model, proofs (87 audited theorems, no sorry), SystemVerilog + FIRRTL emission
 #   2. Sync Tiny Tapeout src/ and lint with `verilator --lint-only -Wall`
 #   3. Assembler output matches the Lean reference programs; all 21 programs fit
-#   4. 21 cocotb tests in lockstep with Lean, on Verilator and Icarus
+#   4. 22 cocotb tests in lockstep with Lean, on Verilator and Icarus
 #   5. 100,668-cycle differential fuzzer, Verilator vs Lean
 #   6. 7 Yosys SAT equivalence checks (LambdaHDL output, src/, gate netlist)
 #   7. Gate-level simulation with randomized flip-flop power-up
@@ -64,7 +64,7 @@ make submission-check
 make verify-playground
 
 # Run a program on the Lean model and print an ASCII waveform
-python3 firmware/plumb_sim.py firmware/programs/ws2812_tx.pasm --rx 0xA6 --cycles 150 --disasm
+python3 firmware/plumb_sim.py firmware/programs/ws2812_tx.pasm --rx 0xA6 --cycles 520 --disasm
 
 # Place and route for the Tang Nano 20K FPGA (Gowin GW2AR-18)
 make fpga-tn20k

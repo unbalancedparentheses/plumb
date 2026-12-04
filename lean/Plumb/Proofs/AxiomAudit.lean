@@ -100,6 +100,12 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.ws2812Tx_frame
 #print axioms Plumb.Proofs.ws2812Tx_idle
 #print axioms Plumb.Proofs.ws2812Tx_boot
+#print axioms Plumb.Proofs.ws_cell_latch
+#print axioms Plumb.Proofs.ws_bytes
+#print axioms Plumb.Proofs.i2c_cell
+#print axioms Plumb.Proofs.i2c_tail
+#print axioms Plumb.Firmware.runF_wait
+#print axioms Plumb.Firmware.trace_append
 #print axioms Plumb.Firmware.runF_add
 -- SWD host (`Plumb.Proofs.SwdHost`, firmware/programs/swd_host.pasm)
 #print axioms Plumb.Proofs.swd_boot

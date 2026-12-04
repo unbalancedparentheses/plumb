@@ -10,45 +10,43 @@
   </style></defs>
   <rect class="bg" width="960" height="238" rx="8"/>
   <text class="title" x="20" y="28">Plumb ISO 11898 CAN 2.0A Open-Drain Frame (ID=0x7C1, Payload=0x00, CRC-15=0x5439)</text>
-  <text class="sub" x="20" y="46">True open-drain on uio[0] (outPin=0 always) | Exact 20 cyc/bit | Automatic 5-bit stuffing on BOTH 11111->0 & 00000->1 + live SPI FIFO</text>
-  <rect x="162.1" y="58" width="170.4" height="140" fill="#38bdf8" fill-opacity="0.12" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="1"/>
-  <text class="ann" x="247.3" y="54" fill="#38bdf8">SOF + ID 0x7C1 (11111->0 stuff!)</text>
-  <rect x="332.5" y="58" width="255.6" height="140" fill="#34d399" fill-opacity="0.12" stroke="#34d399" stroke-opacity="0.35" stroke-width="1"/>
-  <text class="ann" x="460.3" y="54" fill="#34d399">DLC=1 + Data 0x00 (00000->1 stuff!)</text>
-  <rect x="588.1" y="58" width="255.6" height="140" fill="#fbbf24" fill-opacity="0.12" stroke="#fbbf24" stroke-opacity="0.35" stroke-width="1"/>
-  <text class="ann" x="715.9" y="54" fill="#fbbf24">CRC-15 (0x5439) + EOF</text>
+  <text class="sub" x="20" y="46">Open drain on uio[0] (outPin=0 always) | 500 kbit/s, 100 cycles/bit (1 sample per 10 cycles) | 5-bit stuffing through the CRC + host bytes streamed live</text>
+  <rect x="156.1" y="58" width="145.0" height="140" fill="#38bdf8" fill-opacity="0.12" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="1"/>
+  <text class="ann" x="228.6" y="54" fill="#38bdf8">SOF + ID 0x7C1 (11111->0 stuff)</text>
+  <rect x="301.2" y="58" width="189.7" height="140" fill="#34d399" fill-opacity="0.12" stroke="#34d399" stroke-opacity="0.35" stroke-width="1"/>
+  <text class="ann" x="396.0" y="54" fill="#34d399">DLC=1 + Data 0x00 (00000->1 stuff)</text>
+  <rect x="490.8" y="58" width="334.7" height="140" fill="#fbbf24" fill-opacity="0.12" stroke="#fbbf24" stroke-opacity="0.35" stroke-width="1"/>
+  <text class="ann" x="658.2" y="54" fill="#fbbf24">CRC-15 + delimiters + ACK slot + EOF</text>
   <line class="grid" x1="155.0" y1="62" x2="155.0" y2="200"/>
   <text class="tick" x="155.0" y="216">0</text>
-  <line class="grid" x1="226.0" y1="62" x2="226.0" y2="200"/>
-  <text class="tick" x="226.0" y="216">50</text>
-  <line class="grid" x1="297.0" y1="62" x2="297.0" y2="200"/>
-  <text class="tick" x="297.0" y="216">100</text>
-  <line class="grid" x1="368.0" y1="62" x2="368.0" y2="200"/>
-  <text class="tick" x="368.0" y="216">150</text>
-  <line class="grid" x1="439.0" y1="62" x2="439.0" y2="200"/>
-  <text class="tick" x="439.0" y="216">200</text>
-  <line class="grid" x1="510.0" y1="62" x2="510.0" y2="200"/>
-  <text class="tick" x="510.0" y="216">250</text>
-  <line class="grid" x1="581.0" y1="62" x2="581.0" y2="200"/>
-  <text class="tick" x="581.0" y="216">300</text>
-  <line class="grid" x1="652.0" y1="62" x2="652.0" y2="200"/>
-  <text class="tick" x="652.0" y="216">350</text>
-  <line class="grid" x1="723.0" y1="62" x2="723.0" y2="200"/>
-  <text class="tick" x="723.0" y="216">400</text>
-  <line class="grid" x1="794.0" y1="62" x2="794.0" y2="200"/>
-  <text class="tick" x="794.0" y="216">450</text>
-  <line class="grid" x1="865.0" y1="62" x2="865.0" y2="200"/>
-  <text class="tick" x="865.0" y="216">500</text>
+  <line class="grid" x1="233.1" y1="62" x2="233.1" y2="200"/>
+  <text class="tick" x="233.1" y="216">70</text>
+  <line class="grid" x1="311.2" y1="62" x2="311.2" y2="200"/>
+  <text class="tick" x="311.2" y="216">140</text>
+  <line class="grid" x1="389.3" y1="62" x2="389.3" y2="200"/>
+  <text class="tick" x="389.3" y="216">210</text>
+  <line class="grid" x1="467.4" y1="62" x2="467.4" y2="200"/>
+  <text class="tick" x="467.4" y="216">280</text>
+  <line class="grid" x1="545.5" y1="62" x2="545.5" y2="200"/>
+  <text class="tick" x="545.5" y="216">350</text>
+  <line class="grid" x1="623.6" y1="62" x2="623.6" y2="200"/>
+  <text class="tick" x="623.6" y="216">420</text>
+  <line class="grid" x1="701.7" y1="62" x2="701.7" y2="200"/>
+  <text class="tick" x="701.7" y="216">490</text>
+  <line class="grid" x1="779.8" y1="62" x2="779.8" y2="200"/>
+  <text class="tick" x="779.8" y="216">560</text>
+  <line class="grid" x1="857.9" y1="62" x2="857.9" y2="200"/>
+  <text class="tick" x="857.9" y="216">630</text>
   <line class="grid" x1="936.0" y1="62" x2="936.0" y2="200"/>
-  <text class="tick" x="936.0" y="216">550</text>
+  <text class="tick" x="936.0" y="216">700</text>
   <text class="tick" x="545.5" y="232">Clock Cycles (Lean 4 Golden === Verilator/Icarus/Gate Netlist)</text>
   <line class="grid" x1="155" y1="105" x2="936" y2="105"/>
   <text class="lbl" x="143" y="91">CAN Bus (uio[0])</text>
-  <polyline fill="none" stroke="#38bdf8" stroke-width="2" points="155.0,76.0 162.1,76.0 162.1,98.0 176.3,98.0 176.3,76.0 247.3,76.0 247.3,98.0 318.3,98.0 318.3,76.0 332.5,76.0 332.5,98.0 346.7,98.0 346.7,76.0 360.9,76.0 360.9,98.0 431.9,98.0 431.9,76.0 446.1,76.0 446.1,98.0 460.3,98.0 460.3,76.0 474.5,76.0 474.5,98.0 545.5,98.0 545.5,76.0 559.7,76.0 559.7,98.0 602.3,98.0 602.3,76.0 616.5,76.0 616.5,98.0 630.7,98.0 630.7,76.0 644.9,76.0 644.9,98.0 659.1,98.0 659.1,76.0 673.3,76.0 673.3,98.0 730.1,98.0 730.1,76.0 772.7,76.0 772.7,98.0 801.1,98.0 801.1,76.0 829.5,76.0 829.5,98.0 843.7,98.0 843.7,76.0 857.9,76.0 857.9,98.0 872.1,98.0 872.1,76.0 886.3,76.0 886.3,98.0 900.5,98.0 900.5,76.0 936.0,76.0"/>
+  <polyline fill="none" stroke="#38bdf8" stroke-width="2" points="155.0,76.0 156.1,76.0 156.1,98.0 167.3,98.0 167.3,76.0 223.1,76.0 223.1,98.0 278.8,98.0 278.8,76.0 290.0,76.0 290.0,98.0 301.2,98.0 301.2,76.0 312.3,76.0 312.3,98.0 368.1,98.0 368.1,76.0 379.3,76.0 379.3,98.0 390.4,98.0 390.4,76.0 401.6,76.0 401.6,98.0 457.4,98.0 457.4,76.0 468.5,76.0 468.5,98.0 502.0,98.0 502.0,76.0 513.1,76.0 513.1,98.0 524.3,98.0 524.3,76.0 535.5,76.0 535.5,98.0 546.6,98.0 546.6,76.0 557.8,76.0 557.8,98.0 602.4,98.0 602.4,76.0 635.9,76.0 635.9,98.0 658.2,98.0 658.2,76.0 936.0,76.0"/>
   <line class="grid" x1="155" y1="149" x2="936" y2="149"/>
   <text class="lbl" x="143" y="135">Open-Drain OE</text>
-  <polyline fill="none" stroke="#fb7185" stroke-width="2" points="155.0,142.0 162.1,142.0 162.1,120.0 176.3,120.0 176.3,142.0 247.3,142.0 247.3,120.0 318.3,120.0 318.3,142.0 332.5,142.0 332.5,120.0 346.7,120.0 346.7,142.0 360.9,142.0 360.9,120.0 431.9,120.0 431.9,142.0 446.1,142.0 446.1,120.0 460.3,120.0 460.3,142.0 474.5,142.0 474.5,120.0 545.5,120.0 545.5,142.0 559.7,142.0 559.7,120.0 602.3,120.0 602.3,142.0 616.5,142.0 616.5,120.0 630.7,120.0 630.7,142.0 644.9,142.0 644.9,120.0 659.1,120.0 659.1,142.0 673.3,142.0 673.3,120.0 730.1,120.0 730.1,142.0 772.7,142.0 772.7,120.0 801.1,120.0 801.1,142.0 829.5,142.0 829.5,120.0 843.7,120.0 843.7,142.0 857.9,142.0 857.9,120.0 872.1,120.0 872.1,142.0 886.3,142.0 886.3,120.0 900.5,120.0 900.5,142.0 936.0,142.0"/>
+  <polyline fill="none" stroke="#fb7185" stroke-width="2" points="155.0,142.0 156.1,142.0 156.1,120.0 167.3,120.0 167.3,142.0 223.1,142.0 223.1,120.0 278.8,120.0 278.8,142.0 290.0,142.0 290.0,120.0 301.2,120.0 301.2,142.0 312.3,142.0 312.3,120.0 368.1,120.0 368.1,142.0 379.3,142.0 379.3,120.0 390.4,120.0 390.4,142.0 401.6,142.0 401.6,120.0 457.4,120.0 457.4,142.0 468.5,142.0 468.5,120.0 502.0,120.0 502.0,142.0 513.1,142.0 513.1,120.0 524.3,120.0 524.3,142.0 535.5,142.0 535.5,120.0 546.6,120.0 546.6,142.0 557.8,142.0 557.8,120.0 602.4,120.0 602.4,142.0 635.9,142.0 635.9,120.0 658.2,120.0 658.2,142.0 936.0,142.0"/>
   <line class="grid" x1="155" y1="193" x2="936" y2="193"/>
   <text class="lbl" x="143" y="179">Live SPI SCLK</text>
-  <polyline fill="none" stroke="#a78bfa" stroke-width="2" points="155.0,186.0 936.0,186.0"/>
+  <polyline fill="none" stroke="#a78bfa" stroke-width="2" points="155.0,186.0 177.3,186.0 177.3,164.0 185.1,164.0 185.1,186.0 277.7,186.0 277.7,164.0 285.5,164.0 285.5,186.0 378.1,186.0 378.1,164.0 386.0,164.0 386.0,186.0 936.0,186.0"/>
 </svg>

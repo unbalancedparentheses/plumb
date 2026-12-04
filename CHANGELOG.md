@@ -4,6 +4,42 @@
 
 ---
 
+## [Unreleased] — 2026-12-04 — Real-world protocol timing (firmware and tests only; `src/` unchanged)
+
+The sigrok decodes of the test captures (`docs/SIGROK.md`) showed four programs running at
+cycle-scaled rates no real device accepts. All four now run at real rates at 50 MHz.
+
+- **WS2812B** (`ws2812_tx.pasm`, 27 words): 62 cycles per bit (1.24 µs), high 20 / 40 cycles
+  (0.40 / 0.80 µs), low 42 / 22 (0.84 / 0.44 µs), all within ±150 ns. Bytes are taken back to
+  back from the FIFO, so frames hold any number of 24-bit GRB words; an empty FIFO at a byte
+  boundary ends the frame with a 301 µs low (above the 280 µs reset of current parts).
+- **I2C** (`i2c_master.pasm`, 35 words): 100 kHz standard mode by default, meeting every
+  standard-mode minimum; the SCL rate is words 2 and 3 (`LDI r2, L` / `LDI r3, H`, period
+  `L + H + 22` cycles), and `L = 60, H = 43` gives 400 kHz. No clock stretching.
+- **CAN 2.0A** (`can_20_tx.pasm`, 61 words): 500 kbit/s. The host sends the bit count of
+  SOF..CRC and then the bits, so stuffing ends exactly after the CRC; the firmware sends the CRC
+  delimiter, a recessive ACK slot, the ACK delimiter, 7 recessive EOF bits and the intermission,
+  samples the ACK slot and publishes it (0 = acknowledged). A late byte aborts the frame.
+- **1-Wire** (`onewire_master.pasm`, 38 words): standard speed, 500 µs reset, presence at 70 µs,
+  482 µs released, 70 µs slots, write-1 low 6 µs, write-0 low 64 µs, sample at 13 µs.
+- **Proofs re-done, none dropped:** `ws2812Tx_frame` now covers frames of any length with the
+  latch time, and is lifted again to the chip model (`chip_ws2812Tx_frame`) and the RTL
+  (`rtl_ws2812Tx_frame`). The I2C theorems are stated for `i2cMasterAt lo hi`, every SCL rate.
+  New generic lemmas `runF_wait` and `trace_append` cross long delays in one step. No `sorry`,
+  no `native_decide`.
+- **Tests:** independent far-end models: an I2C slave that ACKs one address and measures the
+  bus timing (`test_04`, new `test_04b` at 400 kHz), a WS2812B decoder against the datasheet with
+  two frames and a two-LED frame (`test_10`), a 1-Wire slave timed in microseconds (`test_11`),
+  a CAN receiver on a wired-AND bus that checks stuffing and CRC and ACKs (`test_17`, plus a
+  NACK frame). `scripts/sigrok_check.py` checks the new rates and frames, with the negative
+  controls kept.
+- **Plumb Studio** (`docs/playground/index.html`): the WS2812B, 1-Wire, CAN and kitchen-sink
+  demos now embed the shipped programs (CAN demo uses the new host protocol, 100 cycles per bit,
+  and decodes the frame tail); `make verify-playground` checks those embedded programs word for
+  word against `firmware/programs/` and adds 1-Wire and WS2812B scenarios.
+
+---
+
 ## [Unreleased] — 2026-12-04 — UART RX catches back-to-back frames from a fast transmitter
 
 ### Fixed

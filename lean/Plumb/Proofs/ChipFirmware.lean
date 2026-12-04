@@ -351,28 +351,38 @@ theorem chip_spiMaster_frame (b m : BitVec 8) (ins : Nat → BitVec 8 × BitVec 
 -- WS2812 on the chip
 -- ============================================================================
 
-/-- **WS2812 transmitter, one byte, on the chip's output pin.** `ws2812_tx` in lane 0 at its loop
-    head, identity output crossbar, run mode, byte `b` at the head of FIFO 0. `uo_out[0]` is low
-    for 3 cycles, then for each bit `k` (MSB first) follows `wsWave` of bit `7 - k` over a 16-cycle
-    cell, and lane 0 is back at its loop head on cycle 132. -/
-theorem chip_ws2812Tx_frame (b : BitVec 8) (ins : Nat → BitVec 8 × BitVec 8)
-    (hrun : ∀ k, runMode (ins k).1) (st : ChipState)
+/-- **WS2812B transmitter, one frame, on the chip's output pin.** `ws2812_tx` in lane 0 at its
+    loop head, identity output crossbar, run mode, and the frame's bytes `bs` at the head of
+    FIFO 0 on the cycles `wsByteAt i` where the program takes them (the host streams them in),
+    FIFO 0 empty on `wsByteAt bs.length`. `uo_out[0]` is low for 3 cycles, then carries byte `i`,
+    bit `7 - k` in the 62-cycle cell starting at `3 + 496 i + 62 k` (`wsWave`: high 20 cycles for
+    a 0, 40 for a 1), then stays low for the latch time, and lane 0 is back at its loop head. -/
+theorem chip_ws2812Tx_frame (bs : List (BitVec 8)) (hne : 0 < bs.length)
+    (ins : Nat → BitVec 8 × BitVec 8) (hrun : ∀ k, runMode (ins k).1) (st : ChipState)
     (hrom : imem0Holds st (romOf ws2812Tx)) (hen : lane0On st)
     (hosel : st.outSel64 = identitySel64) (hs : wsReady st.lane0)
-    (hhead : rxFifoHead st.fifo0 = b) (hvld : rxFifoValid st.fifo0 = 1#1) :
+    (hin : ∀ i (hi : i < bs.length),
+      rxFifoHead (chipRun ins st (wsByteAt i)).fifo0 = bs[i] ∧
+      rxFifoValid (chipRun ins st (wsByteAt i)).fifo0 = 1#1)
+    (hend : rxFifoValid (chipRun ins st (wsByteAt bs.length)).fifo0 = 0#1) :
     (∀ t, t ≤ 3 → BitVec.extractLsb' 0 1 (chipOutputs (chipRun ins st t) false).uoOut = 0#1) ∧
-    (∀ k, k < 8 → ∀ j, j ≤ 16 →
-      BitVec.extractLsb' 0 1 (chipOutputs (chipRun ins st (3 + 16 * k + j)) false).uoOut =
-        wsWave (BitVec.extractLsb' (7 - k) 1 b) j) ∧
-    wsReady (chipRun ins st 132).lane0 := by
+    (∀ i (hi : i < bs.length), ∀ k, k < 8 → ∀ j, j ≤ 62 →
+      BitVec.extractLsb' 0 1 (chipOutputs (chipRun ins st (3 + 496 * i + 62 * k + j)) false).uoOut =
+        wsWave (BitVec.extractLsb' (7 - k) 1 bs[i]) j) ∧
+    (∀ t, 3 + 496 * bs.length ≤ t → t ≤ 3 + 496 * bs.length + 15044 →
+      BitVec.extractLsb' 0 1 (chipOutputs (chipRun ins st t) false).uoOut = 0#1) ∧
+    wsReady (chipRun ins st (3 + 496 * bs.length + 15044)).lane0 := by
   have hsim := chip_lane0_eq_runF (romOf ws2812Tx) ins hrun st hen hrom
   have huo := chip_uo_eq_runF (romOf ws2812Tx) ins hrun st hen hrom hosel
-  have hf := ws2812Tx_frame b (chipLane0In ins st) st.lane0 hs
-    (by simpa [chipLane0In, lane0In, chipRun_zero] using hhead)
-    (by simpa [chipLane0In, lane0In, chipRun_zero] using hvld)
-  refine ⟨fun t ht => ?_, fun k hk j hj => ?_, ?_⟩
+  have hf := ws2812Tx_frame bs hne (chipLane0In ins st) st.lane0 hs
+    (fun i hi => by
+      obtain ⟨a, c⟩ := hin i hi
+      exact ⟨by simpa [chipLane0In, lane0In] using a, by simpa [chipLane0In, lane0In] using c⟩)
+    (by simpa [chipLane0In, lane0In] using hend)
+  refine ⟨fun t ht => ?_, fun i hi k hk j hj => ?_, fun t h1 h2 => ?_, ?_⟩
   · rw [huo t 0 (by omega)]; exact (hf.1 t ht).1
-  · rw [huo _ 0 (by omega)]; exact (hf.2.1 k hk j hj).1
-  · rw [hsim]; exact hf.2.2
+  · rw [huo _ 0 (by omega)]; exact (hf.2.1 i hi k hk j hj).1
+  · rw [huo t 0 (by omega)]; exact (hf.2.2.1 t h1 h2).1
+  · rw [hsim]; exact hf.2.2.2
 
 end Plumb.Proofs

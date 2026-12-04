@@ -111,13 +111,13 @@ means lockstep simulation against the Lean model plus an independent decoder (Se
 | --- | --- | --: | --- |
 | UART TX / RX (8N1) | 1 each | 14 / 8 | Tested; a smaller variant is proved |
 | SPI master, mode 0, full duplex | 1 | 16 | Tested; a smaller variant is proved |
-| I2C master, open drain | 1 | 30 | Tested; a smaller variant is proved |
-| WS2812B LED | 1 | 19 | Tested; a smaller variant is proved |
+| I2C master, open drain, 100 kHz (400 kHz by changing two words) | 1 | 35 | Proved for every SCL rate; tested at both |
+| WS2812B LEDs, datasheet timing, frames of any length | 1 | 27 | Proved; tested |
 | Low-speed USB 1.1 HID keyboard (stretch goal) | 2 (RX + TX) | 37 + 64 | Tested; codec steps proved |
 | Ethernet frames, Manchester at 1 Mbit/s (not yet 10BASE-T speed), payload streamed from host | 2 (TX + FCS) | 52 + 49 | Tested; CRC-32 residue proved |
 | Manchester Ethernet RX at 1 Mbit/s with CRC check, bridged to another lane | 2 | 44 + 10 | Tested |
-| CAN 2.0A, open drain, with bit-stuffing | 1 | 62 | Tested |
-| Dallas 1-Wire master | 1 | 38 | Tested |
+| CAN 2.0A, open drain, 500 kbit/s, bit-stuffing, ACK slot read back | 1 | 61 | Tested |
+| Dallas 1-Wire master, standard speed | 1 | 38 | Tested |
 | Man-in-the-middle fault injection | 3 | 8 + 10 + 16 | Tested; event timing proved on a minimal program |
 | Manchester loopback | 2 | 34 + 8 | Tested |
 | UART + WS2812B + I2C + SPI at once | 4 | 14–31 each | Tested |
@@ -138,6 +138,27 @@ Notes on the two stretch goals:
   real network card therefore cannot receive it. Reaching 10 Mbit/s needs a hardware serializer
   in the codec. Earlier versions of this repository described the transmitter as 10 Mbit/s;
   that was wrong by a factor of ten.
+
+Real-world timing. The I2C, WS2812B, CAN and 1-Wire programs run at the rates real devices
+expect at the 50 MHz design clock, and sigrok's own decoders read them from the test captures
+([`SIGROK.md`](./SIGROK.md)):
+
+- **WS2812B:** 62 cycles per bit (1.24 µs), high 0.40 µs for a 0 and 0.80 µs for a 1, low
+  0.84 / 0.44 µs, all within the datasheet's ±150 ns; 24-bit GRB words, any number of LEDs
+  (the host streams the bytes), and a 301 µs low after the frame, above the 280 µs reset time of
+  current parts (older parts need 50 µs).
+- **I2C:** 100 kHz by default (SCL low 5.1 µs, high 4.9 µs, tHD;STA = tSU;STO = 4.9 µs, bus free
+  time 4.86 µs). The SCL rate is two words of the program; `LDI r2, 60` / `LDI r3, 43` give
+  400 kHz. The proofs cover every value of those words. SCL is not read back, so slaves that
+  stretch the clock are not supported.
+- **CAN:** 500 kbit/s (100 cycles per bit), the most common CAN rate, which every transceiver
+  supports, works on longer buses than 1 Mbit/s, and leaves the host time to stream the bytes. The
+  host gives the length in bits of SOF..CRC, so stuffing stops after the CRC; the firmware then
+  sends the CRC delimiter, a recessive ACK slot (a receiver pulls it dominant), the ACK delimiter,
+  7 recessive EOF bits and the intermission, and reports whether the frame was acknowledged.
+  It does not arbitrate or send error frames.
+- **1-Wire:** standard speed: 500 µs reset, presence sampled at 70 µs, 70 µs slots, write-1 low
+  6 µs, write-0 low 64 µs, read sampled at 13 µs.
 
 Waveforms below are rendered from simulation.
 
@@ -262,17 +283,21 @@ the way firmware is written today.
 
 ### 4.3 What is tested
 
-- **Lockstep simulation.** 21 cocotb tests compare `(uo_out, uio_out, uio_oe)` to the compiled
-  Lean model on every cycle, and also check the wire with independent Python decoders (UART,
-  SPI, I2C, a USB host, an Ethernet frame/FCS checker, a CAN destuffer and CRC-15). The same 18
-  tests pass on Verilator, on Icarus, on the synthesized netlist with randomized flip-flop
-  power-up, and on the routed IHP netlist with power pins (`GL_TEST`, 160,523 cycles, no
-  divergence).
+- **Lockstep simulation.** 22 cocotb tests compare `(uo_out, uio_out, uio_oe)` to the compiled
+  Lean model on every cycle, and also check the wire with independent Python models and
+  decoders (UART, SPI, an I2C slave that measures the bus timing, WS2812B against the datasheet,
+  a 1-Wire slave timed in microseconds, a USB host, an Ethernet frame/FCS checker, a CAN receiver
+  that ACKs). They pass on Verilator and Icarus. An earlier 18-test suite also passed on the
+  synthesized netlist with randomized flip-flop power-up and on the routed IHP netlist with
+  power pins (`GL_TEST`, 160,523 cycles, no divergence).
+- **Outside decoders.** `make sigrok-check` records the pins of every test and decodes them
+  with sigrok's protocol decoders; each check also corrupts one bit and must then fail
+  ([`SIGROK.md`](./SIGROK.md)).
 - **Differential fuzzing.** 100,668 cycles of constrained-random programs, Verilator against the
   Lean model, covering every opcode, ALU operation, codec command, branch, wait mode and host
   loader command (`test/fuzz_100k.cpp`).
 - **Browser simulator.** The JavaScript engine in Plumb Studio is checked cycle-for-cycle against
-  the Lean model over 98,283 cycles (`make verify-playground`).
+  the Lean model over 242,969 cycles in 8 demos, and the demos that stand for shipped programs are checked to be those programs word for word (`make verify-playground`).
 
 ### 4.4 Bugs the flow caught
 

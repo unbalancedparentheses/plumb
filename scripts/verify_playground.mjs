@@ -28,6 +28,26 @@ vm.runInContext(m[1] + `
 `, ctx);
 const { assemblePASM, makeChip, chipOutputs, stepChip } = ctx._exports;
 
+// The demos embed their own copies of the lane programs. Those that stand for a shipped program
+// must assemble to exactly its words, so Plumb Studio shows what ships.
+{
+  const d = html.match(/const DEMOS = (\{[\s\S]*?\n\});\n/);
+  if (!d) throw new Error('Could not extract DEMOS from docs/playground/index.html');
+  vm.runInContext(`globalThis._demos = ${d[1]};`, ctx);
+  const shipped = [
+    ['ws2812', 0, 'ws2812_tx.pasm'], ['onewire', 2, 'onewire_master.pasm'], ['can20', 2, 'can_20_tx.pasm'],
+    ['kitchen', 2, 'i2c_master.pasm'], ['kitchen', 3, 'ws2812_tx.pasm'],
+  ];
+  for (const [key, lane, file] of shipped) {
+    const want = assemblePASM(fs.readFileSync(path.join(ROOT, 'firmware/programs', file), 'utf8'));
+    const got = assemblePASM(ctx._demos[key].code[lane]);
+    if (want.length !== got.length || want.some((w, i) => w !== got[i])) {
+      throw new Error(`playground demo '${key}' lane ${lane} is not firmware/programs/${file}`);
+    }
+    console.log(`PASS [demo '${key}' lane ${lane}]: embedded program == firmware/programs/${file} (${want.length} words)`);
+  }
+}
+
 function spiWordCycles(word) {
   const out = [];
   for (let b = 31; b >= 0; b--) {
@@ -129,16 +149,17 @@ await checkScenario(
   dynFrame60.slice(3).map((byteVal, idx) => ({ start: 3400 + idx * 400, lane: 2, byteVal }))
 );
 
-// 2. ISO 11898 CAN 2.0A Open-Drain Bit-Stuffing Frame (stream_en=1)
+// 2. ISO 11898 CAN 2.0A frame at 500 kbit/s (stream_en=1): N = 42 stuffed-region bits, then
+//    ID 0x7C1, DLC 1, data 0x00 and CRC-15 packed MSB first (can_20_tx.pasm host protocol)
 await checkScenario(
   'ISO 11898 CAN 2.0A Open-Drain Frame (stream_en=1)',
   [null, null, 'firmware/programs/can_20_tx.pasm', null],
   0x4,
-  [[2, 0x7C], [2, 0x10], [2, 0x10], [2, 0x05]],
-  1400,
+  [[2, 0x2A], [2, 0x7C], [2, 0x10], [2, 0x20]],
+  7800,
   null,
   true,
-  [{ start: 250, lane: 2, byteVal: 0x43 }, { start: 410, lane: 2, byteVal: 0x9A }]
+  [{ start: 200, lane: 2, byteVal: 0x15 }, { start: 1100, lane: 2, byteVal: 0x0E }, { start: 2000, lane: 2, byteVal: 0x40 }]
 );
 
 await checkScenario(
@@ -163,10 +184,23 @@ await checkScenario(
 );
 
 await checkScenario(
+  'Dallas 1-Wire Master, standard speed (bus pulled up)',
+  [null, null, 'firmware/programs/onewire_master.pasm', null],
+  0x4, [[2, 0xCC]], 110000,
+  () => ({ ui: 0, uio: 0x01 })
+);
+
+await checkScenario(
+  'WS2812B, datasheet timing',
+  ['firmware/programs/ws2812_tx.pasm', null, null, null],
+  0x1, [[0, 0xA6], [0, 0x13], [0, 0xF0]], 17000
+);
+
+await checkScenario(
   '4-Lane Kitchen Sink (UART + SPI + I2C + WS2812B)',
   ['firmware/programs/uart_tx.pasm', 'firmware/programs/spi_master.pasm',
    'firmware/programs/i2c_master.pasm', 'firmware/programs/ws2812_tx.pasm'],
-  0xF, [[0, 0x55], [1, 0xC3], [2, 0xA6], [3, 0xB4]], 180
+  0xF, [[0, 0x55], [1, 0xC3], [2, 0xA6], [3, 0xB4]], 6000
 );
 
-console.log('ALL 6 BROWSER PLAYGROUND DEMOS (incl. LIVE-STREAM 10BASE-T & CAN 2.0A) MATCH LEAN 4 GOLDEN MODEL BIT-FOR-BIT!');
+console.log('ALL 8 BROWSER PLAYGROUND DEMOS (incl. LIVE-STREAM 10BASE-T & CAN 2.0A) MATCH LEAN 4 GOLDEN MODEL BIT-FOR-BIT!');

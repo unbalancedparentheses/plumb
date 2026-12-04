@@ -72,42 +72,55 @@ def spiMaster : List (BitVec 16) :=
   , hostio 0#2 3#2               -- 14          HOST_TX r3
   , jmp 0#2 0#2 2#6 ]            -- 15          JMP spi_wait
 
-/-- `firmware/programs/i2c_master.pasm`: open-drain I2C byte write. Pin 0 SDA, pin 1 SCL, driven
-    only through output enable (`outOe = 1` pulls low). Loop head `i2c_wait` is word 2. -/
-def i2cMaster : List (BitVec 16) :=
+/-- `firmware/programs/i2c_master.pasm` with SCL rate parameter `lo`, `hi` (words 2 and 3, loaded
+    into `r2` and `r3` at boot): open-drain I2C byte write. Pin 0 SDA, pin 1 SCL, driven only
+    through output enable (`outOe = 1` pulls low). SCL is low for `lo + 20` cycles and high for
+    `hi + 2` per bit. Loop head `i2c_wait` is word 4. -/
+def i2cMasterAt (lo hi : BitVec 8) : List (BitVec 16) :=
   [ setpin 0#4 3#4               --  0           SETPIN 0x0, 0x3
   , setoe 0#4 3#4                --  1           SETOE 0x0, 0x3    ; release both
-  , hostio 1#2 0#2               --  2 i2c_wait: HOST_RX r0
-  , jmp 3#2 0#2 5#6              --  3           JC i2c_go
-  , jmp 0#2 0#2 2#6              --  4           JMP i2c_wait
-  , alu AluSub.NOT 0#2 0#2       --  5 i2c_go:   NOT r0
-  , ldi 1#2 8#8                  --  6           LDI r1, 8
-  , setoe 1#4 1#4                --  7           SETOE 0x1, 0x1    ; SDA low (START)
-  , nop 2#8                      --  8           DELAY 2
-  , setoe 2#4 2#4                --  9           SETOE 0x2, 0x2    ; SCL low
-  , nop 2#8                      -- 10           DELAY 2
-  , outbit 0#2 0#2 1#6 1#1 1#1   -- 11 i2c_bit:  OUTBIT r0, 0, 1, 1, 1 ; SDA from inverted MSB
-  , setoe 0#4 2#4                -- 12           SETOE 0x0, 0x2    ; release SCL
-  , nop 3#8                      -- 13           DELAY 3
-  , setoe 2#4 2#4                -- 14           SETOE 0x2, 0x2    ; SCL low
-  , djnz 1#2 11#6                -- 15           DJNZ r1, i2c_bit
-  , setoe 0#4 1#4                -- 16           SETOE 0x0, 0x1    ; release SDA
-  , nop 1#8                      -- 17           DELAY 1
-  , setoe 0#4 2#4                -- 18           SETOE 0x0, 0x2    ; release SCL
-  , nop 1#8                      -- 19           DELAY 1
-  , ldi 2#2 0#8                  -- 20           LDI r2, 0
-  , inbit 2#2 0#2 0#6 0#1 1#1    -- 21           INBIT r2, 0, 0, 0, 1 ; sample ACK
-  , setoe 2#4 2#4                -- 22           SETOE 0x2, 0x2    ; SCL low
-  , setoe 1#4 1#4                -- 23           SETOE 0x1, 0x1    ; SDA low
-  , nop 1#8                      -- 24           DELAY 1
-  , setoe 0#4 2#4                -- 25           SETOE 0x0, 0x2    ; SCL high
-  , nop 2#8                      -- 26           DELAY 2
-  , setoe 0#4 1#4                -- 27           SETOE 0x0, 0x1    ; SDA high (STOP)
-  , hostio 0#2 2#2               -- 28           HOST_TX r2
-  , jmp 0#2 0#2 2#6 ]            -- 29           JMP i2c_wait
+  , ldi 2#2 lo                   --  2           LDI r2, lo        ; SCL low wait
+  , ldi 3#2 hi                   --  3           LDI r3, hi        ; SCL high wait
+  , hostio 1#2 0#2               --  4 i2c_wait: HOST_RX r0
+  , jmp 3#2 0#2 7#6              --  5           JC i2c_go
+  , jmp 0#2 0#2 4#6              --  6           JMP i2c_wait
+  , alu AluSub.NOT 0#2 0#2       --  7 i2c_go:   NOT r0
+  , ldi 1#2 8#8                  --  8           LDI r1, 8
+  , setoe 1#4 1#4                --  9           SETOE 0x1, 0x1    ; SDA low (START)
+  , waitr 3#2                    -- 10           WAITR r3
+  , setoe 2#4 2#4                -- 11           SETOE 0x2, 0x2    ; SCL low
+  , nop 15#8                     -- 12 i2c_bit:  NOP 15            ; data hold
+  , outbit 0#2 0#2 0#6 1#1 1#1   -- 13           OUTBIT r0, 0, 0, 1, 1 ; SDA from inverted MSB
+  , waitr 2#2                    -- 14           WAITR r2
+  , setoe 0#4 2#4                -- 15           SETOE 0x0, 0x2    ; release SCL
+  , waitr 3#2                    -- 16           WAITR r3
+  , setoe 2#4 2#4                -- 17           SETOE 0x2, 0x2    ; SCL low
+  , djnz 1#2 12#6                -- 18           DJNZ r1, i2c_bit
+  , nop 15#8                     -- 19           NOP 15
+  , setoe 0#4 1#4                -- 20           SETOE 0x0, 0x1    ; release SDA
+  , waitr 2#2                    -- 21           WAITR r2
+  , setoe 0#4 2#4                -- 22           SETOE 0x0, 0x2    ; release SCL (ACK clock)
+  , waitr 3#2                    -- 23           WAITR r3
+  , inbit 0#2 0#2 0#6 0#1 1#1    -- 24           INBIT r0, 0, 0, 0, 1 ; sample ACK
+  , setoe 2#4 2#4                -- 25           SETOE 0x2, 0x2    ; SCL low
+  , nop 15#8                     -- 26           NOP 15
+  , setoe 1#4 1#4                -- 27           SETOE 0x1, 0x1    ; SDA low
+  , waitr 2#2                    -- 28           WAITR r2
+  , setoe 0#4 2#4                -- 29           SETOE 0x0, 0x2    ; SCL high
+  , waitr 3#2                    -- 30           WAITR r3
+  , setoe 0#4 1#4                -- 31           SETOE 0x0, 0x1    ; SDA high (STOP)
+  , waitr 2#2                    -- 32           WAITR r2          ; bus free time
+  , hostio 0#2 0#2               -- 33           HOST_TX r0
+  , jmp 0#2 0#2 4#6 ]            -- 34           JMP i2c_wait
 
-/-- `firmware/programs/ws2812_tx.pasm`: WS2812B transmitter on pin 0, 16 cycles per bit (high
-    for 5 cycles for a 0, 11 cycles for a 1), MSB first. Loop head `ws_wait` is word 2. -/
+/-- The shipped `i2c_master.pasm`: standard mode, 100 kHz (`lo = 235`, `hi = 243`: SCL low
+    255 cycles, high 245, period 500 cycles at 50 MHz). -/
+def i2cMaster : List (BitVec 16) := i2cMasterAt 235#8 243#8
+
+/-- `firmware/programs/ws2812_tx.pasm`: WS2812B transmitter on pin 0, 62-cycle bit cells
+    (1.24 us at 50 MHz), high for 20 cycles for a 0 and 40 cycles for a 1, MSB first. Bytes
+    follow each other without a gap while the host FIFO has one at the end of a byte; otherwise
+    the line is held low for the latch (reset) time. Loop head `ws_wait` is word 2. -/
 def ws2812Tx : List (BitVec 16) :=
   [ setoe 1#4 1#4                --  0          SETOE 0x1, 0x1
   , setpin 0#4 1#4               --  1          SETPIN 0x0, 0x1   ; idle low
@@ -117,17 +130,25 @@ def ws2812Tx : List (BitVec 16) :=
   , ldi 1#2 8#8                  --  5 ws_send: LDI r1, 8
   , setpin 1#4 1#4               --  6 ws_bit:  SETPIN 0x1, 0x1   ; rising edge
   , alu AluSub.SHL 0#2 0#2       --  7          SHL r0            ; carry <- MSB
-  , jmp 3#2 0#2 14#6             --  8          JC ws_one
-  , nop 1#8                      --  9          NOP 1
+  , jmp 3#2 0#2 13#6             --  8          JC ws_one
+  , nop 16#8                     --  9          NOP 16
   , setpin 0#4 1#4               -- 10          SETPIN 0x0, 0x1   ; falling edge (bit 0)
-  , nop 8#8                      -- 11          NOP 8
-  , djnz 1#2 6#6                 -- 12          DJNZ r1, ws_bit
-  , jmp 0#2 0#2 2#6              -- 13          JMP ws_wait
-  , nop 7#8                      -- 14 ws_one:  NOP 7
-  , setpin 0#4 1#4               -- 15          SETPIN 0x0, 0x1   ; falling edge (bit 1)
-  , nop 2#8                      -- 16          NOP 2
-  , djnz 1#2 6#6                 -- 17          DJNZ r1, ws_bit
-  , jmp 0#2 0#2 2#6 ]            -- 18          JMP ws_wait
+  , nop 18#8                     -- 11          NOP 18
+  , jmp 0#2 0#2 15#6             -- 12          JMP ws_low
+  , nop 36#8                     -- 13 ws_one:  NOP 36
+  , setpin 0#4 1#4               -- 14          SETPIN 0x0, 0x1   ; falling edge (bit 1)
+  , djnz 1#2 25#6                -- 15 ws_low:  DJNZ r1, ws_more
+  , hostio 1#2 0#2               -- 16          HOST_RX r0        ; next byte?
+  , jmp 3#2 0#2 22#6             -- 17          JC ws_next
+  , ldi 2#2 60#8                 -- 18          LDI r2, 60        ; end of frame: latch
+  , nop 249#8                    -- 19 ws_rst:  NOP 249
+  , djnz 2#2 19#6                -- 20          DJNZ r2, ws_rst
+  , jmp 0#2 0#2 2#6              -- 21          JMP ws_wait
+  , ldi 1#2 8#8                  -- 22 ws_next: LDI r1, 8
+  , nop 15#8                     -- 23          NOP 15
+  , jmp 0#2 0#2 6#6              -- 24          JMP ws_bit
+  , nop 18#8                     -- 25 ws_more: NOP 18
+  , jmp 0#2 0#2 6#6 ]            -- 26          JMP ws_bit
 
 /-- `firmware/programs/swd_host.pasm`: ARM Serial Wire Debug host. Pin 0 SWDIO (output, output
     enable and input), pin 1 SWCLK; 9-cycle bit cells. Commands from the host FIFO: `n > 0` then
@@ -217,16 +238,19 @@ theorem spiMaster_words : spiMaster =
      0x6001#16, 0x4022#16, 0x7C01#16, 0x4002#16, 0xA408#16, 0x4044#16, 0xFC00#16, 0x9002#16] := by
   decide
 
-theorem i2cMaster_words : i2cMaster =
-    [0x4003#16, 0x5003#16, 0xF100#16, 0x9C05#16, 0x9002#16, 0x200C#16, 0x1408#16, 0x5011#16,
-     0x0002#16, 0x5022#16, 0x0002#16, 0x6007#16, 0x5002#16, 0x0003#16, 0x5022#16, 0xA40B#16,
-     0x5001#16, 0x0001#16, 0x5002#16, 0x0001#16, 0x1800#16, 0x7801#16, 0x5022#16, 0x5011#16,
-     0x0001#16, 0x5002#16, 0x0002#16, 0x5001#16, 0xF800#16, 0x9002#16] := by decide
+theorem i2cMasterAt_words (lo hi : BitVec 8) : i2cMasterAt lo hi =
+    [0x4003#16, 0x5003#16, ldi 2#2 lo, ldi 3#2 hi, 0xF100#16, 0x9C07#16, 0x9004#16, 0x200C#16,
+     0x1408#16, 0x5011#16, 0xBC00#16, 0x5022#16, 0x000F#16, 0x6003#16, 0xB800#16, 0x5002#16,
+     0xBC00#16, 0x5022#16, 0xA40C#16, 0x000F#16, 0x5001#16, 0xB800#16, 0x5002#16, 0xBC00#16,
+     0x7001#16, 0x5022#16, 0x000F#16, 0x5011#16, 0xB800#16, 0x5002#16, 0xBC00#16, 0x5001#16,
+     0xB800#16, 0xF000#16, 0x9004#16] := by
+  simp only [i2cMasterAt, List.cons.injEq]; decide
 
 theorem ws2812Tx_words : ws2812Tx =
     [0x5011#16, 0x4001#16, 0xF100#16, 0x9C05#16, 0x9002#16, 0x1408#16, 0x4011#16, 0x2008#16,
-     0x9C0E#16, 0x0001#16, 0x4001#16, 0x0008#16, 0xA406#16, 0x9002#16, 0x0007#16, 0x4001#16,
-     0x0002#16, 0xA406#16, 0x9002#16] := by decide
+     0x9C0D#16, 0x0010#16, 0x4001#16, 0x0012#16, 0x900F#16, 0x0024#16, 0x4001#16, 0xA419#16,
+     0xF100#16, 0x9C16#16, 0x183C#16, 0x00F9#16, 0xA813#16, 0x9002#16, 0x1408#16, 0x000F#16,
+     0x9006#16, 0x0012#16, 0x9006#16] := by decide
 
 theorem swdHost_words : swdHost =
     [0x4013#16, 0x5033#16, 0xF900#16, 0x9C05#16, 0x9002#16, 0x2E00#16, 0x9608#16, 0x1801#16,
