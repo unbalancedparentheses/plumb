@@ -190,7 +190,7 @@ The `ShippedFirmware` theorems are proved per program by stepping the lane model
 
 ---
 
-## 2. Lockstep simulation (21 cocotb tests: Verilator, Icarus; gate level and post-layout for the earlier 18)
+## 2. Lockstep simulation (22 cocotb tests: Verilator, Icarus; gate level and post-layout for the earlier 18)
 
 Every single cycle compares `(uo_out, uio_out, uio_oe)` bit-for-bit against compiled Lean 4 `plumb-golden` AND validates wire waveforms with independent protocol decoders:
 
@@ -220,7 +220,7 @@ Every single cycle compares `(uo_out, uio_out, uio_oe)` bit-for-bit against comp
 All **18** tests pass identically across **Verilator RTL**, **Icarus Verilog `-g2012` (`tb.fst`)**, **Yosys post-synthesis gate-level simulation with `--x-initial unique` randomized ASIC FF power-up**, AND **official Tiny Tapeout power-aware post-layout IHP 130nm CMOS5L gate-level simulation (`GL_TEST`, `tt_um_plumb.pnl.v` + `sg13cmos5l_stdcell.v` + `sg13cmos5l_udp.v` with `-DGL_TEST -DFUNCTIONAL -DUSE_POWER_PINS -DUNIT_DELAY=#1` — `18/18 PASS`, `160,523` cycles, `0` divergences vs Lean 4!)**.
 
 The gate-level and post-layout figures are from the 18-test suite before the real-world timing
-change. The current 21 tests (with `test_04b`, and `test_10`, `test_11`, `test_14` and `test_17` rewritten for datasheet timing, 1-Wire alone runs 108,028 cycles) pass on Verilator and Icarus; the netlist runs have not been repeated yet. `make sigrok-check` also decodes the test captures with sigrok's decoders ([`SIGROK.md`](./SIGROK.md)).
+change. The current 22 tests (with `test_04b`, and `test_10`, `test_11`, `test_14` and `test_17` rewritten for datasheet timing, 1-Wire alone runs 108,028 cycles) pass on Verilator and Icarus; the netlist runs have not been repeated yet. `make sigrok-check` also decodes the test captures with sigrok's decoders ([`SIGROK.md`](./SIGROK.md)).
 
 ---
 
@@ -258,5 +258,5 @@ Executed via C++ Verilator (`test/fuzz_100k.cpp`) against compiled Lean 4 `plumb
 - **Pre-Layout IHP 130nm CMOS5L Local Synthesis (`make synth-ihp`):** `32,688` stdcells (`38.4%`), `+12.27 ns` typ / `+7.87 ns` slow pre-layout ABC slack @ 50 MHz.
 - **7/7 Yosys SAT Proofs (`test/run_yosys_checks.sh`):** Combinational & temporal-induction SAT equivalence across `PlumbLaneStep`, `PlumbCodecStep`, `PlumbPinXbar`, `PlumbEventXbar`, `PlumbRxFifo`, sequential `PlumbLane`/`PlumbCodec`, and `rtl/gen/plumb_design.sv` ≡ `src/*.sv`.
 - **SymbiYosys (`abc pdr`, `mode prove`):** `Property proved. Time = 2.23 sec — DONE (PASS, rc=0)` proving all **21/21** safety assertions unboundedly (`∀ t ≥ 0`): config Hi-Z, reset identity, **4× FIFO non-overflow (`cnt <= 4`)**, run-mode IMEM/crossbar/`stream_en` immutability, and disabled-lane isolation across **all 4 lanes (`lane0_st..lane3_st`)**.
-- **Plumb Studio Browser Playground Verification (`make verify-playground`):** **98,283 cycles** across 6 flagship demos (incl. live-stream 10BASE-T Ethernet & CAN 2.0A) match compiled Lean 4 `plumb-golden` with **0 divergences**.
+- **Plumb Studio Browser Playground Verification (`make verify-playground`):** **242,969 cycles** across 8 demos (incl. live-stream 10BASE-T Ethernet, CAN 2.0A, 1-Wire and WS2812B; the embedded WS2812B, I2C, CAN and 1-Wire programs are checked word for word against `firmware/programs/`) match compiled Lean 4 `plumb-golden` with **0 divergences**.
 - **ULX3S 85F FPGA P&R (`nextpnr-ecp5`):** **`49.22 MHz`** (`PASS` at `25.00 MHz`), `14%` LUT4s, `5%` DFFs (`4,808/83,640`).

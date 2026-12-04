@@ -23,12 +23,12 @@ pins would see that byte, so sessions with a live peer should use streaming mode
 | I2C master, 400 kHz (open drain, slave modelled) | `test_04b_i2c_fast_mode_400khz` | `i2c` | PASS | rate words patched: SCL period 125 cycles = 2.5 us (400 kHz) |
 | CAN 2.0A transmitter (wired-AND bus, receiver modelled) | `test_17_can20_open_drain_frame` | `can` | PASS | 100 cycles/bit at 50 MHz = 500 kbit/s; frame 1 ACKed by the receiver, frame 2 not |
 | SWD host: DPIDR read | `test_19_swd_host_reads_rp2040_dpidr` | `swd` | PASS |  |
-| USB low speed, packet layer | `test_13_usb_ls_8byte_hid_keyboard_report` | `usb_signalling` | FAIL |  |
+| USB low speed: DATA0 -> ACK, IN -> 8-byte HID report | `test_13_usb_ls_8byte_hid_keyboard_report` | `usb_signalling` | PASS | every packet, the chip's ACK and DATA1 included, with no SYNC, PID or CRC error |
+| USB low speed: enumeration (SETUP, DATA0 -> ACK, IN -> DATA1 twice) | `test_08_usb_ls_bidirectional_hid_enumeration` | `usb_signalling` | PASS |  |
 | WS2812B, two LEDs then one | `test_10_ws2812b_neopixel` | `rgb_led_ws281x` | PASS | 62 cycles/bit = 1.24 us, T0H 0.4 us, T1H 0.8 us, 24-bit GRB, reset 301 us |
 | 1-Wire master (open drain, slave modelled) | `test_11_onewire_single_pin_master` | `onewire_link` | PASS | standard speed: reset 500 us, 70 us slots, write-1 low 6 us, write-0 low 64 us |
 
-10 of 11 checks pass, each with its negative control failing as it should. USB is the one
-failure left (item 2 below); it is being investigated separately.
+All 12 checks pass, each with its negative control failing as it should.
 
 ## What the failures meant
 

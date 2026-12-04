@@ -283,7 +283,7 @@ the way firmware is written today.
 
 ### 4.3 What is tested
 
-- **Lockstep simulation.** 21 cocotb tests compare `(uo_out, uio_out, uio_oe)` to the compiled
+- **Lockstep simulation.** 22 cocotb tests compare `(uo_out, uio_out, uio_oe)` to the compiled
   Lean model on every cycle, and also check the wire with independent Python models and
   decoders (UART, SPI, an I2C slave that measures the bus timing, WS2812B against the datasheet,
   a 1-Wire slave timed in microseconds, a USB host, an Ethernet frame/FCS checker, a CAN receiver
@@ -297,7 +297,7 @@ the way firmware is written today.
   Lean model, covering every opcode, ALU operation, codec command, branch, wait mode and host
   loader command (`test/fuzz_100k.cpp`).
 - **Browser simulator.** The JavaScript engine in Plumb Studio is checked cycle-for-cycle against
-  the Lean model over 98,283 cycles (`make verify-playground`).
+  the Lean model over 242,969 cycles in 8 demos, and the demos that stand for shipped programs are checked to be those programs word for word (`make verify-playground`).
 
 ### 4.4 Bugs the flow caught
 

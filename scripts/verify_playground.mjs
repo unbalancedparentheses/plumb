@@ -28,6 +28,26 @@ vm.runInContext(m[1] + `
 `, ctx);
 const { assemblePASM, makeChip, chipOutputs, stepChip } = ctx._exports;
 
+// The demos embed their own copies of the lane programs. Those that stand for a shipped program
+// must assemble to exactly its words, so Plumb Studio shows what ships.
+{
+  const d = html.match(/const DEMOS = (\{[\s\S]*?\n\});\n/);
+  if (!d) throw new Error('Could not extract DEMOS from docs/playground/index.html');
+  vm.runInContext(`globalThis._demos = ${d[1]};`, ctx);
+  const shipped = [
+    ['ws2812', 0, 'ws2812_tx.pasm'], ['onewire', 2, 'onewire_master.pasm'], ['can20', 2, 'can_20_tx.pasm'],
+    ['kitchen', 2, 'i2c_master.pasm'], ['kitchen', 3, 'ws2812_tx.pasm'],
+  ];
+  for (const [key, lane, file] of shipped) {
+    const want = assemblePASM(fs.readFileSync(path.join(ROOT, 'firmware/programs', file), 'utf8'));
+    const got = assemblePASM(ctx._demos[key].code[lane]);
+    if (want.length !== got.length || want.some((w, i) => w !== got[i])) {
+      throw new Error(`playground demo '${key}' lane ${lane} is not firmware/programs/${file}`);
+    }
+    console.log(`PASS [demo '${key}' lane ${lane}]: embedded program == firmware/programs/${file} (${want.length} words)`);
+  }
+}
+
 function spiWordCycles(word) {
   const out = [];
   for (let b = 31; b >= 0; b--) {
@@ -164,10 +184,23 @@ await checkScenario(
 );
 
 await checkScenario(
+  'Dallas 1-Wire Master, standard speed (bus pulled up)',
+  [null, null, 'firmware/programs/onewire_master.pasm', null],
+  0x4, [[2, 0xCC]], 110000,
+  () => ({ ui: 0, uio: 0x01 })
+);
+
+await checkScenario(
+  'WS2812B, datasheet timing',
+  ['firmware/programs/ws2812_tx.pasm', null, null, null],
+  0x1, [[0, 0xA6], [0, 0x13], [0, 0xF0]], 17000
+);
+
+await checkScenario(
   '4-Lane Kitchen Sink (UART + SPI + I2C + WS2812B)',
   ['firmware/programs/uart_tx.pasm', 'firmware/programs/spi_master.pasm',
    'firmware/programs/i2c_master.pasm', 'firmware/programs/ws2812_tx.pasm'],
   0xF, [[0, 0x55], [1, 0xC3], [2, 0xA6], [3, 0xB4]], 6000
 );
 
-console.log('ALL 6 BROWSER PLAYGROUND DEMOS (incl. LIVE-STREAM 10BASE-T & CAN 2.0A) MATCH LEAN 4 GOLDEN MODEL BIT-FOR-BIT!');
+console.log('ALL 8 BROWSER PLAYGROUND DEMOS (incl. LIVE-STREAM 10BASE-T & CAN 2.0A) MATCH LEAN 4 GOLDEN MODEL BIT-FOR-BIT!');

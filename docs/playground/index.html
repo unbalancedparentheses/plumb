@@ -892,8 +892,9 @@ flast:
   },
 
   can20: {
-    desc: 'ISO 11898 CAN 2.0A Open-Drain Frame (ID=0x7C1, payload=0x00 -> BOTH 11111->0 & 00000->1 bit-stuffing!)',
-    cycles: 1400,
+    desc: 'CAN 2.0A (shipped can_20_tx.pasm), 500 kbit/s: ID 0x7C1, data 0x00, stuffing through the CRC, then CRC delimiter, ACK slot, ACK delimiter, EOF (no receiver attached: NACK)',
+    uioIdle: 0x01,
+    cycles: 7800,
     laneEn: [false, false, true, false],
     hostRx: [0, 0, 0, 0],
     traces: [
@@ -905,80 +906,109 @@ flast:
     code: [
       '; Lane 0 idle',
       '; Lane 1 idle',
-`; ISO 11898 CAN 2.0A/B Open-Drain 5-Bit Bit-Stuffing Transceiver (62/64 inst)
-  SETPIN 0x0, 0x1
-  SETOE  0x0, 0x1
+`; Plumb CAN 2.0 (ISO 11898-1) frame transmitter, open drain, 500 kbit/s at 50 MHz.
+; One bidirectional pad, uio[0] (lane 2 pin 0), to the TXD/RXD pair of a CAN transceiver or a
+; wired-AND bus: outPin[0] = 0 always; dominant 0 = outOe[0] = 1, recessive 1 = outOe[0] = 0.
+;
+; Bit time: 100 cycles = 2.0 us (500 kbit/s). 500 kbit/s rather than 1 Mbit/s because it is the
+; most common CAN rate, works with every CAN transceiver and with longer buses, and leaves the
+; host link plenty of time to stream the frame bytes (a byte is at least 800 cycles here).
+;
+; Host protocol (HOST_RX, lane 2 FIFO):
+;   1. N = number of bits from SOF to the last CRC bit, before stuffing (CAN 2.0A: 34 + 8*DLC,
+;      2.0B: 54 + 8*DLC; at most 255).
+;   2. ceil(N/8) bytes holding those N bits, MSB first. The first byte must be queued before
+;      the frame starts; the rest are taken one per 8 bits (use streaming mode for long frames).
+; The program sends the N bits with bit stuffing (a complementary bit after five equal bits,
+; through the end of the CRC), then CRC delimiter (recessive), ACK slot (left recessive; a
+; receiver drives it dominant), ACK delimiter, 7 recessive EOF bits and 3 bits of intermission:
+; 13 recessive bit times. The bus level in the middle of the ACK slot is published with HOST_TX
+; (0 = acknowledged, 1 = no ACK) and EVTOUT 2 pulses when the frame is done. If a frame byte is
+; late the frame is aborted: the bus is released at once and the receivers see a stuff error.
+; Not done: arbitration (the bus is not monitored while sending the identifier) and error frames.
+;
+; Registers: r0 = frame byte with a sentinel 1 below its remaining bits, r1 = bits left,
+; r2 = equal bits still allowed before a stuff bit (4 after a change), r3 = previous bit (2 = none).
+
+        SETPIN  0x0, 0x1            ;  0 open drain: outPin[0] = 0 always
+        SETOE   0x0, 0x1            ;  1 bus idle: recessive
+
 can_idle:
-  HOST_RX r0
-  JC can_start
-  JMP can_idle
+        HOST_RX r1                  ;  2 N, bits in the stuffed region
+        JC      can_first           ;  3
+        JMP     can_idle            ;  4
+can_first:
+        HOST_RX r0                  ;  5 first frame byte
+        JC      can_start           ;  6
+        JMP     can_first           ;  7
 can_start:
-  LDI r3, 2
-  LDI r2, 0
-  LDI r1, 8
-can_bit:
-  SHL r0
-  JC bit_one
-  SETOE 0x1, 0x1
-  JZ r3, z_same
-  LDI r3, 0
-  LDI r2, 1
-  NOP 6
-  JMP bit_done
+        LDI     r3, 2               ;  8 no previous bit
+        SETC    1                   ;  9
+        SHLC    r0                  ; 10 carry <- SOF (MSB), sentinel 1 into bit 0
+
+; Bit cell: the edge is at cycle 0, the next one at cycle 100.
+tx_bit:
+        JC      tx_one              ; 11 -1
+        SETOE   0x1, 0x1            ; 12  0: dominant
+        JZ      r3, z_same          ; 13  1: previous bit also 0?
+        LDI     r3, 0               ; 14  2
+        LDI     r2, 4               ; 15  3
+        NOP     0                   ; 16  4
+        JMP     upd                 ; 17  5
 z_same:
-  INC r2
-  LDI r3, 5
-  CMPEQ r2, r3
-  LDI r3, 0
-  JC stuff_one
-  NOP 3
-  JMP bit_done
-stuff_one:
-  NOP 12
-  SETOE 0x0, 0x1
-  LDI r3, 1
-  LDI r2, 1
-  NOP 7
-  JMP bit_done
-bit_one:
-  SETOE 0x0, 0x1
-  DEC r3
-  JZ r3, o_same
-  LDI r3, 1
-  LDI r2, 1
-  NOP 5
-  JMP bit_done
+        DEC     r2                  ; 18  2
+        NOP     1                   ; 19  3..4
+        JMP     upd                 ; 20  5
+tx_one:
+        SETOE   0x0, 0x1            ; 21  0: recessive
+        DEC     r3                  ; 22  1: 0 if the previous bit was 1
+        JZ      r3, o_same          ; 23  2
+        LDI     r3, 1               ; 24  3
+        LDI     r2, 4               ; 25  4
+        JMP     upd                 ; 26  5
 o_same:
-  INC r2
-  LDI r3, 5
-  CMPEQ r2, r3
-  LDI r3, 1
-  JC stuff_zero
-  NOP 2
-  JMP bit_done
-stuff_zero:
-  NOP 11
-  SETOE 0x1, 0x1
-  LDI r3, 0
-  LDI r2, 1
-  NOP 7
-  JMP bit_done
-bit_done:
-  DEC r1
-  JNZ r1, next_in_byte
-  HOST_RX r0
-  JC load_byte
-  NOP 3
-  SETOE 0x0, 0x1
-  NOP 199
-  EVTOUT 0x2
-  JMP can_idle
-load_byte:
-  LDI r1, 8
-  JMP can_bit
-next_in_byte:
-  NOP 2
-  JMP can_bit`,
+        LDI     r3, 1               ; 27  3
+        DEC     r2                  ; 28  4
+        NOP     0                   ; 29  5
+upd:
+        DEC     r1                  ; 30  6: one frame bit sent
+        JZ      r2, stuff           ; 31  7: five equal bits: stuff next
+chk:
+        JZ      r1, tail            ; 32  8: all N bits sent
+        SHL     r0                  ; 33  9: carry <- next bit
+        JZ      r0, fetch           ; 34 10: that was the sentinel: next byte
+        NOP     86                  ; 35 11..97
+        JMP     tx_bit              ; 36 98
+fetch:
+        HOST_RX r0                  ; 37 11
+        JC      fetched             ; 38 12
+        JMP     tail                ; 39 13: byte late: abort, release the bus
+fetched:
+        SETC    1                   ; 40 13
+        SHLC    r0                  ; 41 14: carry <- MSB, sentinel in
+        NOP     82                  ; 42 15..97
+        JMP     tx_bit              ; 43 98
+stuff:                              ;    8: next bit is the complement of r3
+        INC     r1                  ; 44  8: a stuff bit is not a frame bit
+        NOT     r3                  ; 45  9
+        SHR     r3                  ; 46 10: carry <- NOT previous bit
+        LDI     r3, 2               ; 47 11: so the stuff bit starts a new run
+        NOP     85                  ; 48 12..97
+        JMP     tx_bit              ; 49 98
+
+tail:                               ;    9
+        LDI     r0, 0               ; 50  9
+        NOP     89                  ; 51 10..99
+        SETOE   0x0, 0x1            ; 52 100: CRC delimiter, recessive from here on
+        NOP     148                 ; 53 101..249
+        INBIT   r0, 0, 0, 0, 1      ; 54 250: middle of the ACK slot, r0 = bus level
+        LDI     r1, 12              ; 55 251
+eof:
+        NOP     98                  ; 56 ACK slot, ACK delimiter, EOF, intermission
+        DJNZ    r1, eof             ; 57 12 x 100 cycles
+        HOST_TX r0                  ; 58 0 = ACK seen
+        EVTOUT  0x2                 ; 59 frame done
+        JMP     can_idle            ; 60`,
       '; Lane 3 idle'
     ]
   },
@@ -1417,8 +1447,9 @@ mitm_wait:
   },
 
   kitchen: {
-    desc: '4 Heterogeneous Protocols Simultaneously: Lane 0 UART + Lane 1 SPI + Lane 2 I2C + Lane 3 WS2812B!',
-    cycles: 160,
+    desc: '4 protocols at once: Lane 0 UART + Lane 1 SPI + Lane 2 I2C at 100 kHz (shipped i2c_master.pasm) + Lane 3 WS2812B (shipped ws2812_tx.pasm)',
+    uioIdle: 0x03,
+    cycles: 6000,
     laneEn: [true, true, true, true],
     hostRx: [0x55, 0xC3, 0xA6, 0xB4],
     traces: [
@@ -1468,107 +1499,185 @@ spi_loop:
   SETPIN 0x4, 0x4
   HOST_TX r3
   JMP spi_wait`,
-`; Lane 2: Open-Drain I2C Master (0xA6)
-  SETPIN 0x0, 0x3
-  SETOE 0x0, 0x3
+`; Plumb open-drain I2C master: one byte write (START, 8 bits MSB first, ACK, STOP).
+; Pins: uio[0] = SDA, uio[1] = SCL, open drain: outPin[1:0] = 00 always, outOe = 1 pulls the
+; line low, outOe = 0 releases it to the external pull-up. The byte comes from HOST_RX; the
+; ACK bit read in the ninth clock (0 = ACK, 1 = NACK) is published with HOST_TX.
+;
+; SCL rate: words 2 and 3 are the rate parameter, loaded into r2 and r3 at boot. With
+; L = r2 and H = r3 (cycles of the 50 MHz design clock):
+;   SCL low  = L + 20 (L + 19 for the first bit)     SCL period   = L + H + 22
+;   SCL high = H + 2  (H + 3 for the ACK clock)       tHD;STA = tSU;STO = H + 2
+;   tSU;DAT  = L + 2,  tHD;DAT = 17 or 18             tBUF (STOP to next START) >= L + 8
+; Default, standard mode 100 kHz: L = 235, H = 243 -> period 500 cycles = 10.0 us,
+;   tLOW 5.1 us (min 4.7), tHIGH 4.9 us (min 4.0), tHD;STA = tSU;STO 4.9 us (min 4.0),
+;   tSU;DAT 4.74 us (min 0.25), tHD;DAT 0.34 us, tBUF 4.86 us (min 4.7).
+; Fast mode 400 kHz: write LDI r2, 60 and LDI r3, 43 to words 2 and 3 -> period 125 cycles,
+;   tLOW 1.6 us (min 1.3), tHIGH 0.9 us (min 0.6), tHD;STA = tSU;STO 0.9 us (min 0.6),
+;   tBUF 1.36 us (min 1.3).
+; SCL is not read back, so a slave that stretches the clock is not supported.
+
+        SETPIN  0x0, 0x3            ;  0 open-drain outputs always drive 0 when OE=1
+        SETOE   0x0, 0x3            ;  1 release SDA and SCL (bus idle)
+        LDI     r2, 235             ;  2 L: SCL low wait   (rate parameter)
+        LDI     r3, 243             ;  3 H: SCL high wait  (rate parameter)
 i2c_wait:
-  HOST_RX r0
-  JC i2c_go
-  JMP i2c_wait
+        HOST_RX r0                  ;  4 byte to send
+        JC      i2c_go              ;  5
+        JMP     i2c_wait            ;  6
+
 i2c_go:
-  NOT r0
-  LDI r1, 8
-  SETOE 0x1, 0x1
-  DELAY 2
-  SETOE 0x2, 0x2
-  DELAY 2
+        NOT     r0                  ;  7 open drain: bit 0 -> OE 1 (low), bit 1 -> OE 0 (high)
+        LDI     r1, 8               ;  8
+        SETOE   0x1, 0x1            ;  9 START: SDA low while SCL is high
+        WAITR   r3                  ; 10 tHD;STA
+        SETOE   0x2, 0x2            ; 11 SCL low
 i2c_bit:
-  OUTBIT r0, 0, 1, 1, 1
-  SETOE 0x0, 0x2
-  DELAY 3
-  SETOE 0x2, 0x2
-  DJNZ r1, i2c_bit
-  SETOE 0x0, 0x1
-  DELAY 1
-  SETOE 0x0, 0x2
-  DELAY 1
-  LDI r2, 0
-  INBIT r2, 0, 0, 0, 1
-  SETOE 0x2, 0x2
-  SETOE 0x1, 0x1
-  DELAY 1
-  SETOE 0x0, 0x2
-  DELAY 2
-  SETOE 0x0, 0x1
-  HOST_TX r2
-  JMP i2c_wait`,
-`; Lane 3: WS2812B NeoPixel PWM (0xB4)
-  SETOE 0x1, 0x1
-  SETPIN 0x0, 0x1
+        NOP     15                  ; 12 hold SDA after SCL falls (tHD;DAT)
+        OUTBIT  r0, 0, 0, 1, 1      ; 13 SDA <- next bit, MSB first
+        WAITR   r2                  ; 14 rest of SCL low (tSU;DAT)
+        SETOE   0x0, 0x2            ; 15 release SCL
+        WAITR   r3                  ; 16 SCL high
+        SETOE   0x2, 0x2            ; 17 SCL low
+        DJNZ    r1, i2c_bit         ; 18
+        NOP     15                  ; 19 hold
+        SETOE   0x0, 0x1            ; 20 release SDA for the slave's ACK
+        WAITR   r2                  ; 21
+        SETOE   0x0, 0x2            ; 22 release SCL: ACK clock
+        WAITR   r3                  ; 23
+        INBIT   r0, 0, 0, 0, 1      ; 24 sample SDA: r0 = ACK bit (r0 is 0 after 8 shifts)
+        SETOE   0x2, 0x2            ; 25 SCL low
+        NOP     15                  ; 26 hold
+        SETOE   0x1, 0x1            ; 27 SDA low, ready for STOP
+        WAITR   r2                  ; 28
+        SETOE   0x0, 0x2            ; 29 release SCL
+        WAITR   r3                  ; 30 tSU;STO
+        SETOE   0x0, 0x1            ; 31 release SDA while SCL is high: STOP
+        WAITR   r2                  ; 32 bus free time (tBUF)
+        HOST_TX r0                  ; 33 publish ACK (0) or NACK (1)
+        JMP     i2c_wait            ; 34`,
+`; Plumb WS2812B ("NeoPixel") transmitter, datasheet timing at the 50 MHz design clock.
+;
+; Bit cell: 62 cycles = 1.24 us (datasheet 1.25 us +/- 600 ns), MSB first on outPin[0].
+;   0 bit: high 20 cycles (T0H = 0.40 us), low 42 cycles (T0L = 0.84 us)
+;   1 bit: high 40 cycles (T1H = 0.80 us), low 22 cycles (T1L = 0.44 us)
+; Every high and low time is within the datasheet's +/- 150 ns.
+;
+; Bytes come from the host FIFO (three per LED, in G, R, B order). At the end of each byte the
+; next one is taken from the FIFO without a gap; the host keeps the FIFO fed (streaming mode)
+; for frames longer than four bytes. When the FIFO is empty at a byte boundary the frame is
+; over: the line is held low for 15,060 cycles (301 us), longer than the 280 us reset/latch time
+; of current WS2812B parts (older parts need 50 us), before the next frame can start.
+
+        SETOE   0x1, 0x1            ;  0 drive the data pin
+        SETPIN  0x0, 0x1            ;  1 idle low
+
 ws_wait:
-  HOST_RX r0
-  JC ws_send
-  JMP ws_wait
+        HOST_RX r0                  ;  2 first byte of a frame
+        JC      ws_send             ;  3
+        JMP     ws_wait             ;  4
+
 ws_send:
-  LDI r1, 8
-ws_bit:
-  SETPIN 0x1, 0x1
-  SHL r0
-  JC ws_one
-  NOP 1
-  SETPIN 0x0, 0x1
-  NOP 8
-  DJNZ r1, ws_bit
-  JMP ws_wait
+        LDI     r1, 8               ;  5 8 bits per byte
+
+ws_bit:                             ;    cycle 0 of a bit cell
+        SETPIN  0x1, 0x1            ;  6 0: rising edge
+        SHL     r0                  ;  7 1: carry <- MSB
+        JC      ws_one              ;  8 2
+        NOP     16                  ;  9 3..19
+        SETPIN  0x0, 0x1            ; 10 20: falling edge of a 0 (T0H = 20)
+        NOP     18                  ; 11 21..39
+        JMP     ws_low              ; 12 40
 ws_one:
-  NOP 7
-  SETPIN 0x0, 0x1
-  NOP 2
-  DJNZ r1, ws_bit
-  JMP ws_wait`
+        NOP     36                  ; 13 3..39
+        SETPIN  0x0, 0x1            ; 14 40: falling edge of a 1 (T1H = 40)
+ws_low:
+        DJNZ    r1, ws_more         ; 15 41
+        HOST_RX r0                  ; 16 42: end of byte, next byte?
+        JC      ws_next             ; 17 43
+        LDI     r2, 60              ; 18 44: no byte: end of frame, latch
+ws_rst:
+        NOP     249                 ; 19 60 x 251 cycles low
+        DJNZ    r2, ws_rst          ; 20
+        JMP     ws_wait             ; 21
+ws_next:
+        LDI     r1, 8               ; 22 44
+        NOP     15                  ; 23 45..60
+        JMP     ws_bit              ; 24 61 -> next cell at 62
+ws_more:
+        NOP     18                  ; 25 42..60
+        JMP     ws_bit              ; 26 61 -> next cell at 62`
     ]
   },
 
   ws2812: {
-    desc: 'WS2812B ("NeoPixel") Asymmetric PWM — T0H=5/T0L=11 & T1H=11/T1L=5 (16 cyc/bit exact!)',
-    cycles: 160,
+    desc: 'WS2812B (shipped ws2812_tx.pasm), datasheet timing: 62 cycles = 1.24 us per bit, T0H 0.40 us, T1H 0.80 us, 301 us latch after the frame',
+    cycles: 700,
     laneEn: [true, false, false, false],
     hostRx: [0xA6, 0, 0, 0],
     traces: [
       { label: 'WS2812B uo[0]', fn: t => t.uo & 1, color: '#f472b6' },
     ],
     code: [
-`; WS2812B Single-Wire Asymmetric Pulse-Width Transmitter (0xA6 = 10100110)
-  SETOE 0x1, 0x1
-  SETPIN 0x0, 0x1
+`; Plumb WS2812B ("NeoPixel") transmitter, datasheet timing at the 50 MHz design clock.
+;
+; Bit cell: 62 cycles = 1.24 us (datasheet 1.25 us +/- 600 ns), MSB first on outPin[0].
+;   0 bit: high 20 cycles (T0H = 0.40 us), low 42 cycles (T0L = 0.84 us)
+;   1 bit: high 40 cycles (T1H = 0.80 us), low 22 cycles (T1L = 0.44 us)
+; Every high and low time is within the datasheet's +/- 150 ns.
+;
+; Bytes come from the host FIFO (three per LED, in G, R, B order). At the end of each byte the
+; next one is taken from the FIFO without a gap; the host keeps the FIFO fed (streaming mode)
+; for frames longer than four bytes. When the FIFO is empty at a byte boundary the frame is
+; over: the line is held low for 15,060 cycles (301 us), longer than the 280 us reset/latch time
+; of current WS2812B parts (older parts need 50 us), before the next frame can start.
+
+        SETOE   0x1, 0x1            ;  0 drive the data pin
+        SETPIN  0x0, 0x1            ;  1 idle low
+
 ws_wait:
-  HOST_RX r0
-  JC ws_send
-  JMP ws_wait
+        HOST_RX r0                  ;  2 first byte of a frame
+        JC      ws_send             ;  3
+        JMP     ws_wait             ;  4
+
 ws_send:
-  LDI r1, 8
-ws_bit:
-  SETPIN 0x1, 0x1
-  SHL r0
-  JC ws_one
-  NOP 1
-  SETPIN 0x0, 0x1
-  NOP 8
-  DJNZ r1, ws_bit
-  JMP ws_wait
+        LDI     r1, 8               ;  5 8 bits per byte
+
+ws_bit:                             ;    cycle 0 of a bit cell
+        SETPIN  0x1, 0x1            ;  6 0: rising edge
+        SHL     r0                  ;  7 1: carry <- MSB
+        JC      ws_one              ;  8 2
+        NOP     16                  ;  9 3..19
+        SETPIN  0x0, 0x1            ; 10 20: falling edge of a 0 (T0H = 20)
+        NOP     18                  ; 11 21..39
+        JMP     ws_low              ; 12 40
 ws_one:
-  NOP 7
-  SETPIN 0x0, 0x1
-  NOP 2
-  DJNZ r1, ws_bit
-  JMP ws_wait`,
+        NOP     36                  ; 13 3..39
+        SETPIN  0x0, 0x1            ; 14 40: falling edge of a 1 (T1H = 40)
+ws_low:
+        DJNZ    r1, ws_more         ; 15 41
+        HOST_RX r0                  ; 16 42: end of byte, next byte?
+        JC      ws_next             ; 17 43
+        LDI     r2, 60              ; 18 44: no byte: end of frame, latch
+ws_rst:
+        NOP     249                 ; 19 60 x 251 cycles low
+        DJNZ    r2, ws_rst          ; 20
+        JMP     ws_wait             ; 21
+ws_next:
+        LDI     r1, 8               ; 22 44
+        NOP     15                  ; 23 45..60
+        JMP     ws_bit              ; 24 61 -> next cell at 62
+ws_more:
+        NOP     18                  ; 25 42..60
+        JMP     ws_bit              ; 26 61 -> next cell at 62`,
       '; Lane 1 idle', '; Lane 2 idle', '; Lane 3 idle'
     ]
   },
 
   onewire: {
-    desc: 'Dallas 1-Wire (DS18B20) Single-Pin Bidirectional Open-Drain Master on uio[0]',
-    cycles: 360,
+    desc: 'Dallas 1-Wire master (shipped onewire_master.pasm), standard speed: 500 us reset, 70 us slots, write 0xCC; no slave attached (DQ pulled up, reads 0xFF)',
+    uioIdle: 0x01,
+    cycles: 110000,
     laneEn: [false, false, true, false],
     hostRx: [0, 0, 0xCC, 0],
     traces: [
@@ -1578,52 +1687,73 @@ ws_one:
     ],
     code: [
       '; Lane 0 idle', '; Lane 1 idle',
-`; Dallas 1-Wire (DS18B20) Single-Pin Open-Drain Master (cmd 0xCC = Skip ROM)
-  SETPIN 0x0, 0x1
-  SETOE 0x0, 0x1
+`; Plumb Dallas/Maxim 1-Wire master (DS18B20 and friends), standard speed at 50 MHz.
+; One bidirectional open-drain pad, uio[0] (lane 2 pin 0): outPin[0] = 0 always, outOe[0] = 1
+; pulls DQ low, outOe[0] = 0 releases it to the 4.7 kOhm pull-up.
+;
+; Transaction, for each command byte from HOST_RX:
+;   1. Reset: DQ low 25,000 cycles (500 us; min 480), release.
+;   2. Presence: DQ sampled 3,500 cycles (70 us) after release; low = a slave answered,
+;      EVTOUT 1. Then 20,600 more cycles (412 us): DQ stays released 482 us in all (min 480;
+;      the margin keeps the first slot clear of the end of the presence window).
+;   3. 16 time slots of 3,500 cycles (70 us; min 60), LSB first: the command byte, then 8 read
+;      slots. Every slot pulls DQ low for 300 cycles (6 us); a 0 keeps it low to 3,200 cycles
+;      (64 us; write-0 low 60..120 us), a 1 or a read slot releases it at 6 us (write-1 low
+;      1..15 us). DQ is sampled at 650 cycles (13 us; must be within 15 us). Recovery between
+;      slots 300 cycles (6 us; min 1).
+;   4. The last 8 samples, the byte read from the slave, go out with HOST_TX.
+; The command byte is inverted into r0 and shifted out into the output enable (OUTBIT), so a
+; 1 releases DQ; after 8 slots r0 is 0 and the next 8 slots are read slots.
+
+        SETPIN  0x0, 0x1            ;  0 open drain: outPin[0] = 0 always
+        SETOE   0x0, 0x1            ;  1 release DQ (idle high)
+
 ow_wait:
-  HOST_RX r0
-  JC ow_reset
-  JMP ow_wait
+        HOST_RX r0                  ;  2 command byte
+        JC      ow_reset            ;  3
+        JMP     ow_wait             ;  4
+
 ow_reset:
-  SETOE 0x1, 0x1
-  NOP 31
-  SETOE 0x0, 0x1
-  NOP 9
-  LDI r2, 0
-  INBIT r2, 0, 0, 0, 1
-  JNZ r2, ow_no_pres
-  EVTOUT 1
-ow_no_pres:
-  NOP 15
-  LDI r1, 8
-ow_wloop:
-  SETOE 0x1, 0x1
-  SHR r0
-  JC ow_w1
-  NOP 8
-  SETOE 0x0, 0x1
-  NOP 1
-  DJNZ r1, ow_wloop
-  JMP ow_read_start
-ow_w1:
-  SETOE 0x0, 0x1
-  NOP 10
-  DJNZ r1, ow_wloop
-ow_read_start:
-  NOP 3
-  LDI r2, 0
-  LDI r1, 8
-ow_rloop:
-  SETOE 0x1, 0x1
-  NOP 0
-  SETOE 0x0, 0x1
-  NOP 2
-  INBIT r2, 0, 0, 0, 0
-  NOP 7
-  DJNZ r1, ow_rloop
-  HOST_TX r2
-  JMP ow_wait`,
+        SETOE   0x1, 0x1            ;  5 DQ low: reset pulse
+        LDI     r3, 250             ;  6
+rst_lo:
+        NOP     98                  ;  7
+        DJNZ    r3, rst_lo          ;  8 250 x 100 cycles
+        SETOE   0x0, 0x1            ;  9 release DQ
+        LDI     r3, 35              ; 10
+pd_wait:
+        NOP     98                  ; 11
+        DJNZ    r3, pd_wait         ; 12 35 x 100 cycles
+        INBIT   r2, 0, 0, 1, 0      ; 13 peek DQ: carry = 0 if a slave pulls it low
+        JC      no_pres             ; 14
+        EVTOUT  0x1                 ; 15 presence pulse seen
+no_pres:
+        LDI     r3, 206             ; 16
+rst_hi:
+        NOP     98                  ; 17
+        DJNZ    r3, rst_hi          ; 18 206 x 100 cycles
+
+        NOT     r0                  ; 19 OUTBIT puts ~bit on the output enable
+        LDI     r1, 16              ; 20 8 write slots + 8 read slots
+slot:                               ;    cycle 0 of a slot
+        SETOE   0x1, 0x1            ; 21 0: DQ low
+        NOP     255                 ; 22 1..256
+        NOP     42                  ; 23 257..299
+        OUTBIT  r0, 0, 63, 1, 0     ; 24 300: a 1 or a read slot releases DQ (6 us low)
+        NOP     255                 ; 25 364..619
+        NOP     29                  ; 26 620..649
+        INBIT   r2, 0, 0, 0, 0      ; 27 650: sample DQ (13 us), LSB first into r2
+        LDI     r3, 25              ; 28 651
+slot_lo:
+        NOP     98                  ; 29
+        DJNZ    r3, slot_lo         ; 30 25 x 100 cycles: 652..3151
+        NOP     47                  ; 31 3152..3199
+        SETOE   0x0, 0x1            ; 32 3200: release DQ (a 0 is 64 us low)
+        NOP     255                 ; 33 3201..3456: recovery
+        NOP     41                  ; 34 3457..3498
+        DJNZ    r1, slot            ; 35 3499 -> next slot at 3500 (70 us)
+        HOST_TX r2                  ; 36 byte read from the slave
+        JMP     ow_wait             ; 37`,
       '; Lane 3 idle'
     ]
   }
@@ -1685,6 +1815,7 @@ function canCrc15(bits) {
 }
 
 function buildCan20Bytes() {
+  // can_20_tx.pasm host protocol: N = bits from SOF to the last CRC bit, then those bits MSB first
   const id = 0x7C1, payload = 0x00;
   const hdr = [0];
   for (let k = 10; k >= 0; k--) hdr.push((id >>> k) & 1);
@@ -1693,9 +1824,10 @@ function buildCan20Bytes() {
   const crc = canCrc15(hdr);
   const bits = [...hdr];
   for (let k = 14; k >= 0; k--) bits.push((crc >>> k) & 1);
-  const pad = [...bits, 1,0,1,0,1,0];
-  const bytes = [];
-  for (let i = 0; i < 6; i++) {
+  const pad = [...bits];
+  while (pad.length % 8) pad.push(0);
+  const bytes = [bits.length];
+  for (let i = 0; i < pad.length / 8; i++) {
     let v = 0;
     for (let k = 0; k < 8; k++) v = (v << 1) | pad[i*8+k];
     bytes.push(v);
@@ -1814,7 +1946,7 @@ function runSimulation() {
   $('errBox').style.display = 'none';
   laneCode[activeLane] = $('codeEditor').value;
   const chip = makeChip();
-  const cycles = Math.max(10, Math.min(60000, Number($('cyclesInput').value) || 200));
+  const cycles = Math.max(10, Math.min(200000, Number($('cyclesInput').value) || 200));
   const demo = DEMOS[currentDemoKey];
   const streamUi = new Uint8Array(cycles);
   let canMeta = null;
@@ -1844,8 +1976,8 @@ function runSimulation() {
       canMeta = buildCan20Bytes();
       for (let k = 0; k < 4; k++) chip.fifos[2] = stepRxFifo(chip.fifos[2], true, canMeta.bytes[k], false);
       chip.streamEn = 1;
-      for (let idx = 0; idx < 2; idx++) {
-        const sc = 250 + idx * 160;
+      for (let idx = 0; idx < canMeta.bytes.length - 4; idx++) {
+        const sc = 200 + idx * 900;
         const seq = encodeStreamSpiCycles(2, canMeta.bytes[4 + idx]);
         for (let j = 0; j < seq.length && sc + j < cycles; j++) streamUi[sc + j] = seq[j];
       }
@@ -1862,7 +1994,7 @@ function runSimulation() {
   for (let c = 0; c < cycles; c++) {
     const out = chipOutputs(chip, 0);
     const evt = (chip.lanes[0].evtOut | chip.lanes[1].evtOut | chip.lanes[2].evtOut | chip.lanes[3].evtOut) & 0xF;
-    const ext = demo.loopback ? demo.loopback(chip, out) : { ui: streamUi[c], uio: 0 };
+    const ext = demo.loopback ? demo.loopback(chip, out) : { ui: streamUi[c], uio: demo.uioIdle || 0 };
     history[c] = { uo: out.uoOut, uio: out.uioOut, oe: out.uioOe, evt, ui: ext.ui };
     stepChip(chip, 1, ext.ui, ext.uio);
   }
@@ -1912,24 +2044,34 @@ function runSimulation() {
   } else if (currentDemoKey === 'can20' && canMeta) {
     const bus = history.map(t => (t.oe & 1) ? 0 : 1);
     const sof = bus.indexOf(0);
+    const N = canMeta.bits.length;
     const destuffed = [];
-    let prev = -1, run = 0, s0 = 0, s1 = 0, ok = true;
-    for (let k = 0; k < 60 && destuffed.length < 42 && sof + k*20 + 10 < bus.length; k++) {
-      const b = bus[sof + k*20 + 10];
+    let prev = -1, run = 0, s0 = 0, s1 = 0, ok = true, k = 0;
+    const at = k => bus[sof + k*100 + 70];
+    for (; sof + k*100 + 70 < bus.length; k++) {
+      const b = at(k);
       if (run === 5) {
         if (b === prev) ok = false;
         if (b === 0) s0++; else s1++;
-        prev = b; run = 1; continue;
+        prev = b; run = 1;
+        if (destuffed.length === N) { k++; break; }
+        continue;
       }
+      if (destuffed.length === N) break;
       destuffed.push(b);
       if (b === prev) run++; else { prev = b; run = 1; }
     }
-    const match = ok && destuffed.length === 42 && destuffed.every((v, i) => v === canMeta.bits[i]);
+    const tail = [];
+    for (let j = 0; j < 10 && sof + (k + j)*100 + 70 < bus.length; j++) tail.push(at(k + j));
+    const match = ok && destuffed.length === N && destuffed.every((v, i) => v === canMeta.bits[i]);
+    const tailOk = tail.length === 10 && tail[0] === 1 && tail.slice(2).every(v => v === 1);
     $('decodeLog').textContent =
-`[ISO 11898 CAN 2.0A Open-Drain Bit-Destuffer] ${match ? '✅ SPEC-VALID CAN 2.0A FRAME!' : '❌ CHECK FAILED'}
+`[ISO 11898 CAN 2.0A receiver, 500 kbit/s = 100 cycles/bit] ${match && tailOk ? '✅ VALID FRAME' : '❌ CHECK FAILED'}
   Standard ID (11b): 0x${canMeta.id.toString(16).toUpperCase().padStart(3,'0')}  DLC: 1  Payload: 0x${canMeta.payload.toString(16).toUpperCase().padStart(2,'0')}
-  5-Bit Stuffing   : 11111->0 inserted ${s0}x | 00000->1 inserted ${s1}x (exact 20 cyc/bit!)
-  CAN CRC-15 (0x4599): 0x${canMeta.crc.toString(16).toUpperCase().padStart(4,'0')} ✅ VERIFIED`;
+  Stuff bits       : ${s0} after 11111, ${s1} after 00000 (stuffing ends with the CRC)
+  CAN CRC-15 (0x4599): 0x${canMeta.crc.toString(16).toUpperCase().padStart(4,'0')} ${match ? '✅' : '❌'}
+  CRC delim ${tail[0]}, ACK slot ${tail[1]} (${tail[1] === 0 ? 'ACK' : 'NACK: no receiver'}), ACK delim ${tail[2]}, EOF ${tail.slice(3).join('')}
+  Firmware ACK readback (HOST_TX): ${chip.lanes[2].hostTx}`;
   } else if (currentDemoKey === 'usbls') {
     const crcLo = chip.lanes[2].hostTx;
     $('decodeLog').textContent =
@@ -1948,8 +2090,8 @@ function runSimulation() {
 `[4-Lane Concurrent Heterogeneous Protocol Engine]
   Lane 0 (UART 8N1 TX)  : Transmitting 0x${laneHostRx[0].toString(16).toUpperCase().padStart(2,'0')} @ 8 cyc/bit
   Lane 1 (SPI Mode 0)   : Shifted 0x${laneHostRx[1].toString(16).toUpperCase().padStart(2,'0')} MSB-first (MISO HOST_TX=0x${chip.lanes[1].hostTx.toString(16).padStart(2,'0')})
-  Lane 2 (Open-Drain I2C): Emitted START + 0x${laneHostRx[2].toString(16).toUpperCase().padStart(2,'0')} + ACK + STOP (ACK=${chip.lanes[2].hostTx})
-  Lane 3 (WS2812B PWM)  : Emitted 0x${laneHostRx[3].toString(16).toUpperCase().padStart(2,'0')} @ exact 5/11 & 11/5 cycles!`;
+  Lane 2 (Open-Drain I2C): 100 kHz, START + 0x${laneHostRx[2].toString(16).toUpperCase().padStart(2,'0')} + ACK slot + STOP (no slave: NACK=${chip.lanes[2].hostTx})
+  Lane 3 (WS2812B)      : Emitted 0x${laneHostRx[3].toString(16).toUpperCase().padStart(2,'0')}, 62 cycles/bit, high 20 or 40 cycles`;
   } else {
     $('decodeLog').textContent = `Simulation complete (${cycles} cycles). Inspect traces above or tweak .pasm code on the left!`;
   }

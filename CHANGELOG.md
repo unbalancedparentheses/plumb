@@ -33,6 +33,10 @@ cycle-scaled rates no real device accepts. All four now run at real rates at 50 
   a CAN receiver on a wired-AND bus that checks stuffing and CRC and ACKs (`test_17`, plus a
   NACK frame). `scripts/sigrok_check.py` checks the new rates and frames, with the negative
   controls kept.
+- **Plumb Studio** (`docs/playground/index.html`): the WS2812B, 1-Wire, CAN and kitchen-sink
+  demos now embed the shipped programs (CAN demo uses the new host protocol, 100 cycles per bit,
+  and decodes the frame tail); `make verify-playground` checks those embedded programs word for
+  word against `firmware/programs/` and adds 1-Wire and WS2812B scenarios.
 
 ---
 
