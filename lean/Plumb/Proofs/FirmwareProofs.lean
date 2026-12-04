@@ -1,6 +1,7 @@
 import Std.Tactic.BVDecide
 import Plumb.Spec.ISA
 import Plumb.Spec.Crossbar
+import Plumb.Proofs.BitLemmas
 
 /-!
 # End-to-End Firmware Protocol Timing & Waveform Proofs (`Plumb.Proofs.FirmwareProofs`)
@@ -57,42 +58,42 @@ private theorem step_delay_nz (s : LaneState) (inst : BitVec 16) (hd : s.delay �
 private theorem step_ldi0 (s : LaneState) (imm : BitVec 8) (hd : s.delay = 0#8) :
     stepLane true s (ldi 0#2 imm) 0#4 0#4 0#8 0#1 {} =
       { s with pc := s.pc + 1#6, r0 := imm, evtOut := 0#4, prevInPin := 0#4, hostTxVld := 0#1 } := by
-  have h1 : BitVec.extractLsb' 12 4 (ldi 0#2 imm) = Op.LDI := by unfold ldi Encode.mk Op.LDI; bv_decide
-  have h2 : BitVec.extractLsb' 10 2 (ldi 0#2 imm) = 0#2 := by unfold ldi Encode.mk; bv_decide
-  have h3 : BitVec.extractLsb' 0 8 (ldi 0#2 imm) = imm := by unfold ldi Encode.mk; bv_decide
+  have h1 : BitVec.extractLsb' 12 4 (ldi 0#2 imm) = Op.LDI := by unfold ldi Encode.mk Op.LDI; (first | bv_bits_goal | bv_bits_all)
+  have h2 : BitVec.extractLsb' 10 2 (ldi 0#2 imm) = 0#2 := by unfold ldi Encode.mk; (first | bv_bits_goal | bv_bits_all)
+  have h3 : BitVec.extractLsb' 0 8 (ldi 0#2 imm) = imm := by unfold ldi Encode.mk; (first | bv_bits_goal | bv_bits_all)
   simp [stepLane, hd, h1, h2, h3, Op.LDI, Op.NOP, setReg]
 
 private theorem step_ldi1 (s : LaneState) (imm : BitVec 8) (hd : s.delay = 0#8) :
     stepLane true s (ldi 1#2 imm) 0#4 0#4 0#8 0#1 {} =
       { s with pc := s.pc + 1#6, r1 := imm, evtOut := 0#4, prevInPin := 0#4, hostTxVld := 0#1 } := by
-  have h1 : BitVec.extractLsb' 12 4 (ldi 1#2 imm) = Op.LDI := by unfold ldi Encode.mk Op.LDI; bv_decide
-  have h2 : BitVec.extractLsb' 10 2 (ldi 1#2 imm) = 1#2 := by unfold ldi Encode.mk; bv_decide
-  have h3 : BitVec.extractLsb' 0 8 (ldi 1#2 imm) = imm := by unfold ldi Encode.mk; bv_decide
+  have h1 : BitVec.extractLsb' 12 4 (ldi 1#2 imm) = Op.LDI := by unfold ldi Encode.mk Op.LDI; (first | bv_bits_goal | bv_bits_all)
+  have h2 : BitVec.extractLsb' 10 2 (ldi 1#2 imm) = 1#2 := by unfold ldi Encode.mk; (first | bv_bits_goal | bv_bits_all)
+  have h3 : BitVec.extractLsb' 0 8 (ldi 1#2 imm) = imm := by unfold ldi Encode.mk; (first | bv_bits_goal | bv_bits_all)
   simp [stepLane, hd, h1, h2, h3, Op.LDI, Op.NOP, setReg]
 
 private theorem step_nop (s : LaneState) (dly : BitVec 8) (hd : s.delay = 0#8) :
     stepLane true s (nop dly) 0#4 0#4 0#8 0#1 {} =
       { s with pc := s.pc + 1#6, delay := dly, evtOut := 0#4, prevInPin := 0#4, hostTxVld := 0#1 } := by
-  have h1 : BitVec.extractLsb' 12 4 (nop dly) = Op.NOP := by unfold nop Encode.mk Op.NOP; bv_decide
-  have h2 : BitVec.extractLsb' 0 8 (nop dly) = dly := by unfold nop Encode.mk; bv_decide
+  have h1 : BitVec.extractLsb' 12 4 (nop dly) = Op.NOP := by unfold nop Encode.mk Op.NOP; (first | bv_bits_goal | bv_bits_all)
+  have h2 : BitVec.extractLsb' 0 8 (nop dly) = dly := by unfold nop Encode.mk; (first | bv_bits_goal | bv_bits_all)
   simp [stepLane, hd, h1, h2, Op.NOP]
 
 private theorem step_setpin (s : LaneState) (val4 mask4 : BitVec 4) (hd : s.delay = 0#8) :
     stepLane true s (setpin val4 mask4) 0#4 0#4 0#8 0#1 {} =
       { s with pc := s.pc + 1#6, outPin := (s.outPin &&& (~~~mask4)) ||| (val4 &&& mask4),
                evtOut := 0#4, prevInPin := 0#4, hostTxVld := 0#1 } := by
-  have h1 : BitVec.extractLsb' 12 4 (setpin val4 mask4) = Op.SETPIN := by unfold setpin Encode.mk Op.SETPIN; bv_decide
-  have h2 : BitVec.extractLsb' 4 4 (BitVec.extractLsb' 0 8 (setpin val4 mask4)) = val4 := by unfold setpin Encode.mk; bv_decide
-  have h3 : BitVec.extractLsb' 0 4 (BitVec.extractLsb' 0 8 (setpin val4 mask4)) = mask4 := by unfold setpin Encode.mk; bv_decide
+  have h1 : BitVec.extractLsb' 12 4 (setpin val4 mask4) = Op.SETPIN := by unfold setpin Encode.mk Op.SETPIN; (first | bv_bits_goal | bv_bits_all)
+  have h2 : BitVec.extractLsb' 4 4 (BitVec.extractLsb' 0 8 (setpin val4 mask4)) = val4 := by unfold setpin Encode.mk; (first | bv_bits_goal | bv_bits_all)
+  have h3 : BitVec.extractLsb' 0 4 (BitVec.extractLsb' 0 8 (setpin val4 mask4)) = mask4 := by unfold setpin Encode.mk; (first | bv_bits_goal | bv_bits_all)
   simp [stepLane, hd, h1, h2, h3, Op.SETPIN, Op.NOP, Op.LDI, Op.ALU, Op.ADDI]
 
 private theorem step_setoe (s : LaneState) (oe4 mask4 : BitVec 4) (hd : s.delay = 0#8) :
     stepLane true s (setoe oe4 mask4) 0#4 0#4 0#8 0#1 {} =
       { s with pc := s.pc + 1#6, outOe := (s.outOe &&& (~~~mask4)) ||| (oe4 &&& mask4),
                evtOut := 0#4, prevInPin := 0#4, hostTxVld := 0#1 } := by
-  have h1 : BitVec.extractLsb' 12 4 (setoe oe4 mask4) = Op.SETOE := by unfold setoe Encode.mk Op.SETOE; bv_decide
-  have h2 : BitVec.extractLsb' 4 4 (BitVec.extractLsb' 0 8 (setoe oe4 mask4)) = oe4 := by unfold setoe Encode.mk; bv_decide
-  have h3 : BitVec.extractLsb' 0 4 (BitVec.extractLsb' 0 8 (setoe oe4 mask4)) = mask4 := by unfold setoe Encode.mk; bv_decide
+  have h1 : BitVec.extractLsb' 12 4 (setoe oe4 mask4) = Op.SETOE := by unfold setoe Encode.mk Op.SETOE; (first | bv_bits_goal | bv_bits_all)
+  have h2 : BitVec.extractLsb' 4 4 (BitVec.extractLsb' 0 8 (setoe oe4 mask4)) = oe4 := by unfold setoe Encode.mk; (first | bv_bits_goal | bv_bits_all)
+  have h3 : BitVec.extractLsb' 0 4 (BitVec.extractLsb' 0 8 (setoe oe4 mask4)) = mask4 := by unfold setoe Encode.mk; (first | bv_bits_goal | bv_bits_all)
   simp [stepLane, hd, h1, h2, h3, Op.SETOE, Op.NOP, Op.LDI, Op.ALU, Op.ADDI, Op.SETPIN]
 
 private theorem step_outbit_r0_pin0_lsb (s : LaneState) (dly : BitVec 6) (hd : s.delay = 0#8) :
@@ -106,12 +107,12 @@ private theorem step_outbit_r0_pin0_lsb (s : LaneState) (dly : BitVec 6) (hd : s
         evtOut    := 0#4
         prevInPin := 0#4
         hostTxVld := 0#1 } := by
-  have h1 : BitVec.extractLsb' 12 4 (outbit 0#2 0#2 dly 0#1 0#1) = Op.OUTBIT := by unfold outbit Encode.mk Op.OUTBIT; bv_decide
-  have h2 : BitVec.extractLsb' 10 2 (outbit 0#2 0#2 dly 0#1 0#1) = 0#2 := by unfold outbit Encode.mk; bv_decide
-  have h3 : BitVec.extractLsb' 8  2 (outbit 0#2 0#2 dly 0#1 0#1) = 0#2 := by unfold outbit Encode.mk; bv_decide
-  have h4 : BitVec.extractLsb' 0  1 (BitVec.extractLsb' 0 8 (outbit 0#2 0#2 dly 0#1 0#1)) = 0#1 := by unfold outbit Encode.mk; bv_decide
-  have h5 : BitVec.extractLsb' 1  1 (BitVec.extractLsb' 0 8 (outbit 0#2 0#2 dly 0#1 0#1)) = 0#1 := by unfold outbit Encode.mk; bv_decide
-  have h6 : BitVec.extractLsb' 2  6 (BitVec.extractLsb' 0 8 (outbit 0#2 0#2 dly 0#1 0#1)) = dly := by unfold outbit Encode.mk; bv_decide
+  have h1 : BitVec.extractLsb' 12 4 (outbit 0#2 0#2 dly 0#1 0#1) = Op.OUTBIT := by unfold outbit Encode.mk Op.OUTBIT; (first | bv_bits_goal | bv_bits_all)
+  have h2 : BitVec.extractLsb' 10 2 (outbit 0#2 0#2 dly 0#1 0#1) = 0#2 := by unfold outbit Encode.mk; (first | bv_bits_goal | bv_bits_all)
+  have h3 : BitVec.extractLsb' 8  2 (outbit 0#2 0#2 dly 0#1 0#1) = 0#2 := by unfold outbit Encode.mk; (first | bv_bits_goal | bv_bits_all)
+  have h4 : BitVec.extractLsb' 0  1 (BitVec.extractLsb' 0 8 (outbit 0#2 0#2 dly 0#1 0#1)) = 0#1 := by unfold outbit Encode.mk; (first | bv_bits_goal | bv_bits_all)
+  have h5 : BitVec.extractLsb' 1  1 (BitVec.extractLsb' 0 8 (outbit 0#2 0#2 dly 0#1 0#1)) = 0#1 := by unfold outbit Encode.mk; (first | bv_bits_goal | bv_bits_all)
+  have h6 : BitVec.extractLsb' 2  6 (BitVec.extractLsb' 0 8 (outbit 0#2 0#2 dly 0#1 0#1)) = dly := by unfold outbit Encode.mk; (first | bv_bits_goal | bv_bits_all)
   simp [stepLane, hd, h1, h2, h3, h4, h5, h6, Op.OUTBIT, Op.NOP, Op.LDI, Op.ALU, Op.ADDI,
         Op.SETPIN, Op.SETOE, getReg, setReg]
 
@@ -143,15 +144,15 @@ private theorem step_djnz1 (s : LaneState) (target : BitVec 6) (hd : s.delay = 0
         evtOut    := 0#4
         prevInPin := 0#4
         hostTxVld := 0#1 } := by
-  have h1 : BitVec.extractLsb' 12 4 (djnz 1#2 target) = Op.DJNZ := by unfold djnz Encode.mk Op.DJNZ; bv_decide
-  have h2 : BitVec.extractLsb' 10 2 (djnz 1#2 target) = 1#2 := by unfold djnz Encode.mk; bv_decide
-  have h3 : BitVec.extractLsb' 0  6 (BitVec.extractLsb' 0 8 (djnz 1#2 target)) = target := by unfold djnz Encode.mk; bv_decide
+  have h1 : BitVec.extractLsb' 12 4 (djnz 1#2 target) = Op.DJNZ := by unfold djnz Encode.mk Op.DJNZ; (first | bv_bits_goal | bv_bits_all)
+  have h2 : BitVec.extractLsb' 10 2 (djnz 1#2 target) = 1#2 := by unfold djnz Encode.mk; (first | bv_bits_goal | bv_bits_all)
+  have h3 : BitVec.extractLsb' 0  6 (BitVec.extractLsb' 0 8 (djnz 1#2 target)) = target := by unfold djnz Encode.mk; (first | bv_bits_goal | bv_bits_all)
   simp [stepLane, hd, h1, h2, h3, Op.DJNZ, Op.NOP, Op.LDI, Op.ALU, Op.ADDI, Op.SETPIN, Op.SETOE,
         Op.OUTBIT, Op.INBIT, Op.WAITPIN, Op.JMP, getReg, setReg]
 
 private theorem extract0_setBit4_0 (v : BitVec 4) (b : BitVec 1) :
     BitVec.extractLsb' 0 1 (setBit4 v 0#2 b) = b := by
-  unfold setBit4; bv_decide
+  unfold setBit4; (first | bv_bits_goal | bv_bits_all)
 
 -- =============================================================================
 -- 1. Universal UART TX (8N1) Waveform Theorem (for ALL 256 bytes `b : BitVec 8`)
@@ -302,7 +303,7 @@ theorem uartTx_waveform_exact (b : BitVec 8) :
     rw [show (15 : Nat) = 11 + 4 from rfl, runLaneRom_add, s11, b1.2]
     simp [show (7#8 - 1#8 : BitVec 8) = 6#8 by decide]
   have p12 : BitVec.extractLsb' 0 1 (runLaneRom (uartTxRom b) {} 12).outPin = BitVec.extractLsb' 1 1 b := by
-    rw [show (12 : Nat) = 11 + 1 from rfl, runLaneRom_add, s11, b1.1]; bv_decide
+    rw [show (12 : Nat) = 11 + 1 from rfl, runLaneRom_add, s11, b1.1]; (first | bv_bits_goal | bv_bits_all)
 
   let r0_2 := 0#1 ++ BitVec.extractLsb' 1 7 r0_1
   let pin2 := setBit4 (setBit4 0#4 0#2 (BitVec.extractLsb' 0 1 b)) 0#2 (BitVec.extractLsb' 0 1 r0_1)
@@ -314,7 +315,7 @@ theorem uartTx_waveform_exact (b : BitVec 8) :
     rw [show (19 : Nat) = 15 + 4 from rfl, runLaneRom_add, s15, b2.2]
     simp [show (6#8 - 1#8 : BitVec 8) = 5#8 by decide]
   have p16 : BitVec.extractLsb' 0 1 (runLaneRom (uartTxRom b) {} 16).outPin = BitVec.extractLsb' 2 1 b := by
-    rw [show (16 : Nat) = 15 + 1 from rfl, runLaneRom_add, s15, b2.1]; bv_decide
+    rw [show (16 : Nat) = 15 + 1 from rfl, runLaneRom_add, s15, b2.1]; (first | bv_bits_goal | bv_bits_all)
 
   let r0_3 := 0#1 ++ BitVec.extractLsb' 1 7 r0_2
   let pin3 := setBit4 pin2 0#2 (BitVec.extractLsb' 0 1 r0_2)
@@ -326,7 +327,7 @@ theorem uartTx_waveform_exact (b : BitVec 8) :
     rw [show (23 : Nat) = 19 + 4 from rfl, runLaneRom_add, s19, b3.2]
     simp [show (5#8 - 1#8 : BitVec 8) = 4#8 by decide]
   have p20 : BitVec.extractLsb' 0 1 (runLaneRom (uartTxRom b) {} 20).outPin = BitVec.extractLsb' 3 1 b := by
-    rw [show (20 : Nat) = 19 + 1 from rfl, runLaneRom_add, s19, b3.1]; bv_decide
+    rw [show (20 : Nat) = 19 + 1 from rfl, runLaneRom_add, s19, b3.1]; (first | bv_bits_goal | bv_bits_all)
 
   let r0_4 := 0#1 ++ BitVec.extractLsb' 1 7 r0_3
   let pin4 := setBit4 pin3 0#2 (BitVec.extractLsb' 0 1 r0_3)
@@ -338,7 +339,7 @@ theorem uartTx_waveform_exact (b : BitVec 8) :
     rw [show (27 : Nat) = 23 + 4 from rfl, runLaneRom_add, s23, b4.2]
     simp [show (4#8 - 1#8 : BitVec 8) = 3#8 by decide]
   have p24 : BitVec.extractLsb' 0 1 (runLaneRom (uartTxRom b) {} 24).outPin = BitVec.extractLsb' 4 1 b := by
-    rw [show (24 : Nat) = 23 + 1 from rfl, runLaneRom_add, s23, b4.1]; bv_decide
+    rw [show (24 : Nat) = 23 + 1 from rfl, runLaneRom_add, s23, b4.1]; (first | bv_bits_goal | bv_bits_all)
 
   let r0_5 := 0#1 ++ BitVec.extractLsb' 1 7 r0_4
   let pin5 := setBit4 pin4 0#2 (BitVec.extractLsb' 0 1 r0_4)
@@ -350,7 +351,7 @@ theorem uartTx_waveform_exact (b : BitVec 8) :
     rw [show (31 : Nat) = 27 + 4 from rfl, runLaneRom_add, s27, b5.2]
     simp [show (3#8 - 1#8 : BitVec 8) = 2#8 by decide]
   have p28 : BitVec.extractLsb' 0 1 (runLaneRom (uartTxRom b) {} 28).outPin = BitVec.extractLsb' 5 1 b := by
-    rw [show (28 : Nat) = 27 + 1 from rfl, runLaneRom_add, s27, b5.1]; bv_decide
+    rw [show (28 : Nat) = 27 + 1 from rfl, runLaneRom_add, s27, b5.1]; (first | bv_bits_goal | bv_bits_all)
 
   let r0_6 := 0#1 ++ BitVec.extractLsb' 1 7 r0_5
   let pin6 := setBit4 pin5 0#2 (BitVec.extractLsb' 0 1 r0_5)
@@ -362,7 +363,7 @@ theorem uartTx_waveform_exact (b : BitVec 8) :
     rw [show (35 : Nat) = 31 + 4 from rfl, runLaneRom_add, s31, b6.2]
     simp [show (2#8 - 1#8 : BitVec 8) = 1#8 by decide]
   have p32 : BitVec.extractLsb' 0 1 (runLaneRom (uartTxRom b) {} 32).outPin = BitVec.extractLsb' 6 1 b := by
-    rw [show (32 : Nat) = 31 + 1 from rfl, runLaneRom_add, s31, b6.1]; bv_decide
+    rw [show (32 : Nat) = 31 + 1 from rfl, runLaneRom_add, s31, b6.1]; (first | bv_bits_goal | bv_bits_all)
 
   let r0_7 := 0#1 ++ BitVec.extractLsb' 1 7 r0_6
   let pin7 := setBit4 pin6 0#2 (BitVec.extractLsb' 0 1 r0_6)
@@ -374,13 +375,13 @@ theorem uartTx_waveform_exact (b : BitVec 8) :
     rw [show (39 : Nat) = 35 + 4 from rfl, runLaneRom_add, s35, b7.2]
     simp [show (1#8 - 1#8 : BitVec 8) = 0#8 by decide]
   have p36 : BitVec.extractLsb' 0 1 (runLaneRom (uartTxRom b) {} 36).outPin = BitVec.extractLsb' 7 1 b := by
-    rw [show (36 : Nat) = 35 + 1 from rfl, runLaneRom_add, s35, b7.1]; bv_decide
+    rw [show (36 : Nat) = 35 + 1 from rfl, runLaneRom_add, s35, b7.1]; (first | bv_bits_goal | bv_bits_all)
 
   have p40 : BitVec.extractLsb' 0 1 (runLaneRom (uartTxRom b) {} 40).outPin = 1#1 := by
     rw [show (40 : Nat) = 39 + 1 from rfl, runLaneRom_add, s39]
     dsimp only [runLaneRom]
     rw [hrom7, step_setpin _ _ _ rfl]
-    bv_decide
+    (first | bv_bits_goal | bv_bits_all)
 
   refine ⟨by dsimp only; rw [h4]; rfl,
           by dsimp only; rw [h4]; rfl,
@@ -461,9 +462,9 @@ private theorem spi_loop_step (b r0 : BitVec 8) (k : BitVec 8) (pin : BitVec 4) 
     rw [hrom7, step_djnz1 _ _ rfl]
     simp [show (7#6 + 1#6 : BitVec 6) = 8#6 by decide]
   refine ⟨?_, ?_, ?_, hs4⟩
-  · rw [hs2]; unfold setBit4; bv_decide
-  · rw [hs2]; unfold setBit4; bv_decide
-  · rw [hs2]; unfold setBit4; bv_decide
+  · rw [hs2]; unfold setBit4; (first | bv_bits_goal | bv_bits_all)
+  · rw [hs2]; unfold setBit4; (first | bv_bits_goal | bv_bits_all)
+  · rw [hs2]; unfold setBit4; (first | bv_bits_goal | bv_bits_all)
 
 /--
 **Universal SPI Master Mode-0 Waveform Theorem (for ALL 256 bytes `b : BitVec 8`!):**
@@ -499,7 +500,7 @@ theorem spiMaster_waveform_exact (b : BitVec 8) :
   have hcs_pres : ∀ (p : BitVec 4) (x : BitVec 1),
       BitVec.extractLsb' 2 1 p = 0#1 →
       BitVec.extractLsb' 2 1 (((((setBit4 p 0#2 x) &&& ~~~0x2#4) ||| (0x2#4 &&& 0x2#4)) &&& ~~~0x2#4) ||| (0x0#4 &&& 0x2#4)) = 0#1 := by
-    intro p x hp; unfold setBit4; bv_decide
+    intro p x hp; unfold setBit4; (first | bv_bits_goal | bv_bits_all)
 
   let r0_1 := BitVec.extractLsb' 0 7 b ++ 0#1
   let p1 := (((setBit4 0#4 0#2 (BitVec.extractLsb' 7 1 b) &&& ~~~0x2#4) ||| (0x2#4 &&& 0x2#4)) &&& ~~~0x2#4) ||| (0x0#4 &&& 0x2#4)
@@ -522,7 +523,7 @@ theorem spiMaster_waveform_exact (b : BitVec 8) :
   have r10 : BitVec.extractLsb' 0 1 (runLaneRom (spiMasterRom b) {} 10).outPin = BitVec.extractLsb' 6 1 b ∧
              BitVec.extractLsb' 1 1 (runLaneRom (spiMasterRom b) {} 10).outPin = 1#1 ∧
              BitVec.extractLsb' 2 1 (runLaneRom (spiMasterRom b) {} 10).outPin = 0#1 := by
-    rw [runLaneRom_add _ _ 8 2, s8]; exact ⟨by rw [b1.1]; bv_decide, b1.2.1, b1.2.2.1⟩
+    rw [runLaneRom_add _ _ 8 2, s8]; exact ⟨by rw [b1.1]; (first | bv_bits_goal | bv_bits_all), b1.2.1, b1.2.2.1⟩
 
   let r0_3 := BitVec.extractLsb' 0 7 r0_2 ++ 0#1
   let p3 := (((setBit4 p2 0#2 (BitVec.extractLsb' 7 1 r0_2) &&& ~~~0x2#4) ||| (0x2#4 &&& 0x2#4)) &&& ~~~0x2#4) ||| (0x0#4 &&& 0x2#4)
@@ -534,7 +535,7 @@ theorem spiMaster_waveform_exact (b : BitVec 8) :
   have r14 : BitVec.extractLsb' 0 1 (runLaneRom (spiMasterRom b) {} 14).outPin = BitVec.extractLsb' 5 1 b ∧
              BitVec.extractLsb' 1 1 (runLaneRom (spiMasterRom b) {} 14).outPin = 1#1 ∧
              BitVec.extractLsb' 2 1 (runLaneRom (spiMasterRom b) {} 14).outPin = 0#1 := by
-    rw [runLaneRom_add _ _ 12 2, s12]; exact ⟨by rw [b2.1]; bv_decide, b2.2.1, b2.2.2.1⟩
+    rw [runLaneRom_add _ _ 12 2, s12]; exact ⟨by rw [b2.1]; (first | bv_bits_goal | bv_bits_all), b2.2.1, b2.2.2.1⟩
 
   let r0_4 := BitVec.extractLsb' 0 7 r0_3 ++ 0#1
   let p4 := (((setBit4 p3 0#2 (BitVec.extractLsb' 7 1 r0_3) &&& ~~~0x2#4) ||| (0x2#4 &&& 0x2#4)) &&& ~~~0x2#4) ||| (0x0#4 &&& 0x2#4)
@@ -546,7 +547,7 @@ theorem spiMaster_waveform_exact (b : BitVec 8) :
   have r18 : BitVec.extractLsb' 0 1 (runLaneRom (spiMasterRom b) {} 18).outPin = BitVec.extractLsb' 4 1 b ∧
              BitVec.extractLsb' 1 1 (runLaneRom (spiMasterRom b) {} 18).outPin = 1#1 ∧
              BitVec.extractLsb' 2 1 (runLaneRom (spiMasterRom b) {} 18).outPin = 0#1 := by
-    rw [runLaneRom_add _ _ 16 2, s16]; exact ⟨by rw [b3.1]; bv_decide, b3.2.1, b3.2.2.1⟩
+    rw [runLaneRom_add _ _ 16 2, s16]; exact ⟨by rw [b3.1]; (first | bv_bits_goal | bv_bits_all), b3.2.1, b3.2.2.1⟩
 
   let r0_5 := BitVec.extractLsb' 0 7 r0_4 ++ 0#1
   let p5 := (((setBit4 p4 0#2 (BitVec.extractLsb' 7 1 r0_4) &&& ~~~0x2#4) ||| (0x2#4 &&& 0x2#4)) &&& ~~~0x2#4) ||| (0x0#4 &&& 0x2#4)
@@ -558,7 +559,7 @@ theorem spiMaster_waveform_exact (b : BitVec 8) :
   have r22 : BitVec.extractLsb' 0 1 (runLaneRom (spiMasterRom b) {} 22).outPin = BitVec.extractLsb' 3 1 b ∧
              BitVec.extractLsb' 1 1 (runLaneRom (spiMasterRom b) {} 22).outPin = 1#1 ∧
              BitVec.extractLsb' 2 1 (runLaneRom (spiMasterRom b) {} 22).outPin = 0#1 := by
-    rw [runLaneRom_add _ _ 20 2, s20]; exact ⟨by rw [b4.1]; bv_decide, b4.2.1, b4.2.2.1⟩
+    rw [runLaneRom_add _ _ 20 2, s20]; exact ⟨by rw [b4.1]; (first | bv_bits_goal | bv_bits_all), b4.2.1, b4.2.2.1⟩
 
   let r0_6 := BitVec.extractLsb' 0 7 r0_5 ++ 0#1
   let p6 := (((setBit4 p5 0#2 (BitVec.extractLsb' 7 1 r0_5) &&& ~~~0x2#4) ||| (0x2#4 &&& 0x2#4)) &&& ~~~0x2#4) ||| (0x0#4 &&& 0x2#4)
@@ -570,7 +571,7 @@ theorem spiMaster_waveform_exact (b : BitVec 8) :
   have r26 : BitVec.extractLsb' 0 1 (runLaneRom (spiMasterRom b) {} 26).outPin = BitVec.extractLsb' 2 1 b ∧
              BitVec.extractLsb' 1 1 (runLaneRom (spiMasterRom b) {} 26).outPin = 1#1 ∧
              BitVec.extractLsb' 2 1 (runLaneRom (spiMasterRom b) {} 26).outPin = 0#1 := by
-    rw [runLaneRom_add _ _ 24 2, s24]; exact ⟨by rw [b5.1]; bv_decide, b5.2.1, b5.2.2.1⟩
+    rw [runLaneRom_add _ _ 24 2, s24]; exact ⟨by rw [b5.1]; (first | bv_bits_goal | bv_bits_all), b5.2.1, b5.2.2.1⟩
 
   let r0_7 := BitVec.extractLsb' 0 7 r0_6 ++ 0#1
   let p7 := (((setBit4 p6 0#2 (BitVec.extractLsb' 7 1 r0_6) &&& ~~~0x2#4) ||| (0x2#4 &&& 0x2#4)) &&& ~~~0x2#4) ||| (0x0#4 &&& 0x2#4)
@@ -582,7 +583,7 @@ theorem spiMaster_waveform_exact (b : BitVec 8) :
   have r30 : BitVec.extractLsb' 0 1 (runLaneRom (spiMasterRom b) {} 30).outPin = BitVec.extractLsb' 1 1 b ∧
              BitVec.extractLsb' 1 1 (runLaneRom (spiMasterRom b) {} 30).outPin = 1#1 ∧
              BitVec.extractLsb' 2 1 (runLaneRom (spiMasterRom b) {} 30).outPin = 0#1 := by
-    rw [runLaneRom_add _ _ 28 2, s28]; exact ⟨by rw [b6.1]; bv_decide, b6.2.1, b6.2.2.1⟩
+    rw [runLaneRom_add _ _ 28 2, s28]; exact ⟨by rw [b6.1]; (first | bv_bits_goal | bv_bits_all), b6.2.1, b6.2.2.1⟩
 
   let r0_8 := BitVec.extractLsb' 0 7 r0_7 ++ 0#1
   let p8 := (((setBit4 p7 0#2 (BitVec.extractLsb' 7 1 r0_7) &&& ~~~0x2#4) ||| (0x2#4 &&& 0x2#4)) &&& ~~~0x2#4) ||| (0x0#4 &&& 0x2#4)
@@ -594,13 +595,13 @@ theorem spiMaster_waveform_exact (b : BitVec 8) :
   have r34 : BitVec.extractLsb' 0 1 (runLaneRom (spiMasterRom b) {} 34).outPin = BitVec.extractLsb' 0 1 b ∧
              BitVec.extractLsb' 1 1 (runLaneRom (spiMasterRom b) {} 34).outPin = 1#1 ∧
              BitVec.extractLsb' 2 1 (runLaneRom (spiMasterRom b) {} 34).outPin = 0#1 := by
-    rw [runLaneRom_add _ _ 32 2, s32]; exact ⟨by rw [b7.1]; bv_decide, b7.2.1, b7.2.2.1⟩
+    rw [runLaneRom_add _ _ 32 2, s32]; exact ⟨by rw [b7.1]; (first | bv_bits_goal | bv_bits_all), b7.2.1, b7.2.2.1⟩
 
   have r37 : BitVec.extractLsb' 2 1 (runLaneRom (spiMasterRom b) {} 37).outPin = 1#1 := by
     rw [runLaneRom_add _ _ 36 1, s36]
     dsimp only [runLaneRom]
     rw [hrom8, step_setpin _ _ _ rfl]
-    bv_decide
+    (first | bv_bits_goal | bv_bits_all)
 
   exact ⟨r6, r10, r14, r18, r22, r26, r30, r34, r37⟩
 
@@ -662,19 +663,19 @@ private theorem step_waitpin_fall0_in (s : LaneState) (dly : BitVec 8) (inP : Bi
         { s with pc := s.pc + 1#6, delay := dly, evtOut := 0#4, prevInPin := inP, hostTxVld := 0#1 }
       else
         { s with evtOut := 0#4, prevInPin := inP, hostTxVld := 0#1 } := by
-  have h1 : BitVec.extractLsb' 12 4 (waitpin 3#2 0#2 dly) = Op.WAITPIN := by unfold waitpin Encode.mk Op.WAITPIN; bv_decide
-  have h2 : BitVec.extractLsb' 10 2 (waitpin 3#2 0#2 dly) = 3#2 := by unfold waitpin Encode.mk; bv_decide
-  have h3 : BitVec.extractLsb' 8  2 (waitpin 3#2 0#2 dly) = 0#2 := by unfold waitpin Encode.mk; bv_decide
-  have h4 : BitVec.extractLsb' 0  8 (waitpin 3#2 0#2 dly) = dly := by unfold waitpin Encode.mk; bv_decide
+  have h1 : BitVec.extractLsb' 12 4 (waitpin 3#2 0#2 dly) = Op.WAITPIN := by unfold waitpin Encode.mk Op.WAITPIN; (first | bv_bits_goal | bv_bits_all)
+  have h2 : BitVec.extractLsb' 10 2 (waitpin 3#2 0#2 dly) = 3#2 := by unfold waitpin Encode.mk; (first | bv_bits_goal | bv_bits_all)
+  have h3 : BitVec.extractLsb' 8  2 (waitpin 3#2 0#2 dly) = 0#2 := by unfold waitpin Encode.mk; (first | bv_bits_goal | bv_bits_all)
+  have h4 : BitVec.extractLsb' 0  8 (waitpin 3#2 0#2 dly) = dly := by unfold waitpin Encode.mk; (first | bv_bits_goal | bv_bits_all)
   simp [stepLane, hd, h1, h2, h3, h4, Op.WAITPIN, Op.NOP, Op.LDI, Op.ALU, Op.ADDI,
         Op.SETPIN, Op.SETOE, Op.OUTBIT, Op.INBIT]
 
 private theorem step_ldi1_in (s : LaneState) (imm : BitVec 8) (inP : BitVec 4) (hd : s.delay = 0#8) :
     stepLane true s (ldi 1#2 imm) inP 0#4 0#8 0#1 {} =
       { s with pc := s.pc + 1#6, r1 := imm, evtOut := 0#4, prevInPin := inP, hostTxVld := 0#1 } := by
-  have h1 : BitVec.extractLsb' 12 4 (ldi 1#2 imm) = Op.LDI := by unfold ldi Encode.mk Op.LDI; bv_decide
-  have h2 : BitVec.extractLsb' 10 2 (ldi 1#2 imm) = 1#2 := by unfold ldi Encode.mk; bv_decide
-  have h3 : BitVec.extractLsb' 0  8 (ldi 1#2 imm) = imm := by unfold ldi Encode.mk; bv_decide
+  have h1 : BitVec.extractLsb' 12 4 (ldi 1#2 imm) = Op.LDI := by unfold ldi Encode.mk Op.LDI; (first | bv_bits_goal | bv_bits_all)
+  have h2 : BitVec.extractLsb' 10 2 (ldi 1#2 imm) = 1#2 := by unfold ldi Encode.mk; (first | bv_bits_goal | bv_bits_all)
+  have h3 : BitVec.extractLsb' 0  8 (ldi 1#2 imm) = imm := by unfold ldi Encode.mk; (first | bv_bits_goal | bv_bits_all)
   simp [stepLane, hd, h1, h2, h3, Op.LDI, Op.NOP, setReg]
 
 private theorem step_inbit_r0_pin0_lsb (s : LaneState) (dly : BitVec 6) (inP : BitVec 4) (hd : s.delay = 0#8) :
@@ -687,12 +688,12 @@ private theorem step_inbit_r0_pin0_lsb (s : LaneState) (dly : BitVec 6) (inP : B
         evtOut    := 0#4
         prevInPin := inP
         hostTxVld := 0#1 } := by
-  have h1 : BitVec.extractLsb' 12 4 (inbit 0#2 0#2 dly 0#1 0#1) = Op.INBIT := by unfold inbit Encode.mk Op.INBIT; bv_decide
-  have h2 : BitVec.extractLsb' 10 2 (inbit 0#2 0#2 dly 0#1 0#1) = 0#2 := by unfold inbit Encode.mk; bv_decide
-  have h3 : BitVec.extractLsb' 8  2 (inbit 0#2 0#2 dly 0#1 0#1) = 0#2 := by unfold inbit Encode.mk; bv_decide
-  have h4 : BitVec.extractLsb' 0  1 (BitVec.extractLsb' 0 8 (inbit 0#2 0#2 dly 0#1 0#1)) = 0#1 := by unfold inbit Encode.mk; bv_decide
-  have h5 : BitVec.extractLsb' 1  1 (BitVec.extractLsb' 0 8 (inbit 0#2 0#2 dly 0#1 0#1)) = 0#1 := by unfold inbit Encode.mk; bv_decide
-  have h6 : BitVec.extractLsb' 2  6 (BitVec.extractLsb' 0 8 (inbit 0#2 0#2 dly 0#1 0#1)) = dly := by unfold inbit Encode.mk; bv_decide
+  have h1 : BitVec.extractLsb' 12 4 (inbit 0#2 0#2 dly 0#1 0#1) = Op.INBIT := by unfold inbit Encode.mk Op.INBIT; (first | bv_bits_goal | bv_bits_all)
+  have h2 : BitVec.extractLsb' 10 2 (inbit 0#2 0#2 dly 0#1 0#1) = 0#2 := by unfold inbit Encode.mk; (first | bv_bits_goal | bv_bits_all)
+  have h3 : BitVec.extractLsb' 8  2 (inbit 0#2 0#2 dly 0#1 0#1) = 0#2 := by unfold inbit Encode.mk; (first | bv_bits_goal | bv_bits_all)
+  have h4 : BitVec.extractLsb' 0  1 (BitVec.extractLsb' 0 8 (inbit 0#2 0#2 dly 0#1 0#1)) = 0#1 := by unfold inbit Encode.mk; (first | bv_bits_goal | bv_bits_all)
+  have h5 : BitVec.extractLsb' 1  1 (BitVec.extractLsb' 0 8 (inbit 0#2 0#2 dly 0#1 0#1)) = 0#1 := by unfold inbit Encode.mk; (first | bv_bits_goal | bv_bits_all)
+  have h6 : BitVec.extractLsb' 2  6 (BitVec.extractLsb' 0 8 (inbit 0#2 0#2 dly 0#1 0#1)) = dly := by unfold inbit Encode.mk; (first | bv_bits_goal | bv_bits_all)
   simp [stepLane, hd, h1, h2, h3, h4, h5, h6, Op.INBIT, Op.NOP, Op.LDI, Op.ALU, Op.ADDI,
         Op.SETPIN, Op.SETOE, Op.OUTBIT, getReg, setReg]
 
@@ -704,9 +705,9 @@ private theorem step_djnz1_in (s : LaneState) (target : BitVec 6) (inP : BitVec 
         evtOut    := 0#4
         prevInPin := inP
         hostTxVld := 0#1 } := by
-  have h1 : BitVec.extractLsb' 12 4 (djnz 1#2 target) = Op.DJNZ := by unfold djnz Encode.mk Op.DJNZ; bv_decide
-  have h2 : BitVec.extractLsb' 10 2 (djnz 1#2 target) = 1#2 := by unfold djnz Encode.mk; bv_decide
-  have h3 : BitVec.extractLsb' 0  6 (BitVec.extractLsb' 0 8 (djnz 1#2 target)) = target := by unfold djnz Encode.mk; bv_decide
+  have h1 : BitVec.extractLsb' 12 4 (djnz 1#2 target) = Op.DJNZ := by unfold djnz Encode.mk Op.DJNZ; (first | bv_bits_goal | bv_bits_all)
+  have h2 : BitVec.extractLsb' 10 2 (djnz 1#2 target) = 1#2 := by unfold djnz Encode.mk; (first | bv_bits_goal | bv_bits_all)
+  have h3 : BitVec.extractLsb' 0  6 (BitVec.extractLsb' 0 8 (djnz 1#2 target)) = target := by unfold djnz Encode.mk; (first | bv_bits_goal | bv_bits_all)
   simp [stepLane, hd, h1, h2, h3, Op.DJNZ, Op.NOP, Op.LDI, Op.ALU, Op.ADDI, Op.SETPIN, Op.SETOE,
         Op.OUTBIT, Op.INBIT, Op.WAITPIN, Op.JMP, getReg, setReg]
 
@@ -751,7 +752,7 @@ def uartRxWaveform (b : BitVec 8) (t : Nat) : BitVec 4 :=
 
 private theorem getBit4_0_zext3 (x : BitVec 1) :
     getBit4 (0#3 ++ x) 0#2 = x := by
-  unfold getBit4; bv_decide
+  unfold getBit4; (first | bv_bits_goal | bv_bits_all)
 
 private theorem uartRx_bit_step (b : BitVec 8) (n : Nat) (r0 k : BitVec 8) (prev : BitVec 4) (cy : BitVec 1)
     (hs : runLaneRomIn uartRxRom (uartRxWaveform b) {} n =
@@ -879,7 +880,7 @@ theorem uartRx_waveform_exact (b : BitVec 8) :
   rw [s40]
   refine ⟨?_, rfl⟩
   dsimp only [r8, r7, r6, r5, r4, r3, r2, r1]
-  bv_decide
+  (first | bv_bits_goal | bv_bits_all)
 
 -- =============================================================================
 -- 5. Universal Open-Drain I2C Master Waveform Theorem (for ALL 256 bytes `b`)
@@ -981,8 +982,8 @@ private theorem i2c_loop_step (b r0 : BitVec 8) (k : BitVec 8) (oe : BitVec 4) (
     rw [runLaneRom_add _ _ 3 1, hs3]; dsimp only [runLaneRom]; rw [hrom10, step_djnz1 _ _ rfl]
     simp [show (10#6 + 1#6 : BitVec 6) = 11#6 by decide]
   refine ⟨by rw [hs2], ?_, ?_, hs4⟩
-  · rw [hs2]; unfold setBit4; bv_decide
-  · rw [hs2]; unfold setBit4; bv_decide
+  · rw [hs2]; unfold setBit4; (first | bv_bits_goal | bv_bits_all)
+  · rw [hs2]; unfold setBit4; (first | bv_bits_goal | bv_bits_all)
 
 /--
 **Universal Open-Drain I2C Master Waveform Theorem (for ALL 256 bytes `b : BitVec 8`!):**
@@ -1045,7 +1046,7 @@ theorem i2cMaster_waveform_exact (b : BitVec 8) :
   have c9 : (runLaneRom (i2cMasterRom b) {} 9).outPin = 0#4 ∧
             ~~~BitVec.extractLsb' 0 1 (runLaneRom (i2cMasterRom b) {} 9).outOe = BitVec.extractLsb' 7 1 b ∧
             BitVec.extractLsb' 1 1 (runLaneRom (i2cMasterRom b) {} 9).outOe = 0#1 := by
-    rw [runLaneRom_add _ _ 7 2, h7]; exact ⟨b0.1, by rw [b0.2.1]; dsimp only [r0_0]; bv_decide, b0.2.2.1⟩
+    rw [runLaneRom_add _ _ 7 2, h7]; exact ⟨b0.1, by rw [b0.2.1]; dsimp only [r0_0]; (first | bv_bits_goal | bv_bits_all), b0.2.2.1⟩
 
   let r0_2 := BitVec.extractLsb' 0 7 r0_1 ++ 0#1
   let oe2 := ((((setBit4 oe1 0#2 (BitVec.extractLsb' 7 1 r0_1)) &&& ~~~0x2#4) ||| (0x0#4 &&& 0x2#4)) &&& ~~~0x2#4) ||| (0x2#4 &&& 0x2#4)
@@ -1056,7 +1057,7 @@ theorem i2cMaster_waveform_exact (b : BitVec 8) :
   have c13 : (runLaneRom (i2cMasterRom b) {} 13).outPin = 0#4 ∧
              ~~~BitVec.extractLsb' 0 1 (runLaneRom (i2cMasterRom b) {} 13).outOe = BitVec.extractLsb' 6 1 b ∧
              BitVec.extractLsb' 1 1 (runLaneRom (i2cMasterRom b) {} 13).outOe = 0#1 := by
-    rw [runLaneRom_add _ _ 11 2, s11]; exact ⟨b1.1, by rw [b1.2.1]; dsimp only [r0_1, r0_0]; bv_decide, b1.2.2.1⟩
+    rw [runLaneRom_add _ _ 11 2, s11]; exact ⟨b1.1, by rw [b1.2.1]; dsimp only [r0_1, r0_0]; (first | bv_bits_goal | bv_bits_all), b1.2.2.1⟩
 
   let r0_3 := BitVec.extractLsb' 0 7 r0_2 ++ 0#1
   let oe3 := ((((setBit4 oe2 0#2 (BitVec.extractLsb' 7 1 r0_2)) &&& ~~~0x2#4) ||| (0x0#4 &&& 0x2#4)) &&& ~~~0x2#4) ||| (0x2#4 &&& 0x2#4)
@@ -1067,7 +1068,7 @@ theorem i2cMaster_waveform_exact (b : BitVec 8) :
   have c17 : (runLaneRom (i2cMasterRom b) {} 17).outPin = 0#4 ∧
              ~~~BitVec.extractLsb' 0 1 (runLaneRom (i2cMasterRom b) {} 17).outOe = BitVec.extractLsb' 5 1 b ∧
              BitVec.extractLsb' 1 1 (runLaneRom (i2cMasterRom b) {} 17).outOe = 0#1 := by
-    rw [runLaneRom_add _ _ 15 2, s15]; exact ⟨b2.1, by rw [b2.2.1]; dsimp only [r0_2, r0_1, r0_0]; bv_decide, b2.2.2.1⟩
+    rw [runLaneRom_add _ _ 15 2, s15]; exact ⟨b2.1, by rw [b2.2.1]; dsimp only [r0_2, r0_1, r0_0]; (first | bv_bits_goal | bv_bits_all), b2.2.2.1⟩
 
   let r0_4 := BitVec.extractLsb' 0 7 r0_3 ++ 0#1
   let oe4 := ((((setBit4 oe3 0#2 (BitVec.extractLsb' 7 1 r0_3)) &&& ~~~0x2#4) ||| (0x0#4 &&& 0x2#4)) &&& ~~~0x2#4) ||| (0x2#4 &&& 0x2#4)
@@ -1078,7 +1079,7 @@ theorem i2cMaster_waveform_exact (b : BitVec 8) :
   have c21 : (runLaneRom (i2cMasterRom b) {} 21).outPin = 0#4 ∧
              ~~~BitVec.extractLsb' 0 1 (runLaneRom (i2cMasterRom b) {} 21).outOe = BitVec.extractLsb' 4 1 b ∧
              BitVec.extractLsb' 1 1 (runLaneRom (i2cMasterRom b) {} 21).outOe = 0#1 := by
-    rw [runLaneRom_add _ _ 19 2, s19]; exact ⟨b3.1, by rw [b3.2.1]; dsimp only [r0_3, r0_2, r0_1, r0_0]; bv_decide, b3.2.2.1⟩
+    rw [runLaneRom_add _ _ 19 2, s19]; exact ⟨b3.1, by rw [b3.2.1]; dsimp only [r0_3, r0_2, r0_1, r0_0]; (first | bv_bits_goal | bv_bits_all), b3.2.2.1⟩
 
   let r0_5 := BitVec.extractLsb' 0 7 r0_4 ++ 0#1
   let oe5 := ((((setBit4 oe4 0#2 (BitVec.extractLsb' 7 1 r0_4)) &&& ~~~0x2#4) ||| (0x0#4 &&& 0x2#4)) &&& ~~~0x2#4) ||| (0x2#4 &&& 0x2#4)
@@ -1089,7 +1090,7 @@ theorem i2cMaster_waveform_exact (b : BitVec 8) :
   have c25 : (runLaneRom (i2cMasterRom b) {} 25).outPin = 0#4 ∧
              ~~~BitVec.extractLsb' 0 1 (runLaneRom (i2cMasterRom b) {} 25).outOe = BitVec.extractLsb' 3 1 b ∧
              BitVec.extractLsb' 1 1 (runLaneRom (i2cMasterRom b) {} 25).outOe = 0#1 := by
-    rw [runLaneRom_add _ _ 23 2, s23]; exact ⟨b4.1, by rw [b4.2.1]; dsimp only [r0_4, r0_3, r0_2, r0_1, r0_0]; bv_decide, b4.2.2.1⟩
+    rw [runLaneRom_add _ _ 23 2, s23]; exact ⟨b4.1, by rw [b4.2.1]; dsimp only [r0_4, r0_3, r0_2, r0_1, r0_0]; (first | bv_bits_goal | bv_bits_all), b4.2.2.1⟩
 
   let r0_6 := BitVec.extractLsb' 0 7 r0_5 ++ 0#1
   let oe6 := ((((setBit4 oe5 0#2 (BitVec.extractLsb' 7 1 r0_5)) &&& ~~~0x2#4) ||| (0x0#4 &&& 0x2#4)) &&& ~~~0x2#4) ||| (0x2#4 &&& 0x2#4)
@@ -1100,7 +1101,7 @@ theorem i2cMaster_waveform_exact (b : BitVec 8) :
   have c29 : (runLaneRom (i2cMasterRom b) {} 29).outPin = 0#4 ∧
              ~~~BitVec.extractLsb' 0 1 (runLaneRom (i2cMasterRom b) {} 29).outOe = BitVec.extractLsb' 2 1 b ∧
              BitVec.extractLsb' 1 1 (runLaneRom (i2cMasterRom b) {} 29).outOe = 0#1 := by
-    rw [runLaneRom_add _ _ 27 2, s27]; exact ⟨b5.1, by rw [b5.2.1]; dsimp only [r0_5, r0_4, r0_3, r0_2, r0_1, r0_0]; bv_decide, b5.2.2.1⟩
+    rw [runLaneRom_add _ _ 27 2, s27]; exact ⟨b5.1, by rw [b5.2.1]; dsimp only [r0_5, r0_4, r0_3, r0_2, r0_1, r0_0]; (first | bv_bits_goal | bv_bits_all), b5.2.2.1⟩
 
   let r0_7 := BitVec.extractLsb' 0 7 r0_6 ++ 0#1
   let oe7 := ((((setBit4 oe6 0#2 (BitVec.extractLsb' 7 1 r0_6)) &&& ~~~0x2#4) ||| (0x0#4 &&& 0x2#4)) &&& ~~~0x2#4) ||| (0x2#4 &&& 0x2#4)
@@ -1111,7 +1112,7 @@ theorem i2cMaster_waveform_exact (b : BitVec 8) :
   have c33 : (runLaneRom (i2cMasterRom b) {} 33).outPin = 0#4 ∧
              ~~~BitVec.extractLsb' 0 1 (runLaneRom (i2cMasterRom b) {} 33).outOe = BitVec.extractLsb' 1 1 b ∧
              BitVec.extractLsb' 1 1 (runLaneRom (i2cMasterRom b) {} 33).outOe = 0#1 := by
-    rw [runLaneRom_add _ _ 31 2, s31]; exact ⟨b6.1, by rw [b6.2.1]; dsimp only [r0_6, r0_5, r0_4, r0_3, r0_2, r0_1, r0_0]; bv_decide, b6.2.2.1⟩
+    rw [runLaneRom_add _ _ 31 2, s31]; exact ⟨b6.1, by rw [b6.2.1]; dsimp only [r0_6, r0_5, r0_4, r0_3, r0_2, r0_1, r0_0]; (first | bv_bits_goal | bv_bits_all), b6.2.2.1⟩
 
   let r0_8 := BitVec.extractLsb' 0 7 r0_7 ++ 0#1
   let oe8 := ((((setBit4 oe7 0#2 (BitVec.extractLsb' 7 1 r0_7)) &&& ~~~0x2#4) ||| (0x0#4 &&& 0x2#4)) &&& ~~~0x2#4) ||| (0x2#4 &&& 0x2#4)
@@ -1122,7 +1123,7 @@ theorem i2cMaster_waveform_exact (b : BitVec 8) :
   have c37 : (runLaneRom (i2cMasterRom b) {} 37).outPin = 0#4 ∧
              ~~~BitVec.extractLsb' 0 1 (runLaneRom (i2cMasterRom b) {} 37).outOe = BitVec.extractLsb' 0 1 b ∧
              BitVec.extractLsb' 1 1 (runLaneRom (i2cMasterRom b) {} 37).outOe = 0#1 := by
-    rw [runLaneRom_add _ _ 35 2, s35]; exact ⟨b7.1, by rw [b7.2.1]; dsimp only [r0_7, r0_6, r0_5, r0_4, r0_3, r0_2, r0_1, r0_0]; bv_decide, b7.2.2.1⟩
+    rw [runLaneRom_add _ _ 35 2, s35]; exact ⟨b7.1, by rw [b7.2.1]; dsimp only [r0_7, r0_6, r0_5, r0_4, r0_3, r0_2, r0_1, r0_0]; (first | bv_bits_goal | bv_bits_all), b7.2.2.1⟩
 
   -- STOP sequence: pc 11 (SDA=low) -> pc 12 (SCL=high) -> pc 13 (SDA=high)
   have s40 : runLaneRom (i2cMasterRom b) {} 40 =
@@ -1144,13 +1145,13 @@ theorem i2cMaster_waveform_exact (b : BitVec 8) :
     simp [show (13#6 + 1#6 : BitVec 6) = 14#6 by decide]
 
   have hstop41_sda : ∀ (x : BitVec 4), BitVec.extractLsb' 0 1 ((((x &&& ~~~1#4) ||| (1#4 &&& 1#4)) &&& ~~~2#4) ||| (0#4 &&& 2#4)) = 1#1 := by
-    intro x; bv_decide
+    intro x; (first | bv_bits_goal | bv_bits_all)
   have hstop41_scl : ∀ (x : BitVec 4), BitVec.extractLsb' 1 1 ((((x &&& ~~~1#4) ||| (1#4 &&& 1#4)) &&& ~~~2#4) ||| (0#4 &&& 2#4)) = 0#1 := by
-    intro x; bv_decide
+    intro x; (first | bv_bits_goal | bv_bits_all)
   have hstop42_sda : ∀ (x : BitVec 4), BitVec.extractLsb' 0 1 ((((((x &&& ~~~1#4) ||| (1#4 &&& 1#4)) &&& ~~~2#4) ||| (0#4 &&& 2#4)) &&& ~~~1#4) ||| (0#4 &&& 1#4)) = 0#1 := by
-    intro x; bv_decide
+    intro x; (first | bv_bits_goal | bv_bits_all)
   have hstop42_scl : ∀ (x : BitVec 4), BitVec.extractLsb' 1 1 ((((((x &&& ~~~1#4) ||| (1#4 &&& 1#4)) &&& ~~~2#4) ||| (0#4 &&& 2#4)) &&& ~~~1#4) ||| (0#4 &&& 1#4)) = 0#1 := by
-    intro x; bv_decide
+    intro x; (first | bv_bits_goal | bv_bits_all)
 
   refine ⟨⟨by dsimp only; rw [h6], by dsimp only; rw [h6]; dsimp only; decide, by dsimp only; rw [h6]; dsimp only; decide⟩,
           c9, c13, c17, c21, c25, c29, c33, c37,
@@ -1185,9 +1186,9 @@ private theorem step_jc (s : LaneState) (target : BitVec 6) (hd : s.delay = 0#8)
         evtOut    := 0#4
         prevInPin := 0#4
         hostTxVld := 0#1 } := by
-  have h1 : BitVec.extractLsb' 12 4 (jmp 3#2 0#2 target) = Op.JMP := by unfold jmp Encode.mk Op.JMP; bv_decide
-  have h2 : BitVec.extractLsb' 10 2 (jmp 3#2 0#2 target) = 3#2 := by unfold jmp Encode.mk; bv_decide
-  have h3 : BitVec.extractLsb' 0  6 (BitVec.extractLsb' 0 8 (jmp 3#2 0#2 target)) = target := by unfold jmp Encode.mk; bv_decide
+  have h1 : BitVec.extractLsb' 12 4 (jmp 3#2 0#2 target) = Op.JMP := by unfold jmp Encode.mk Op.JMP; (first | bv_bits_goal | bv_bits_all)
+  have h2 : BitVec.extractLsb' 10 2 (jmp 3#2 0#2 target) = 3#2 := by unfold jmp Encode.mk; (first | bv_bits_goal | bv_bits_all)
+  have h3 : BitVec.extractLsb' 0  6 (BitVec.extractLsb' 0 8 (jmp 3#2 0#2 target)) = target := by unfold jmp Encode.mk; (first | bv_bits_goal | bv_bits_all)
   simp only [stepLane, hd, h1, h2, h3]
   simp [Op.JMP, Op.NOP, Op.LDI, Op.ALU, Op.ADDI, Op.SETPIN, Op.SETOE, Op.OUTBIT, Op.INBIT, Op.WAITPIN]
 
@@ -1246,7 +1247,7 @@ private theorem ws2812_bit_step (b r0 k : BitVec 8) (cy : BitVec 1) :
         carry := BitVec.extractLsb' 7 1 r0 } := by
     rw [runLaneRom_add _ _ 2 1, hs2]; dsimp only [runLaneRom]; rw [hr5, step_jc _ _ rfl]
     simp [show (5#6 + 1#6 : BitVec 6) = 6#6 by decide]
-  have hbit : BitVec.extractLsb' 7 1 r0 = 0#1 ∨ BitVec.extractLsb' 7 1 r0 = 1#1 := by bv_decide
+  have hbit : BitVec.extractLsb' 7 1 r0 = 0#1 ∨ BitVec.extractLsb' 7 1 r0 = 1#1 := by (first | bv_bits_goal | bv_bits_all)
   rcases hbit with hb | hb
   · have hs4 : runLaneRom (ws2812Rom b) s 4 =
         { pc := 7#6, r0 := BitVec.extractLsb' 0 7 r0 ++ 0#1, r1 := k, outPin := 0#4, outOe := 1#4, carry := 0#1 } := by
@@ -1328,7 +1329,7 @@ theorem ws2812b_pulse_width_exact (b : BitVec 8) :
             BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 13).outPin = BitVec.extractLsb' 6 1 b ∧
             BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 14).outPin = 0#1 := by
     exact ⟨by rw [runLaneRom_add _ _ 9 1, s9]; exact b1.1,
-           by rw [runLaneRom_add _ _ 9 4, s9, b1.2.1]; bv_decide,
+           by rw [runLaneRom_add _ _ 9 4, s9, b1.2.1]; (first | bv_bits_goal | bv_bits_all),
            by rw [runLaneRom_add _ _ 9 5, s9]; exact b1.2.2.1⟩
 
   let r3 := BitVec.extractLsb' 0 7 r2 ++ 0#1
@@ -1340,7 +1341,7 @@ theorem ws2812b_pulse_width_exact (b : BitVec 8) :
             BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 19).outPin = BitVec.extractLsb' 5 1 b ∧
             BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 20).outPin = 0#1 := by
     exact ⟨by rw [runLaneRom_add _ _ 15 1, s15]; exact b2.1,
-           by rw [runLaneRom_add _ _ 15 4, s15, b2.2.1]; bv_decide,
+           by rw [runLaneRom_add _ _ 15 4, s15, b2.2.1]; (first | bv_bits_goal | bv_bits_all),
            by rw [runLaneRom_add _ _ 15 5, s15]; exact b2.2.2.1⟩
 
   let r4 := BitVec.extractLsb' 0 7 r3 ++ 0#1
@@ -1352,7 +1353,7 @@ theorem ws2812b_pulse_width_exact (b : BitVec 8) :
             BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 25).outPin = BitVec.extractLsb' 4 1 b ∧
             BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 26).outPin = 0#1 := by
     exact ⟨by rw [runLaneRom_add _ _ 21 1, s21]; exact b3.1,
-           by rw [runLaneRom_add _ _ 21 4, s21, b3.2.1]; bv_decide,
+           by rw [runLaneRom_add _ _ 21 4, s21, b3.2.1]; (first | bv_bits_goal | bv_bits_all),
            by rw [runLaneRom_add _ _ 21 5, s21]; exact b3.2.2.1⟩
 
   let r5 := BitVec.extractLsb' 0 7 r4 ++ 0#1
@@ -1364,7 +1365,7 @@ theorem ws2812b_pulse_width_exact (b : BitVec 8) :
             BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 31).outPin = BitVec.extractLsb' 3 1 b ∧
             BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 32).outPin = 0#1 := by
     exact ⟨by rw [runLaneRom_add _ _ 27 1, s27]; exact b4.1,
-           by rw [runLaneRom_add _ _ 27 4, s27, b4.2.1]; bv_decide,
+           by rw [runLaneRom_add _ _ 27 4, s27, b4.2.1]; (first | bv_bits_goal | bv_bits_all),
            by rw [runLaneRom_add _ _ 27 5, s27]; exact b4.2.2.1⟩
 
   let r6 := BitVec.extractLsb' 0 7 r5 ++ 0#1
@@ -1376,7 +1377,7 @@ theorem ws2812b_pulse_width_exact (b : BitVec 8) :
             BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 37).outPin = BitVec.extractLsb' 2 1 b ∧
             BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 38).outPin = 0#1 := by
     exact ⟨by rw [runLaneRom_add _ _ 33 1, s33]; exact b5.1,
-           by rw [runLaneRom_add _ _ 33 4, s33, b5.2.1]; bv_decide,
+           by rw [runLaneRom_add _ _ 33 4, s33, b5.2.1]; (first | bv_bits_goal | bv_bits_all),
            by rw [runLaneRom_add _ _ 33 5, s33]; exact b5.2.2.1⟩
 
   let r7 := BitVec.extractLsb' 0 7 r6 ++ 0#1
@@ -1388,7 +1389,7 @@ theorem ws2812b_pulse_width_exact (b : BitVec 8) :
             BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 43).outPin = BitVec.extractLsb' 1 1 b ∧
             BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 44).outPin = 0#1 := by
     exact ⟨by rw [runLaneRom_add _ _ 39 1, s39]; exact b6.1,
-           by rw [runLaneRom_add _ _ 39 4, s39, b6.2.1]; bv_decide,
+           by rw [runLaneRom_add _ _ 39 4, s39, b6.2.1]; (first | bv_bits_goal | bv_bits_all),
            by rw [runLaneRom_add _ _ 39 5, s39]; exact b6.2.2.1⟩
 
   have b7 := ws2812_bit_step b r7 1#8 (BitVec.extractLsb' 7 1 r6)
@@ -1396,7 +1397,7 @@ theorem ws2812b_pulse_width_exact (b : BitVec 8) :
             BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 49).outPin = BitVec.extractLsb' 0 1 b ∧
             BitVec.extractLsb' 0 1 (runLaneRom (ws2812Rom b) {} 50).outPin = 0#1 := by
     exact ⟨by rw [runLaneRom_add _ _ 45 1, s45]; exact b7.1,
-           by rw [runLaneRom_add _ _ 45 4, s45, b7.2.1]; bv_decide,
+           by rw [runLaneRom_add _ _ 45 4, s45, b7.2.1]; (first | bv_bits_goal | bv_bits_all),
            by rw [runLaneRom_add _ _ 45 5, s45]; exact b7.2.2.1⟩
 
   exact ⟨w0, w1, w2, w3, w4, w5, w6, w7⟩
