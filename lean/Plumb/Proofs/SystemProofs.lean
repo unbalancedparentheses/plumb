@@ -203,7 +203,7 @@ theorem plumbCore_outputs_eq_spec (st : ChipState) (cfgMode : Bool) (readEnv : H
       rw [this, route16_identity]
     · rfl
   have hex : ∀ (l : LaneState), BitVec.extractLsb' 63 8 (packLane l) = l.hostTx := by
-    intro l; cases l; unfold packLane; bv_decide
+    intro l; cases l; unfold packLane; bv_bits_all
   simp only [Plumb.RTL.plumbCoreMod, List.foldl, HEnv.setVal, HEnv.setBV,
              HExpr.mux4, HExpr.bitRef, HExpr.bvRef, HExpr.eval, HEnv.lookup,
              hcfg, hrb, hl0, hl1, hl2, hl3, hout, hoe, hex, hrf, chipOutputs]

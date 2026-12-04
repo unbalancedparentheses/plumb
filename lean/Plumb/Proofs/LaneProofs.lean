@@ -2,6 +2,7 @@ import Std.Tactic.BVDecide
 import LambdaHDL
 import Plumb.Spec.ISA
 import Plumb.RTL.Lane
+import Plumb.Proofs.BitLemmas
 
 /-!
 # Machine-Checked LambdaHDL Cycle-Exact RTL ≡ ISA Proofs (`Plumb.Proofs.LaneProofs`)
@@ -26,27 +27,32 @@ theorem unpackLane_packLane (s : LaneState) :
     unpackLane (packLane s) = s := by
   cases s
   simp only [unpackLane, packLane, LaneState.mk.injEq]
-  refine ⟨by bv_decide, by bv_decide, by bv_decide, by bv_decide, by bv_decide,
-          by bv_decide, by bv_decide, by bv_decide, by bv_decide, by bv_decide,
-          by bv_decide, by bv_decide, by bv_decide⟩
+  refine ⟨by bv_bits_all, by bv_bits_all, by bv_bits_all, by bv_bits_all, by bv_bits_all,
+          by bv_bits_all, by bv_bits_all, by bv_bits_all, by bv_bits_all, by bv_bits_all,
+          by bv_bits_all, by bv_bits_all, by bv_bits_all⟩
 
 /-- Unpacking then packing any 72-bit state vector is the identity. -/
 theorem packLane_unpackLane (v : BitVec 72) :
     packLane (unpackLane v) = v := by
   unfold packLane unpackLane
-  bv_decide
+  bv_bits_all
 
 private theorem sub9_borrow_eq_ult (a b : BitVec 8) :
     BitVec.extractLsb' 8 1 ((0#1 ++ a) - (0#1 ++ b)) = (if BitVec.ult a b then 1#1 else 0#1) := by
-  bv_decide
+  apply BitVec.eq_of_toNat_eq
+  have ha := a.isLt; have hb := b.isLt
+  rw [BitVec.extractLsb'_toNat, BitVec.toNat_sub, BitLemmas.toNat_zero_append,
+    BitLemmas.toNat_zero_append]
+  by_cases h : a.ult b <;> simp only [h] <;> simp [BitVec.ult] at h <;>
+    simp [Nat.shiftRight_eq_div_pow] <;> omega
 
 private theorem bool_not_eq_zero_8 (x : BitVec 8) :
     (!(x == 0#8)) = (x != 0#8) := by
-  bv_decide
+  rfl
 
 private theorem bool_not_eq_zero_4 (x : BitVec 4) :
     (!(x == 0#4)) = (x != 0#4) := by
-  bv_decide
+  rfl
 
 private theorem djnz_pc_eq (decV : BitVec 8) (pc1 target : BitVec 6) :
     (if decV == 0#8 then pc1 else target) = (if decV != 0#8 then target else pc1) := by
@@ -270,7 +276,8 @@ private theorem laneStepPure_eq_spec
                  BitVec.extractLsb' 12 4 ins = 0x8#4 ∨ BitVec.extractLsb' 12 4 ins = 0x9#4 ∨
                  BitVec.extractLsb' 12 4 ins = 0xA#4 ∨ BitVec.extractLsb' 12 4 ins = 0xB#4 ∨
                  BitVec.extractLsb' 12 4 ins = 0xC#4 ∨ BitVec.extractLsb' 12 4 ins = 0xD#4 ∨
-                 BitVec.extractLsb' 12 4 ins = 0xE#4 ∨ BitVec.extractLsb' 12 4 ins = 0xF#4 := by bv_decide
+                 BitVec.extractLsb' 12 4 ins = 0xE#4 ∨ BitVec.extractLsb' 12 4 ins = 0xF#4 :=
+        BitLemmas.bv4_cases _
       dsimp only [laneStepPure, stepLaneBits, stepLane, unpackLane, unpackCodecResp,
                   getReg, setReg, getBit4, setBit4,
                   Op.NOP, Op.LDI, Op.ALU, Op.ADDI, Op.SETPIN, Op.SETOE, Op.OUTBIT, Op.INBIT,

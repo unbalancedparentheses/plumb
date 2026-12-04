@@ -19,7 +19,7 @@ nix develop --command make fpga-ulx3s   # ULX3S ECP5-85F synthesis + P&R
 
 ## 1. Lean proofs (50 theorems, no `sorry`)
 
-[`lean/Plumb/Proofs/AxiomAudit.lean`](../lean/Plumb/Proofs/AxiomAudit.lean) prints the axioms each theorem depends on; none depends on `sorryAx`. Theorems proved with `bv_decide` also depend on `Lean.ofReduceBool`. The firmware theorems are about small reference programs in `FirmwareProofs.lean`, not the programs in `firmware/programs/`.
+[`lean/Plumb/Proofs/AxiomAudit.lean`](../lean/Plumb/Proofs/AxiomAudit.lean) prints the axioms each theorem depends on; none depends on `sorryAx`. Theorems proved with `bv_decide` also depend on `Lean.ofReduceBool` (Lean's compiled SAT-certificate checker); `make check-sorry` prints how many (22 of 153 headline theorems). The whole-chip refinement `chip_refines` / `chip_outputs_refine` and every `rtl_*` theorem except `rtl_load_program`, `rtl_uartTx_from_reset` and `rtl_uartTx_boot_line` depend only on `propext`, `Classical.choice` and `Quot.sound`: the bit-vector steps on that path (the per-block refinements in `CrossbarProofs`, `LaneProofs`, `CodecProofs`, `FifoProofs`, `SystemProofs`, `ChipRefinement`, the pin lemmas in `ChipFirmware` and the shipped-firmware waveforms in `ShippedFirmware`) are proved bit by bit by the kernel (`bv_bits` / `bv_bits_all` in `Plumb.Proofs.BitLemmas`, `bv_omega`, `decide`). Still on `bv_decide`: two calls in `BootToPins.lean` (`pushBits_hiBits`, `loadProgram_fold`), which the three boot-path `rtl_*` theorems and the chip-level boot theorems under them inherit; `usb_crc16_universal_residue` and `eth_crc32_universal_residue` in `CodecProofs.lean`; the reference-program waveforms in `FirmwareProofs.lean`; `SwdHost.lean`; and `asm_encode_decode`. The firmware theorems are about small reference programs in `FirmwareProofs.lean`, not the programs in `firmware/programs/`.
 
 | Module | Theorem | Guarantee |
 | --- | --- | --- |
@@ -138,8 +138,8 @@ every lane but feeds none.
   codec response depends on the shared codec state, which other lanes' `CODEC`s change.
 - The RTL theorems state their hypotheses about `specRun {} pre`. That is the `stepChip` state the
   whole-chip refinement `chip_refines` proves the RTL is in, not RTL signal names. Their axiom
-  footprint is exactly that of `chip_refines` / `chip_outputs_refine`, which use `bv_decide` (see the
-  note at the top of this section). The chip-level and lane-level theorems in this subsection use only
+  footprint is exactly that of `chip_refines` / `chip_outputs_refine`: `propext`, `Classical.choice`
+  and `Quot.sound` only (see the note at the top of this section). The chip-level and lane-level theorems in this subsection use only
   `propext`, `Classical.choice` and `Quot.sound`.
 
 **What remains open.**
@@ -179,7 +179,7 @@ The `ShippedFirmware` theorems are proved per program by stepping the lane model
 
 `make timing-check` (`scripts/timing_check.py`) assembles each program in `firmware/timing/contracts.json`, runs `plumb-timing` on it and prints the checker's diagnostic, e.g. for the old 8-word receiver with `plo=7.9`: `FAIL back-to-back: the lane is back at its wait head at +80 (WAITPIN_HI at +78 releasing at once, then 2 cycles), but the next frame's START edge can be detected as early as cycle +79 (F·Plo = 10·7.900 = 79.000, start phase near 1); needs P ≥ 8`, plus the exact range the schedule passes (`[8, 17/2]`). A violated contract is an error; the old receiver's fast-transmitter contract is listed as an expected failure (the regression example), which becomes an error if it starts passing. `make verify-asm` checks every `.pasm` in `firmware/timing/` is word for word its Lean definition in `Plumb.Timing.Fixtures` (`lake exe plumb-timing fixtures`), and that neither side is missing, just as it does for the shipped programs.
 
-**Axioms.** The lane-level theorems (`astep_sound`, `seg_sound`, `checkRx_sound`, `checkTx_sound`) and every result above depend only on `propext`, `Classical.choice`, `Quot.sound` (`make check-sorry`). The chip and RTL corollaries also inherit the `bv_decide` axioms of the existing chip refinement they compose with (`chip_lane0_eq_runF`, `chipLane0In_pin`, `chipOutputs_uo_lane0`, `Chip.Rel`), like every other `chip_`/`rtl_` theorem.
+**Axioms.** The lane-level theorems (`astep_sound`, `seg_sound`, `checkRx_sound`, `checkTx_sound`) and every result above depend only on `propext`, `Classical.choice`, `Quot.sound` (`make check-sorry`). So do the chip and RTL corollaries: the chip refinement they compose with (`chip_lane0_eq_runF`, `chipLane0In_pin`, `chipOutputs_uo_lane0`, `Chip.Rel`) no longer uses `bv_decide`.
 
 **Limits (v0).**
 - Time is rational, not real: `P` and the phase range over rationals `a/b`, `u/v` (dense, but the theorems do not mention reals). The line is an ideal digital signal sampled at clock edges: no glitches, noise or synchroniser latency, and `P` is constant within a frame.
