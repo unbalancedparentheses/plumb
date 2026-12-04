@@ -35,8 +35,8 @@ check-sorry:
 		echo "PASS: no sorryAx in any headline theorem."; \
 	fi
 	@# Count theorems, not lines: one "'X' depends on axioms: [...]" entry can span several lines.
-	@awk '/depends on axioms/ { n++; if (b) c++; b = 0 } /bv_decide\.ax|ofReduceBool/ { b = 1 } \
-		END { if (b) c++; printf "NOTE: %d of %d headline theorems also trust Lean\047s compiled SAT-certificate checker (bv_decide); see docs/WRITEUP.md, Trusted base.\n", c, n }' \
+	@awk '/depends on axioms/ { n++; if (b) c++; b = 0 } /bv_decide\.ax|ofReduceBool|native_decide/ { b = 1 } \
+		END { if (b) c++; printf "NOTE: %d of %d headline theorems also trust Lean\047s compiler (bv_decide\047s SAT-certificate checker or native_decide); see docs/WRITEUP.md, Trusted base.\n", c, n }' \
 		build/axiom_audit.txt
 
 test:

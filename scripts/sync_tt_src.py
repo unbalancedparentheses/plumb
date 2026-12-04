@@ -126,10 +126,13 @@ def sanitize_module(name: str, text: str) -> str:
         if n_imem != 4:
             raise RuntimeError(f"Expected 4 IMEM always_ff blocks in PlumbCore, matched {n_imem}")
         # 2. Guard simulation-only $fatal HAssert from SymbiYosys formal mode and use `always` (clean under Icarus -g2012)
-        text = text.replace(
-            "`ifndef SYNTHESIS\n  always_ff @(posedge clock) begin",
+        text, n_guard = re.subn(
+            r"`ifndef SYNTHESIS\n  always(?:_ff)? @\(posedge clock\) begin",
             "`ifndef SYNTHESIS\n`ifndef FORMAL\n  always @(posedge clock) begin",
+            text,
         )
+        if n_guard != 1:
+            raise RuntimeError(f"Expected 1 simulation-only HAssert block in PlumbCore, matched {n_guard}")
         text = text.replace("  `endif\nendmodule", "  `endif\n`endif\n" + FORMAL_BLOCK + "endmodule")
     return header + text + footer
 

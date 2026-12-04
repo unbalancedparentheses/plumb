@@ -150,7 +150,7 @@ theorem chipOutputs_uo_lane0 (st : ChipState) (hsel : st.outSel64 = identitySel6
   simp only [chipOutputs, route16Fast, hsel, beq_self_eq_true, ↓reduceIte, Bool.false_eq_true,
     pinOut]
   obtain rfl | rfl | rfl | rfl : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
-  all_goals bv_bits
+  all_goals plumb_bv_bits
 
 /-- With the reset (identity) input crossbar, lane 0's input pin `i` (for `i < 4`) is `ui_in[i]`. -/
 theorem lane0In_pin (st : ChipState) (uiIn uioIn : BitVec 8) (hsel : st.inSel64 = identitySel64)
@@ -158,7 +158,7 @@ theorem lane0In_pin (st : ChipState) (uiIn uioIn : BitVec 8) (hsel : st.inSel64 
     pinIn (lane0In st uiIn uioIn) i = BitVec.extractLsb' i 1 uiIn := by
   simp only [lane0In, route16Fast, hsel, beq_self_eq_true, ↓reduceIte, pinIn]
   obtain rfl | rfl | rfl | rfl : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
-  all_goals bv_bits
+  all_goals plumb_bv_bits
 
 -- ============================================================================
 -- UART TX on the chip

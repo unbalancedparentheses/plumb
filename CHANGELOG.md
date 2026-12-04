@@ -4,6 +4,31 @@
 
 ---
 
+## [Unreleased] — 2026-12-04 — LambdaHDL bumped to main (`e60dab4`)
+
+- **Pin:** `lakefile.lean` moves from `v0.14.0` (`b63c716`) to LambdaHDL main
+  (`e60dab47b1a5542ce3bcab099564617cc331a459`: v0.15–v0.18, `HExpr.indexedMux`, `make explore`,
+  kernel bit tactics, verified support analysis, Manchester serializer).
+- **Tactic rename:** LambdaHDL now defines `bv_bits` / `bv_bits_all`; Plumb's own versions in
+  `BitLemmas.lean` are renamed `plumb_bv_bits` / `plumb_bv_bits_all` to avoid the clash.
+- **`src/` changed, same function.** LambdaHDL's `HExpr.mux4` is now a balanced tree of binary
+  muxes (`indexedMux`) instead of a 3-deep comparison chain, so the register-file reads in
+  `PlumbLaneStep`, the FIFO head read in `PlumbRxFifo` and the readback mux in `PlumbCore`
+  are emitted differently. The new emitter also writes the simulation-only assert as `always`
+  (`scripts/sync_tt_src.py` accepts both). Old and new `src/` are proved equal by Yosys: a SAT
+  miter per combinational module and flattened sequential equivalence of `tt_um_plumb`.
+- **Proofs, statements unchanged.** `stepModule` now settles `combPortCount` rounds of wires,
+  `combLUT` reads and submodules before the final wire pass. `ChipRefinement` mirrors that
+  (`roundOf`, `settle`) and shows the extra rounds leave registers and inputs untouched
+  (`settle_bits`, `settle_bvs`), so the layer-by-layer argument is unchanged; leaf modules go
+  through `stepModule_leaf_out`. `eval_mux4_chain` (`Proofs/MuxLemmas.lean`) states that the
+  tree `mux4` evaluates like the old chain. `chip_refines` still depends only on `propext`,
+  `Classical.choice`, `Quot.sound`.
+- **One theorem now trusts the compiler:** `plumbDesign_wf` (`checkDesign plumbDesign = .ok ()`)
+  was `rfl`; `checkDesign` now uses `Std.HashMap String`, and `String.hash` is opaque to the
+  kernel, so it is `native_decide`. Nothing depends on it. `make check-sorry` now counts
+  `native_decide` as well as `bv_decide`: 3 of 187 (was 2, the CRC residues).
+
 ## [Unreleased] — 2026-12-04 — Shipped 10BASE-T feeder proved end to end
 
 - **`HOST_TX` cadence contract** (`Plumb.Timing.HostTx`). `checkHostTx` runs a program from the
