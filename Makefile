@@ -26,8 +26,10 @@ check-sorry:
 	@if grep -qE 'sorryAx|axiom ' build/axiom_audit.txt; then \
 		echo "ERROR: Unproven sorryAx detected in axiom audit!"; exit 1; \
 	else \
-		echo "PASS: Zero sorryAx — all headline Plumb theorems are machine-checked!"; \
+		echo "PASS: no sorryAx in any headline theorem."; \
 	fi
+	@n=$$(grep -c 'bv_decide.ax\|ofReduceBool' build/axiom_audit.txt || true); \
+	echo "NOTE: $$n headline theorems also trust Lean's compiled SAT-certificate checker (bv_decide); see docs/WRITEUP.md, Trusted base."
 
 test:
 	$(MAKE) -C test SIM=verilator
