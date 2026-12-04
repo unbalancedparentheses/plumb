@@ -17,6 +17,8 @@ import Plumb.Proofs.StretchProofs
 import Plumb.Proofs.ExactTiming
 import Plumb.Proofs.LaneIsolation
 import Plumb.Proofs.RtlLaneIsolation
+import Plumb.Timing.Results
+import Plumb.Timing.Chip
 
 /-!
 # Formal Axiom Audit (`Plumb.Proofs.AxiomAudit`)
@@ -166,3 +168,24 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.RtlLane.rtl_lane_isolated_without_shared
 #print axioms Plumb.Proofs.RtlLane.rtl_codec_winner
 #print axioms Plumb.Proofs.RtlLane.rtl_block_exact_timing
+-- Verified timing checker (`Plumb.Timing`): soundness for every program, results by `decide`.
+-- The lane-level theorems use only propext / Classical.choice / Quot.sound; the chip/RTL
+-- corollaries also inherit the bv_decide axioms of the existing chip refinement.
+#print axioms Plumb.Timing.astep_sound
+#print axioms Plumb.Timing.seg_sound
+#print axioms Plumb.Timing.analyzeRx_sound
+#print axioms Plumb.Timing.checkRx_sound
+#print axioms Plumb.Timing.checkTx_sound
+#print axioms Plumb.Timing.uartRx_schedule
+#print axioms Plumb.Timing.uartRx_ok
+#print axioms Plumb.Timing.uartRx_b2b_by_checker
+#print axioms Plumb.Timing.uartRx_catches_next_start
+#print axioms Plumb.Timing.uartRx8_ok_8_85
+#print axioms Plumb.Timing.uartRx8_fails_any_fast
+#print axioms Plumb.Timing.uartRx8_misses_next_start
+#print axioms Plumb.Timing.uartTx_ok
+#print axioms Plumb.Timing.uartTx_frame_by_checker
+#print axioms Plumb.Timing.chip_checkRx_sound
+#print axioms Plumb.Timing.rtl_checkRx_ready
+#print axioms Plumb.Timing.chip_checkTx_sound
+#print axioms Plumb.Timing.rtl_checkTx_sound

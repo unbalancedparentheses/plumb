@@ -1,0 +1,26 @@
+{
+  "_doc": "Timing contracts checked by `make timing-check` (scripts/timing_check.py). Each entry runs the verified Lean checker (lake exe plumb-timing). A failing contract is an error unless it is listed with \"expect\": \"fail\" and a reason; such an entry becomes an error if it starts passing, so the list stays honest.",
+  "contracts": [
+    {
+      "program": "firmware/programs/uart_rx.pasm",
+      "kind": "rx", "pin": 0, "head": 0, "data": 8, "stop": 1, "plo": "23/3", "phi": "17/2",
+      "note": "shipped receiver, back to back for 7.67 to 8.5 cycles/bit"
+    },
+    {
+      "program": "firmware/programs/uart_tx.pasm",
+      "kind": "tx", "pin": 0, "head": 3, "bit": 8, "data": 8, "stop": 1,
+      "note": "shipped transmitter, every edge exactly 8 cycles apart"
+    },
+    {
+      "program": "firmware/timing/uart_rx_8word_old.pasm",
+      "kind": "rx", "pin": 0, "head": 0, "data": 8, "stop": 1, "plo": "8", "phi": "17/2",
+      "note": "old 8-word receiver (regression fixture), transmitter on time or slow"
+    },
+    {
+      "program": "firmware/timing/uart_rx_8word_old.pasm",
+      "kind": "rx", "pin": 0, "head": 0, "data": 8, "stop": 1, "plo": "7.9", "phi": "17/2",
+      "expect": "fail",
+      "reason": "regression example (the bug fixed in the shipped uart_rx): back at rx_idle only 80 cycles after the START edge, so back-to-back frames from a transmitter faster than 8 cycles/bit lose the next START edge"
+    }
+  ]
+}

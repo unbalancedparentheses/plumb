@@ -6,7 +6,9 @@ Shipped-firmware cross-check (`scripts/verify_asm_match.py`, run by `make verify
    `Plumb.Proofs.ShippedFirmware`), assemble `firmware/programs/<name>.pasm` with
    `firmware/plumb_asm.py` and check the words are exactly the ones Lean prints
    (`lake exe plumb-firmware`). So the proved programs are the shipped programs.
-2. Check every `.pasm` in `firmware/programs/` assembles and fits the 64-word instruction memory,
+2. For every timing-checker fixture in `firmware/timing/`, check the same against
+   `Plumb.Timing.Fixtures` (`lake exe plumb-timing fixtures`), and that no side is missing.
+3. Check every `.pasm` in `firmware/programs/` assembles and fits the 64-word instruction memory,
    and list which of them have no proof.
 
 Needs `lake` on PATH (run inside `nix develop`).
@@ -23,10 +25,8 @@ sys.path.insert(0, str(ROOT / "firmware"))
 import plumb_asm  # noqa: E402
 
 
-def lean_programs() -> dict[str, list[int]]:
-    out = subprocess.run(
-        ["lake", "exe", "plumb-firmware"], cwd=ROOT, check=True, capture_output=True, text=True
-    ).stdout
+def lean_programs(cmd: list[str] = ["lake", "exe", "plumb-firmware"]) -> dict[str, list[int]]:
+    out = subprocess.run(cmd, cwd=ROOT, check=True, capture_output=True, text=True).stdout
     progs: dict[str, list[int]] = {}
     for line in out.splitlines():
         parts = line.split()
@@ -68,6 +68,27 @@ def main() -> None:
             unproved.append(p.stem)
     print(f"PASS all {len(list(prog_dir.glob('*.pasm')))} programs fit in 64 words")
     print(f"NOTE no proof (tested only): {', '.join(unproved)}")
+
+    # Timing-checker fixtures: every .pasm in firmware/timing/ must be word for word its Lean
+    # definition in Plumb.Timing.Fixtures (printed by `lake exe plumb-timing fixtures`).
+    fixtures = lean_programs(["lake", "exe", "plumb-timing", "fixtures"])
+    fix_dir = ROOT / "firmware" / "timing"
+    for p in sorted(fix_dir.glob("*.pasm")):
+        got = plumb_asm.assemble(p.read_text())
+        if p.stem not in fixtures:
+            print(f"FAIL {p.relative_to(ROOT)} has no Lean definition in Plumb.Timing.Fixtures")
+            failed = True
+        elif got != fixtures[p.stem]:
+            print(f"FAIL {p.relative_to(ROOT)} does not assemble to the Lean fixture:")
+            print(f"  assembler: {' '.join(f'0x{w:04X}' for w in got)}")
+            print(f"  Lean:      {' '.join(f'0x{w:04X}' for w in fixtures[p.stem])}")
+            failed = True
+        else:
+            print(f"PASS {p.relative_to(ROOT)} == Lean Plumb.Timing fixture ({len(got)} words)")
+    for name in fixtures:
+        if not (fix_dir / f"{name}.pasm").is_file():
+            print(f"FAIL fixture {name} defined in Lean but firmware/timing/{name}.pasm is missing")
+            failed = True
 
     if failed:
         sys.exit(1)
