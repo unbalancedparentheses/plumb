@@ -243,6 +243,19 @@ CHECKS += [
     Check("RC servo PWM, channel 2 (2.0 ms pulse, 50 Hz)", "test_census_servo_pwm", {"d": sig("uo2")},
           "pwm:data=p.d", [r"^pwm-1: 10\.000000%$", r"^pwm-1: 20\.0 ms$"], "d", 25_000, corrupt_offset=0,
           annotations="pwm=duty-cycle:period"),
+    Check("SLE 4442 card: reset + ATR, READ MAIN MEMORY at FC, outgoing data", "test_census_sle4442",
+          {"rst": sig("uio0"), "clk": sig("uio1"), "io": sig("uio2")}, "sle44xx:rst=p.rst:clk=p.clk:io=p.io",
+          [r"^sle44xx-1: Answer To Reset: a2 13 10 91$", r"^sle44xx-1: read main memory, addr fc$",
+           r"^sle44xx-1: Outgoing: de ad be ef$"], "io", 1027,
+          annotations="sle44xx=atr_data:cmd_data:out_data",
+          note="CLK 48.7 kHz (1,027 cycles per bit, high 10.26 us); START/STOP 5.14 us inside CLK high"),
+    Check("SEGA Maple bus: two host frames (device request, get condition)", "test_census_maple_bus",
+          {"a": sig("uio0"), "b": sig("uio1")}, "maple_bus:sdcka=p.a:sdckb=p.b",
+          [r"^maple_bus-1: Size: 00$", r"^maple_bus-1: DstAP: 20$", r"^maple_bus-1: Cmd: 01$",
+           r"^maple_bus-1: Cksum: 21$", r"^maple_bus-1: Size: 01$", r"^maple_bus-1: Cmd: 09$",
+           r"^maple_bus-1: Data: 01$", r"^maple_bus-1: Cksum: 29$"], "b", 25,
+          annotations="maple_bus=fields:warnings",
+          note="2 Mbit/s inside a byte (25 cycles per bit), pattern edges 250 ns apart"),
 ]
 
 
