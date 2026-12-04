@@ -188,6 +188,31 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 2. **From loading to protocol behavior.** The generic SPI loading theorem in `BootToPins.lean` covers any sequence of 0–64 instruction words on any lane. From reset the selected memory matches the firmware ROM, including its zero-filled tail. A shorter reload preserves the old words beyond the new program. UART TX has the complete reset-to-pin waveform proof. Each additional protocol still needs its own boot, input, routing and waveform argument.
 3. **Lane symmetry and I2C.** Prove which lane renamings preserve execution when programs, FIFOs, host lane selections and pin routes move together. The event bus combines lanes by OR, while simultaneous codec requests have fixed lane priority. Start with codec-free I2C, route SDA and SCL to two bidirectional pads, and prove the shipped waveform on both `uio_out` and `uio_oe` and relate the ACK readback to the sampled SDA input.
 
+### Match and beat the field (Dec 4)
+A survey of 117 public entries (Escapement, MarcosAsh, soundgod10, mrnathanhumphrey, Wirelingo are the strongest) found that only Plumb proves what its protocols do, on the RTL itself. Everything the others have, we either match or answer with a Lean proof about the RTL. "Proved" below always means a Lean theorem that reaches the RTL through `ChipRefinement`.
+
+| They have | Who | Plumb's answer | Chip change |
+| --- | --- | --- | --- |
+| "No pin edge is ever late, whatever program runs" | Escapement | **Lane timing isolation for every program:** a lane's pc, pins and timing depend only on its own program, its routed inputs, its events and its host data, never on another lane's program; plus the exact-cycle theorem `∑(1 + d)` for every straight-line block. Pin edges are not merely on time, they are at cycles we can compute | No |
+| The chip refuses firmware whose timing it can't certify; a timing bug is an assembler error | MarcosAsh | **Verified timing checker** (`Plumb.Timing`): a Lean function from program and contract to a verdict, proved sound once for every program. Contracts state input assumptions too (transmitter rate, jitter), so it catches what deadline checkers cannot, such as the UART RX back-to-back bug. Wired into the assembler. Per-program proofs become `by decide` | No (host-side, not on-chip) |
+| Routed netlist proved equal to the RTL | Escapement, MarcosAsh, Wirelingo | Yosys equivalence between `src/` and the routed netlist of the Tiny Tapeout CI run (`layout-cb02e83`), not only the synthesized one | No |
+| Every check shown to fail on a broken design; planted-bug campaigns | mrnathanhumphrey, Wirelingo | `make mutants`; survivors become tests | No |
+| Held-out protocols drawn by public random beacon, sealed in advance | MarcosAsh, Escapement, soundgod10, Wirelingo | Blind trial: rules and candidate list hashed and committed before a drand round picks the protocols; fresh agents with no history write the firmware from the docs; checkers withheld; every result published | No |
+| 44 to 90 protocol programs | soundgod10, Escapement | Census against sigrok's decoder list, written by agents, each run on RTL and gate level, each decoded by sigrok | No |
+| sigrok decodes the chip's pins | soundgod10, Wirelingo | sigrok-cli decodes the waveforms of every protocol test, with a negative control | No |
+| Timed gate-level simulation (slow-corner SDF) | Wirelingo | Item 3 above | No |
+| Clock recovery at ±5% | mrnathanhumphrey | UART RX tolerance, proved (item 4) | No |
+| Verification page generated from CI | soundgod10 | Evidence page on GitHub Pages built from CI results | No |
+| One-command replay for judges | Wirelingo | `make replay` of one headline result | No |
+| 10BASE-T at line rate | soundgod10, MarcosAsh, Escapement, Wirelingo | Needs a hardware serializer. **Decision before the RTL freeze** | Yes |
+| USB device that enumerates | soundgod10; Wirelingo on FPGA | Pico supplies descriptors (Open problem 1) | No |
+| FPGA bench against real devices | Escapement, MarcosAsh, Wirelingo | Tang Nano 20K bring-up | No |
+
+**LambdaHDL improvements that none of them can match** (they use SystemVerilog or Hardcaml with SymbiYosys, whose results are tool verdicts, not theorems):
+1. **Dependency analysis with a soundness proof:** a verified function over the circuit graph that says which inputs each output and register can depend on. For Plumb it gives lane isolation at the RTL level structurally, and it is reusable for any LambdaHDL design.
+2. **Push-button induction inside Lean:** a tactic that proves an invariant of a LambdaHDL circuit by checking the reset state and one step with `bv_decide` (SAT, with the LRAT certificate checked by Lean's kernel). This does what SymbiYosys k-induction does, but the result is a Lean theorem that composes with the refinement proof, and it can quantify over the program memory like Escapement does.
+3. **Verified rewrites** (Codex's mux tree): equivalence-proved alternative implementations the emitter can choose between for area or delay.
+
 ### In progress
 - **Evidence that the tests and docs are strong enough** (Dec 4). None of these changes the chip; ideas taken from reviewing a competing entry (`josusanmartin/wirelingo`), which has them and lacks RTL-level proofs:
   1. **Mutation testing** (`make mutants`): plant one bug at a time in `src/*.sv` (and later in firmware and the assembler), run the cocotb suite on Verilator, and report which bugs no test catches. Each survivor becomes a new test or a documented reason it cannot be caught. Reported as killed/total in the write-up.
