@@ -33,3 +33,4 @@ runs/
 *~
 .vscode/
 .idea/
+!docs/layout/*.oas

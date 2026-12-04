@@ -25,6 +25,11 @@ and says exactly what is proved, what is checked by tools, and what is only test
 
 ![Routed IHP 130nm die, 8×4 Tiny Tapeout tiles](./docs/layout/gds_render.png)
 
+**[Explore the layout in 3D](https://gds-viewer.tinytapeout.com/?model=https://unbalancedparentheses.github.io/plumb/layout/tt_um_plumb.oas&pdk=ihp-sg13cmos5l)** (Tiny Tapeout GDS viewer). The GDS, OASIS, LEF,
+gate-level netlist and parasitics of this layout are in the
+[layout release](https://github.com/unbalancedparentheses/plumb/releases/tag/layout-cb02e83),
+built by Tiny Tapeout's own CI ([run 46911267757](https://github.com/unbalancedparentheses/plumb/actions/runs/46911267757)).
+
 ## Try it in the browser
 
 [Plumb Studio](https://unbalancedparentheses.github.io/plumb/) (or [`docs/playground/index.html`](./docs/playground/index.html))
@@ -93,3 +98,8 @@ against the Lean model and independent decoders; see the write-up for which are 
 - [ROADMAP.md](./ROADMAP.md) — Week-by-week plan to Jan 18, 2027, cut order, team roles, risks, and Phase 2.
 - [docs/HARDWARE_BOM.md](./docs/HARDWARE_BOM.md) — Hardware list for Tang Nano 20K bring-up: what is bought in Barcelona and what in Buenos Aires.
 - [docs/SETUP_AND_SIGNUPS.md](./docs/SETUP_AND_SIGNUPS.md) — Competition sign-ups, tool installs, verified facts, and ecosystem contacts.
+
+## License
+
+Plumb is open source under the [Apache License 2.0](./LICENSE): the RTL, the Lean model and
+proofs, the firmware, the tools and the layout.
