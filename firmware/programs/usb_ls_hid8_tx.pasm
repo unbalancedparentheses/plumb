@@ -8,12 +8,25 @@
 ;       `SYNC + PID=0x4B + [0x02(LShift), 0x00, Keycode(HOST_RX), 0x00, 0x00, 0x00, 0x00, 0x00]`
 ;       `+ ~CRC16_lo + ~CRC16_hi + EOP`
 ;       with hardware NRZI, reflected CRC16 (residue == 0xB001), and automatic bit-stuffing!
+;
+; The program starts at tx_release with the bus not driven: SETPIN J presets the output latch
+; to J before the first SETOE, so the first packet's driven stretch starts in J (idle), never
+; SE0. (The latch resets to 0 = SE0; driving it before the SYNC put a 10-cycle SE0 on the bus
+; that a host reads as an end of packet; sigrok reported "SYNC ERROR".) After a packet, tx_eop
+; jumps here, so the same SETPIN J is the EOP's J bit. The EVTOUT 4 at start-up is a 1-cycle
+; pulse while Lane 2 is not in WAITEVT, so it is ignored.
+
+tx_release:
+        SETPIN  0x2, 0x3            ; J: EOP J bit (1 bit-time) / start-up latch preset
+        NOP     31                  ; 33 cyc of J
+        SETOE   0x0, 0x3            ; Hi-Z!
+        EVTOUT  4                   ; re-arm Lane 2 USB RX!
 
 tx_idle:
         WAITEVT 0, 0x3              ; wait for Event 1 (ACK) or Event 2 (DATA1 8-byte HID)
         READEVT                     ; r3 = 1 (ACK) or 2 (DATA1)
         DEC     r3                  ; r3 = 0 (ACK) or 1 (DATA1)
-        SETOE   0x3, 0x3            ; claim D+/D-
+        SETOE   0x3, 0x3            ; claim D+/D-, driving the J preset (idle) until the SYNC
         CODEC_RESET                 ; nrzi=J(1), onesCnt=0, CRC=0xFFFF
         LDI     r2, 0x80            ; USB SYNC byte (NRZI from J -> K J K J K J K K!)
         LDI     r1, 16              ; ACK sends SYNC(0x80)+PID(0xD2) in one 16-bit pass!
@@ -91,9 +104,5 @@ tx_do_stuff:                        ; arrives at cyc 9!
 tx_eop:                             ; arrives at cyc 13!
         NOP     15                  ; cyc 13..28 (16 cyc) -> SE0 at cyc 29 (24.000 cyc EXACT!)
         SETPIN  0x0, 0x3            ; cyc 29: SE0
-        NOP     64                  ; 2 bit-times SE0 (66 cyc)
-        SETPIN  0x2, 0x3            ; J idle (1 bit-time)
-        NOP     31
-        SETOE   0x0, 0x3            ; Hi-Z!
-        EVTOUT  4                   ; re-arm Lane 2 USB RX!
-        JMP     tx_idle
+        NOP     63                  ; 64 cyc
+        JMP     tx_release          ; 2 bit-times SE0 (66 cyc), then J at tx_release
