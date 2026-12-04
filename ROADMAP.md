@@ -2,7 +2,7 @@
 
 **Target:** Jane Street Protocol Emulator ASIC Competition  
 **Deadline:** January 18, 2027 (winners announced early February 2027; March 2027 IHP CMOS5L shuttle; silicon expected ~Q1 2028)  
-**Last updated:** December 2, 2026
+**Last updated:** December 4, 2026
 
 ---
 
@@ -188,6 +188,10 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 2. **Loading proved only for UART TX;** other programs start from a loaded chip. 16 of 21 programs (USB, Ethernet, CAN, 1-Wire, Manchester, MitM) are tested but not proved.
 
 ### In progress
+- **Evidence that the tests and docs are strong enough** (Dec 4). Three items, none changes the chip; ideas taken from reviewing a competing entry (`josusanmartin/wirelingo`), which has them and lacks RTL-level proofs:
+  1. **Mutation testing** (`make mutants`): plant one bug at a time in `src/*.sv` (and later in firmware and the assembler), run the cocotb suite on Verilator, and report which bugs no test catches. Each survivor becomes a new test or a documented reason it cannot be caught. Reported as killed/total in the write-up.
+  2. **Blind protocol test**: write a spec for a protocol Plumb has never run, keep the checker out of the repo the implementer sees, and have a fresh agent (no conversation history) write the firmware from `docs/ISA.md`, the assembler and the simulator alone. Record the time taken, every gap it hit in the docs, and the hidden checker's result on RTL and gate level. Gaps found go into the docs.
+  3. **Timed gate-level simulation**: run the protocol tests on the routed netlist with slow-corner SDF delays, and report the worst pin-timing error per protocol (today's gate-level tests use no delays).
 
 ### Next steps
 
@@ -200,6 +204,10 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 | Claude | USB enumeration with the Pico supplying descriptors | Partly | 1–2 weeks, risky |
 | Team | Bring-up on Tang Nano 20K: check header pins, USB electrical, SWD to a Pico | Yes | ~1 week |
 | Team | Record demo video | Yes | 2–3 days |
+| Claude | Mutation testing: `make mutants` over `src/*.sv`, survivors fixed or explained, count in the write-up | No | 2–3 days |
+| Claude | Blind protocol test with a hidden checker; doc gaps it finds fixed | No | 2–3 days |
+| Claude | Slow-corner SDF gate-level simulation of the shipped protocols; worst timing error per protocol | No | 2–3 days |
+| Claude | Write-up: a per-protocol table of evidence level (proved / tested on RTL / gate level / timed gate level / FPGA), and a one-command replay of one headline result for judges | No | 1 day |
 | Team | Final write-up pass, make the repo public, submit | No | By Jan 18 |
 
 **Schedule:** if the hardware is in Buenos Aires by about Dec 20, bring-up fits in late December and the video in early January. If it arrives later than early January, drop USB enumeration, show USB packets decoded on the logic analyzer instead, and put the time into SWD and the video.
