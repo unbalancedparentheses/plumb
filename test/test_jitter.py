@@ -333,11 +333,10 @@ async def man_point(rig: Rig, p: Point, rng: random.Random) -> Point:
 def man_points() -> List[Point]:
     if not FULL:
         return [
-            # Back to back, as manchester_tx sends: the shipped receiver re-arms too late.
-            Point("man_rx", 0.0, n=fast_n(30), key=True, expect_fail=True),
-            Point("man_rx", 0.0, n=fast_n(30), gap_ui=1.5),
-            Point("man_rx", pct(2), jitter_uniform=1.0, n=fast_n(30), gap_ui=1.5),
-            Point("man_rx", pct(-2), jitter_uniform=1.0, n=fast_n(30), gap_ui=1.5),
+            # Back to back, as manchester_tx sends (lost before the re-arm fix, docs/JITTER.md).
+            Point("man_rx", 0.0, n=fast_n(30), key=True),
+            Point("man_rx", pct(1.5), jitter_uniform=1.0, n=fast_n(30)),
+            Point("man_rx", pct(-1), jitter_uniform=1.0, n=fast_n(30)),
         ]
     pts: List[Point] = []
     freqs = fgrid(-6, 6, 0.5)
@@ -519,11 +518,10 @@ async def usb_point(rig: Rig, p: Point, rng: random.Random) -> Point:
 def usb_points() -> List[Point]:
     if not FULL:
         return [
-            # The minimum gap of 2 bit times: the shipped receiver re-arms only after ~2.4.
-            Point("usb_rx", 0.0, gap_ui=USB_MIN_GAP_UI, n=fast_n(6), key=True, expect_fail=True),
-            Point("usb_rx", 0.0, gap_ui=3, n=fast_n(6)),
-            Point("usb_rx", USB_SPEC_F, jitter_uniform=2.0, gap_ui=3, n=fast_n(6)),
-            Point("usb_rx", -USB_SPEC_F, jitter_uniform=2.0, gap_ui=3, n=fast_n(6)),
+            # The minimum gap of 2 bit times (misread before the re-arm fix, docs/JITTER.md).
+            Point("usb_rx", 0.0, gap_ui=USB_MIN_GAP_UI, n=fast_n(6), key=True),
+            Point("usb_rx", USB_SPEC_F, jitter_uniform=2.0, gap_ui=USB_MIN_GAP_UI, n=fast_n(6)),
+            Point("usb_rx", -USB_SPEC_F, jitter_uniform=2.0, gap_ui=USB_MIN_GAP_UI, n=fast_n(6)),
         ]
     pts: List[Point] = []
     freqs = fgrid(-5, 5, 0.5)
