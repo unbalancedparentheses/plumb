@@ -15,6 +15,7 @@ PROJECT_SOURCES = \
 	PlumbCodecStep.sv \
 	PlumbRxFifo.sv \
 	PlumbLaneStep.sv \
+	$(notdir $(wildcard $(SRC_DIR)/PlumbEthTxStep.sv)) \
 	PlumbCore.sv \
 	tt_um_plumb.sv
 

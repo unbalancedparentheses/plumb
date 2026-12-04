@@ -38,7 +38,11 @@ COMB_MODULES = {
     "PlumbCodecStep",
     "PlumbRxFifo",
     "PlumbLaneStep",
+    "PlumbEthTxStep",
 }
+
+# SPIKE: present only when emitted with `PLUMB_ETH=1` (10BASE-T serializer variant).
+OPTIONAL_MODULES = ["PlumbEthTxStep"]
 
 EXPECTED_MODULES = [
     "PlumbPinXbar",
@@ -144,6 +148,14 @@ def main() -> None:
         dst = SRC_DIR / f"{name}.sv"
         dst.write_text(clean)
         print(f"Synced rtl/gen/plumb_design.sv[{name}] -> src/{name}.sv")
+
+    for name in OPTIONAL_MODULES:
+        dst = SRC_DIR / f"{name}.sv"
+        if name in modules:
+            dst.write_text(sanitize_module(name, modules[name]))
+            print(f"Synced rtl/gen/plumb_design.sv[{name}] -> src/{name}.sv")
+        elif dst.exists():
+            dst.unlink()
 
     shutil.copyfile(ROOT / "rtl" / "tt_um_plumb.sv", SRC_DIR / "tt_um_plumb.sv")
     print("Synced rtl/tt_um_plumb.sv -> src/tt_um_plumb.sv")

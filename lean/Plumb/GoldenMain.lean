@@ -1,4 +1,5 @@
 import Plumb.Spec.System
+import Plumb.Spec.SystemEth
 
 /-!
 # Plumb Golden Simulator CLI (`plumb-golden`)
@@ -38,7 +39,10 @@ private def hex2 (b : BitVec 8) : String :=
 
 def main : IO Unit := do
   let stdin ← IO.getStdin
+  -- SPIKE: `PLUMB_ETH=1` runs the model with the 10BASE-T serializer (`stepChipEth`).
+  let eth := (← IO.getEnv "PLUMB_ETH") == some "1"
   let mut st : ChipState := {}
+  let mut stE : ChipStateEth := {}
   while true do
     let line ← stdin.getLine
     if line.isEmpty then break
@@ -52,9 +56,13 @@ def main : IO Unit := do
       | throw <| IO.userError s!"Bad ui_in hex: '{parts[1]!}'"
     let some uioIn := parseHexByte parts[2]!
       | throw <| IO.userError s!"Bad uio_in hex: '{parts[2]!}'"
-    st := stepChip st rstN uiIn uioIn
     let cfgMode := BitVec.extractLsb' 7 1 uiIn == 1#1
-    let out := chipOutputs st cfgMode
+    let out ← if eth then do
+        stE := stepChipEth stE rstN uiIn uioIn
+        pure (chipOutputsEth stE cfgMode)
+      else do
+        st := stepChip st rstN uiIn uioIn
+        pure (chipOutputs st cfgMode)
     let stdout ← IO.getStdout
     stdout.putStrLn s!"{hex2 out.uoOut} {hex2 out.uioOut} {hex2 out.uioOe}"
     stdout.flush

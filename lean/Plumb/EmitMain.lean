@@ -1,5 +1,6 @@
 import LambdaHDL
 import Plumb.RTL.System
+import Plumb.RTL.SystemEth
 
 /-!
 # LambdaHDL RTL & FIRRTL Code Generator CLI (`Plumb.EmitMain`)
@@ -19,6 +20,10 @@ open LambdaHDL
 open Plumb.RTL
 
 def main : IO Unit := do
+  -- SPIKE: `PLUMB_ETH=1` emits the variant with the 10BASE-T serializer (`plumbDesignEth`).
+  let eth := (← IO.getEnv "PLUMB_ETH") == some "1"
+  let plumbDesign := if eth then plumbDesignEth else plumbDesign
+  if eth then IO.println "PLUMB_ETH=1: emitting plumbDesignEth (PlumbCore + PlumbEthTxStep)"
   match LambdaHDL.Check.checkDesign plumbDesign with
   | .error msg =>
     throw <| IO.userError s!"LambdaHDL static well-formedness check FAILED: {msg}"
