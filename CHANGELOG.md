@@ -4,6 +4,38 @@
 
 ---
 
+## [Unreleased] — 2026-12-04 — UART RX catches back-to-back frames from a fast transmitter
+
+### Fixed
+- **`uart_rx.pasm` lost the second of two back-to-back frames when the transmitter was even 1.3%
+  fast.** It sampled bit `k` at cycle `12 + 8k` after the START edge, but the last loop pass still
+  waited out the 7-cycle `INBIT` delay, so `HOST_TX` ran at cycle 76 and the receiver was back at
+  `rx_idle` only at cycle 80, the nominal end of the frame. A START edge before cycle 80 was missed.
+  Measured on the Lean golden model with no idle between frames: both bytes received only at
+  8.0–8.5 cycles/bit (7.9 failed at every start phase). The old `uartRx_frame` stated the
+  assumption outright: the line high on cycles 78 and 79.
+- **Fix:** loop over bits 0–6 (`LDI r1, 7`) and sample bit 7 after the loop with a zero-delay
+  `INBIT`. Samples stay at `12 + 8k`; the byte is published on cycle 70, event 1 pulses on cycle
+  71, and the receiver is back at its loop head on cycle 73 (74 if bit 7 is still on the line at
+  cycle 71). Both bytes now arrive at 7.7–8.5 cycles/bit (3.9% fast to 5.9% slow), all start
+  phases. Lane wake-ups on the RX event (MitM demo) are 7 cycles earlier.
+
+### Proofs
+- `uartRx_frame`, `chip_uartRx_frame` and `rtl_uartRx_frame` re-proved for the new program: they
+  now assume the line high on cycles 72 and 73 only (the start of STOP) and end at
+  `uartRxEnd` (73 or 74). New: `uartRx_idle_n`, `uartRx_ready_by` (after a frame, the receiver
+  is ready on every cycle `n ≥ 74` while the line stays high from cycle 72) and
+  `uartRx_back_to_back` (a second START edge on any cycle `n ≥ 74` is caught and both bytes are
+  published, on cycles 70 and `n + 70`).
+
+### Tests
+- `test_02b_uart_rx_back_to_back_fractional_baud`: three frames with no gap at 7.76, 8.0 and 8.24
+  cycles/bit, several start phases, each byte read back between frames, in Lean lockstep.
+  `test_02_uart_rx` reads the byte back 72 cycles after the START edge; `test_06` checks the MitM
+  glitch starts on its exact cycle.
+
+---
+
 ## [Unreleased] — 2026-12-02 — Shipped firmware proved, Tang Nano 20K port, ULX3S clock fix
 
 ### Proofs

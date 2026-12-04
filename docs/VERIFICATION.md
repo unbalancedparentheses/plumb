@@ -66,7 +66,7 @@ nix develop --command make fpga-ulx3s   # ULX3S ECP5-85F synthesis + P&R
 | `FirmwareProofs` | `ws2812b_pulse_width_exact` | **Universal over all 256 bytes `b : BitVec 8`:** exact asymmetric pulse-width duty-cycle encoding for every bit `b[7-k]` |
 | `FirmwareProofs` | `mitm_event_trigger_exact` | Lane 0 `EVTOUT 1` wakes Lane 1 from `WAITEVT 1` and flips Lane 1's output pin on exact cycle `t = 4` |
 | `ShippedFirmware` | `uartTx_frame`, `uartTx_idle`, `uartTx_boot`, `uartTx_frames` | **Shipped `uart_tx.pasm`:** with byte `b` in the host FIFO, the pin is named on every one of the 85 cycles of a frame (START, `b` LSB first at 8 cycles/bit, STOP) and the lane returns to its loop head; frames chain for any byte stream; boot never drives the line low |
-| `ShippedFirmware` | `uartRx_frame`, `uartRx_idle` | **Shipped `uart_rx.pasm`:** after a falling edge, samples bit `k` at cycle `12 + 8k` (bit centre), publishes the byte exactly once (cycle 77), pulses event 1 exactly once, returns to the loop head |
+| `ShippedFirmware` | `uartRx_frame`, `uartRx_idle`, `uartRx_idle_n`, `uartRx_ready_by`, `uartRx_back_to_back` | **Shipped `uart_rx.pasm`:** after a falling edge, samples bit `k` at cycle `12 + 8k` (bit centre), publishes the byte exactly once (cycle 70), pulses event 1 exactly once (cycle 71), returns to the loop head by cycle 73 or 74 (line high on 72, 73 only); ready for the next START edge on any cycle ≥ 74, and two frames with the second edge at any `n ≥ 74` both arrive |
 | `ShippedFirmware` | `spiMaster_frame`, `spiMaster_idle`, `spiMaster_boot` | **Shipped `spi_master.pasm`:** CS_n, SCLK and MOSI named on every cycle of a 48-cycle transfer (mode 0, MSB first); MISO sampled while SCLK is high and published; boot never drives CS_n low |
 | `ShippedFirmware` | `i2cMaster_frame`, `i2cMaster_idle`, `i2cMaster_boot` | **Shipped `i2c_master.pasm`:** pin values stay 0 (open drain), SDA and SCL enables named on every cycle of a 103-cycle byte write (START, 8 bits, ACK slot, STOP); ACK published |
 | `ShippedFirmware` | `ws2812Tx_frame`, `ws2812Tx_idle`, `ws2812Tx_boot` | **Shipped `ws2812_tx.pasm`:** each of 8 bits (MSB first) is a 16-cycle cell, high 5 cycles for 0 and 11 for 1, on every cycle; returns to the loop head |
@@ -86,7 +86,8 @@ Every single cycle compares `(uo_out, uio_out, uio_oe)` bit-for-bit against comp
 | Test | Protocol / Scenario | Result |
 | --- | --- | :-: |
 | `test_01_uart_tx_and_crossbar` | UART TX (8N1, `0xA5` & `0x3C`) + dynamic Pin Crossbar mirror onto `uo_out[5]` | PASS |
-| `test_02_uart_rx` | UART RX (8N1, `0xD3`) driven by independent TX + `HOST_TX` readback | PASS |
+| `test_02_uart_rx` | UART RX (8N1, `0xD3`) driven by independent TX + `HOST_TX` readback, checked 72 cycles after the START edge | PASS |
+| `test_02b_uart_rx_back_to_back_fractional_baud` | UART RX, 3 frames back to back (no gap) at 7.76, 8.0 and 8.24 cycles/bit (±3%), several start phases; each byte read back between frames | PASS |
 | `test_03_spi_master_full_duplex` | SPI Master Mode 0 (`MOSI=0x9E`, `MISO=0x6B`) vs independent SPI slave | PASS |
 | `test_04_i2c_open_drain_master` | Open-drain I2C Master on `uio[0..1]` (`START`, `0xA6`, slave `ACK=0`, `STOP`) | PASS |
 | `test_05_usb_ls_codec_and_bitstuff` | Low-Speed USB differential `J/K/SE0` on `0xFF` (triggers bit-stuffing!) + HW CRC-16 check | PASS |

@@ -11,10 +11,10 @@
   <rect class="bg" width="960" height="238" rx="8"/>
   <text class="title" x="20" y="28">Plumb Protocol-Aware MitM & Cycle-Exact Fault Injection (Inter-Lane Event Crossbar)</text>
   <text class="sub" x="20" y="46">Lane 0 decodes UART RX 0x42 on ui_in[0] -> fires EVTOUT 1 -> Lane 1 injects deterministic glitch onto victim wire uo_out[4]</text>
-  <rect x="266.6" y="58" width="502.1" height="140" fill="#38bdf8" fill-opacity="0.12" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="1"/>
-  <text class="ann" x="517.6" y="54" fill="#38bdf8">UART Byte 0x42 Decoded</text>
-  <rect x="817.5" y="58" width="34.9" height="140" fill="#fb7185" fill-opacity="0.12" stroke="#fb7185" stroke-opacity="0.35" stroke-width="1"/>
-  <text class="ann" x="834.9" y="54" fill="#fb7185">EVTOUT -> Glitch!</text>
+  <rect x="266.6" y="58" width="488.1" height="140" fill="#38bdf8" fill-opacity="0.12" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="1"/>
+  <text class="ann" x="510.6" y="54" fill="#38bdf8">UART Byte 0x42 Decoded</text>
+  <rect x="768.6" y="58" width="34.9" height="140" fill="#fb7185" fill-opacity="0.12" stroke="#fb7185" stroke-opacity="0.35" stroke-width="1"/>
+  <text class="ann" x="786.1" y="54" fill="#fb7185">EVTOUT -> Glitch!</text>
   <line class="grid" x1="155.0" y1="62" x2="155.0" y2="200"/>
   <text class="tick" x="155.0" y="216">0</text>
   <line class="grid" x1="224.7" y1="62" x2="224.7" y2="200"/>
@@ -48,5 +48,5 @@
   <polyline fill="none" stroke="#34d399" stroke-width="2" points="155.0,120.0 936.0,120.0"/>
   <line class="grid" x1="155" y1="193" x2="936" y2="193"/>
   <text class="lbl" x="143" y="179">L1 MitM Out</text>
-  <polyline fill="none" stroke="#fb7185" stroke-width="2" points="155.0,186.0 162.0,186.0 162.0,164.0 817.5,164.0 817.5,186.0 852.3,186.0 852.3,164.0 936.0,164.0"/>
+  <polyline fill="none" stroke="#fb7185" stroke-width="2" points="155.0,186.0 162.0,186.0 162.0,164.0 768.6,164.0 768.6,186.0 803.5,186.0 803.5,164.0 936.0,164.0"/>
 </svg>
