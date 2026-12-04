@@ -15,6 +15,9 @@ Program: `firmware/programs/blind_dali.pasm` (64 words). Plumb is the DALI **con
     `uio_oe[0] = 0` releases it. An external pull-up (or the far-end model) makes it `1`.
   - The chip reads the line on `uio_in[0]`. Far end (control gear) model:
     `uio_in[0] = 0` if `uio_oe[0] = 1` (chip pulls low) **or** the gear pulls low, else `1`.
+- The program uses the shared codec's NRZI decoder (`CODEC_NRZI_DEC`) as an edge detector while
+  it receives. Lanes 0, 1 and 3 must not use the codec at the same time (lanes 0 and 1 would win
+  arbitration and lane 2 would get their answer). The checker setup runs lane 2 alone.
 - No other pin is used. `uio[3:1]` are never driven. The pin capture signal `uio0`
   (`test/pin_capture.py`) is this bus level.
 - While the host is in configuration mode (`ui_in[7] = 1`) the chip drives no `uio` pad, so the
