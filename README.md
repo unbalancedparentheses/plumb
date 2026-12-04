@@ -101,5 +101,9 @@ against the Lean model and independent decoders; see the write-up for which are 
 
 ## License
 
-Plumb is open source under the [Apache License 2.0](./LICENSE): the RTL, the Lean model and
+Plumb is open source, dual-licensed under the [MIT License](./LICENSE-MIT) or the
+[Apache License 2.0](./LICENSE-APACHE), at your option. This covers the RTL, the Lean model and
 proofs, the firmware, the tools and the layout.
+
+Unless you state otherwise, any contribution you submit for inclusion in Plumb is dual-licensed
+as above, without any additional terms or conditions.
