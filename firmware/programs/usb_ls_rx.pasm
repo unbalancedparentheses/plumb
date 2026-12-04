@@ -14,9 +14,21 @@
 ;        - PID == 0x69 (IN):    fire EVTOUT 2 (2 cycles) -> Lane 3 sends USB DATA1 HID packet!
 ;        - PID == 0x2D (SETUP): no handshake (followed by DATA0 per USB 1.1 spec)
 ;   7. If TX triggered, wait for EVTOUT 4 from Lane 3 (TX complete & Hi-Z) before re-arming RX!
+;
+; Re-arming: a PID that needs no answer goes back to rx_idle 9 cycles after the EOP's SE0-to-J
+; edge, so the next host packet may start after the USB minimum inter-packet delay of 2 bit
+; times (66 cycles). The >= 2 bit-time wait before an answer is in the trig_* paths only.
+; (It used to be one `WAITPIN_HI 1, 70` for every PID, which re-armed after 78 cycles and
+; misread every packet sent 2 bit times after the previous one; docs/JITTER.md.)
 
 .equ BIT_NOP 28             ; 1(INBIT)+1(NRZI_DEC)+1(SHRC)+(1+28)(NOP)+1(DJNZ) = 33 cyc/bit
-.equ SYNC_K_WAIT 247        ; ~7.5 * 33 - 1 cyc from SOP falling edge to center of SYNC bit 7 (K)
+.equ SYNC_K_WAIT 251        ; SOP edge -> SYNC bit 7 (K) sampled 252 cycles later, PID bit k at 285 + 33k
+; The host's bit is 33.33 cycles and this loop's 33, so the samples drift 1/3 cycle per bit
+; against a nominal host. 251 puts the PID samples between 2 cycles late (bit 0) and on centre
+; (bit 7), so a host 1.5 % slow or fast (USB's tolerance) is at most 8 cycles off, leaving
+; 8.7 of the 16.7-cycle half bit for edge jitter (tUJR1, 152 ns between transitions). With 247
+; every sample was 4 cycles early and a slow host lost 4.8 % of packets at that jitter
+; (docs/JITTER.md).
 
         ; One-time shared codec initialization: USB 1.1 CRC16 (0xA001) + NRZI + Bit-Stuffing
         LDI     r0, 0x01
@@ -50,7 +62,7 @@ wait_se0:
         JNZ     r2, wait_se0
 
         ; Wait for EOP end (bus returns to J idle: D- == 1)
-        WAITPIN_HI 1, 70            ; wait J, then >= 2 bit times (66 cyc) of inter-packet delay before responding
+        WAITPIN_HI 1, 0             ; J: end of EOP (the answer paths add the inter-packet delay)
 
         ; Check if PID == 0xC3 (DATA0) -> trigger ACK on Event channel 0 (mask 1)
         LDI     r3, 0xC3
@@ -66,12 +78,14 @@ wait_se0:
         JMP     rx_idle
 
 trig_ack:
+        NOP     69                  ; >= 2 bit times after J: EVTOUT on the same cycle as before
         EVTOUT  1                   ; wake Lane 3 WAITEVT
         EVTOUT  1                   ; hold 1 cycle so Lane 3 READEVT captures mask=1
         WAITEVT 0, 4                ; wait until Lane 3 finishes ACK + releases bus Hi-Z
         JMP     rx_idle
 
 trig_data1:
+        NOP     69                  ; >= 2 bit times after J: EVTOUT on the same cycle as before
         EVTOUT  2                   ; wake Lane 3 WAITEVT
         EVTOUT  2                   ; hold 1 cycle so Lane 3 READEVT captures mask=2
         WAITEVT 0, 4                ; wait until Lane 3 finishes DATA1 + releases bus Hi-Z

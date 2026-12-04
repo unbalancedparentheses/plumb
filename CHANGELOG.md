@@ -4,6 +4,28 @@
 
 ---
 
+## [Unreleased] — 2026-12-04 — Receive margin under jitter (firmware and tests only; `src/` unchanged)
+
+- **Stimulus generator** (`test/line_stim.py`): frames onto an input line with transmitter
+  frequency error, uniform and Gaussian per-edge jitter, duty-cycle distortion and glitches,
+  edges rounded up to the 20 ns sample grid (the timing checker's model).
+- **Sweep** (`test/test_jitter.py`, `make jitter-sweep`, `scripts/jitter_report.py`): random
+  frames back to back at the minimum legal gap into `uart_rx`, `manchester_rx`,
+  `eth_10baset_rx_bridge` and `usb_ls_rx`, in Lean lockstep, frame and bit errors over a
+  frequency error × jitter grid, 1,000 frames at the key points. Plots and tables in
+  `docs/jitter/`, discussion in `docs/JITTER.md`. A fast subset runs in `make test`.
+- **UART:** the measured zero-error region contains the checker's proved range
+  `P ∈ [23/3, 17/2]`; both corners pass 1,000 frames and 0.25 % beyond them fails.
+- **Fixed `manchester_rx`:** it re-armed 168 cycles after the start-of-frame edge, but
+  `manchester_tx` sends the next one after 156, so back-to-back frames were lost (102 of 1,000
+  right). Bit 7 is now sampled outside the loop and the receiver re-arms after 148.
+- **Fixed `usb_ls_rx`:** the 2-bit-time wait before an answer applied to every PID, so a host
+  packet 2 bit times after the previous EOP (the USB minimum) was misread (3 of 1,000 right).
+  The wait now sits in the two answering paths; the answer starts on the same cycle as before.
+- **Centred `usb_ls_rx`'s samples** (`SYNC_K_WAIT 247 → 251`): they were centred for a host 1 %
+  fast, and a host 1.5 % slow with the USB receiver jitter tolerance (tUJR1) lost 48 of 1,000
+  packets; now none at −1.5 .. +1.5 %.
+
 ## [Unreleased] — 2026-12-04 — Routed-netlist timing: STA, Fmax and timed gate-level simulation (`src/` unchanged)
 
 - **STA** (`scripts/sta_routed.tcl`, OpenSTA from OpenROAD, now in `flake.nix`): routed netlist +
