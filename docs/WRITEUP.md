@@ -114,7 +114,7 @@ means lockstep simulation against the Lean model plus an independent decoder (Se
 | I2C master, open drain, 100 kHz (400 kHz by changing two words) | 1 | 35 | Proved for every SCL rate; tested at both |
 | WS2812B LEDs, datasheet timing, frames of any length | 1 | 27 | Proved; tested |
 | Low-speed USB 1.1 HID keyboard (stretch goal) | 2 (RX + TX) | 37 + 64 | Tested; codec steps proved |
-| Ethernet TX at the 10BASE-T line rate (10 Mbit/s) through the hardware serializer | 1 | 39 | Tested (decoded from pin edges, FCS checked, opens in Wireshark); serializer RTL in `chip_refines` |
+| Ethernet TX at the 10BASE-T line rate (10 Mbit/s) through the hardware serializer | 1 | 39 | Whole frame proved on the RTL's pins (preamble, SFD, data, CRC-32 FCS, TP_IDL) given the bytes handed over in time; tested (decoded from pin edges, FCS checked, opens in Wireshark) |
 | Ethernet frames, Manchester at 1 Mbit/s in lane firmware, payload streamed from host | 2 (TX + FCS) | 52 + 49 | Tested; CRC-32 residue proved |
 | Manchester Ethernet RX at 1 Mbit/s with CRC check, bridged to another lane | 2 | 44 + 10 | Tested |
 | CAN 2.0A, open drain, 500 kbit/s, bit-stuffing, ACK slot read back | 1 | 61 | Tested |
@@ -272,7 +272,9 @@ the way firmware is written today.
 - **Loading.** Proved from power-on reset only for UART TX; the other programs start from a
   loaded chip. Asserting `rst_n` mid-run is not modelled.
 - **Other programs.** USB, CAN, 1-Wire, Manchester and the fault injector have no waveform
-  proofs; Ethernet has bit-timing proofs only. Only UART TX is composed all the way to the RTL's
+  proofs; the 10BASE-T serializer's whole frame is proved on the RTL's pins, under an explicit
+  hypothesis that the feeding lane hands each byte over in time (checked by simulation for the
+  shipped feeder). Only UART TX is composed all the way to the RTL's
   pins; SPI, UART RX and WS2812B stop at the chip model's pins. I2C is proved on one lane, but
   lane 0's output enables reach no pin (only lanes 2 and 3 drive `uio_oe`), so its open-drain
   lift needs lane 2 or 3.

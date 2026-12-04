@@ -1,5 +1,6 @@
 import Plumb.Proofs.RtlFirmware
 import Plumb.Proofs.EthTxPins
+import Plumb.Proofs.EthTxFrame
 
 /-!
 # The 10BASE-T serializer on the chip and the RTL (`Plumb.Proofs.RtlEthTx`)
@@ -21,6 +22,9 @@ serializer (`stepChipEth`) and, through the whole-chip refinement `chip_refines`
   the preamble, data or FCS, every RTL output pin routed from TX+ carries `~b` for `h1` cycles and
   then `b` for `h2` cycles (TX- the complement, `uio_oe` set), whatever the inputs; with the
   shipped `h1 = 3, h2 = 2` each bit is 5 cycles, 100 ns at 50 MHz.
+* **Whole frames on the pins** (`rtl_eth_frame`). Under the hand-over hypothesis `FrameHyp`, a
+  pin routed from TX+ carries preamble, SFD, the bytes handed over, the CRC-32 FCS and TP_IDL,
+  then goes back to the lanes (`frame_emission` lifted through `rtl_eth_drive`).
 -/
 
 namespace Plumb.Proofs.RtlEth
@@ -191,5 +195,102 @@ theorem rtl_eth_bit_10M (pre : List (BitVec 8 × BitVec 8)) (ins : Nat → BitVe
     (by rw [h1, h2]; simpa using hk) p hp
   simp only [h1, h2] at h
   exact h.1 hsel
+
+/-! ## Whole frames on the RTL's pins -/
+
+/-- **The RTL's TX pins from the serializer's fields.** If the serializer is enabled `t` cycles
+    after the prefix, then `k` cycles later: when the fields `F` (the serializer run on the inputs
+    the lanes present) are active, every pin routed from TX+ shows `lineF F` and every pin routed
+    from TX- its complement; when they are not, every pin shows the spec chip's (no serializer). -/
+theorem rtl_eth_drive (pre : List (BitVec 8 × BitVec 8)) (ins : Nat → BitVec 8 × BitVec 8)
+    (hrun : ∀ k, runMode (ins k).1) (t : Nat)
+    (hen : (unpackF (chipRunEth ins (specAfterEth pre) t).eth).en = true) (k p : Nat) (hp : p < 16) :
+    let F := runF (fun j => ethInOf (chipRun ins (specAfterEth pre).chip (j + t)))
+      (unpackF (chipRunEth ins (specAfterEth pre) t).eth) k
+    let ov := EthTx.ovLane (specAfterEth pre).eth
+    let sel := (selEntry (specRun {} pre).outSel64 p).toNat
+    let pin := BitVec.extractLsb' p 1 ((rtlOut ins (rtlAfterEth pre) (t + k)).bvs 8 "uio_out" ++
+        (rtlOut ins (rtlAfterEth pre) (t + k)).bvs 8 "uo_out")
+    (activeF F = true → (sel = 4 * ov.toNat → pin = lineF F) ∧ (sel = 4 * ov.toNat + 1 → pin = ~~~lineF F)) ∧
+    (activeF F = false → pin = BitVec.extractLsb' p 1 (pinsOut (chipRun ins (specRun {} pre) (t + k)))) := by
+  intro F ov sel pin
+  have hcfg_t := chipRunEth_cfg ins hrun (specAfterEth pre) t
+  have hen0 : (unpackF (specAfterEth pre).eth).en = true := by
+    have := hen; simp only [EthF.en, hcfg_t] at this; exact this
+  have hF : unpackF (chipRunEth ins (specAfterEth pre) (t + k)).eth = F := by
+    rw [chipRunEth_eth ins hrun _ hen0, EthTx.runF_add, ← chipRunEth_eth ins hrun _ hen0]
+  have hov : EthTx.ovLane (chipRunEth ins (specAfterEth pre) (t + k)).eth = ov := by
+    show EthTx.ovLane _ = EthTx.ovLane _
+    rw [ovLane_cfg, ovLane_cfg, chipRunEth_cfg ins hrun]
+  obtain ⟨q1, -⟩ := rtl_pin_eth pre ins hrun (t + k) p hp
+  have hl : ethTxLine (chipRunEth ins (specAfterEth pre) (t + k)).eth = lineF F := by
+    rw [ethTxLine_eq, hF]
+  have ha : ethTxActive (chipRunEth ins (specAfterEth pre) (t + k)).eth = activeF F := by
+    rw [ethTxActive_eq, hF]
+  refine ⟨fun hact => ⟨fun hs0 => ?_, fun hs1 => ?_⟩, fun hact => ?_⟩
+  · have owns : ethOwns (chipRunEth ins (specAfterEth pre) (t + k)).eth
+        (selEntry (specRun {} pre).outSel64 p) = true := by
+      simp only [ethOwns, ha, hact, hov, sel] at hs0 ⊢
+      rw [hs0]; simp
+    rw [owns] at q1
+    simp only [↓reduceIte] at q1
+    rw [show (selEntry (specRun {} pre).outSel64 p).toNat % 4 = 0 by
+      show sel % 4 = 0; omega, ethTxPair_bit0, hl] at q1
+    exact q1
+  · have owns : ethOwns (chipRunEth ins (specAfterEth pre) (t + k)).eth
+        (selEntry (specRun {} pre).outSel64 p) = true := by
+      simp only [ethOwns, ha, hact, hov, sel] at hs1 ⊢
+      rw [hs1]; simp; omega
+    rw [owns] at q1
+    simp only [↓reduceIte] at q1
+    rw [show (selEntry (specRun {} pre).outSel64 p).toNat % 4 = 1 by
+      show sel % 4 = 1; omega, ethTxPair_bit1, hl] at q1
+    exact q1
+  · have owns : ethOwns (chipRunEth ins (specAfterEth pre) (t + k)).eth
+        (selEntry (specRun {} pre).outSel64 p) = false := by
+      simp [ethOwns, ha, hact]
+    rw [owns] at q1
+    simpa using q1
+
+/-- **A whole 10BASE-T frame on the RTL's pins.** Suppose `t` run-mode cycles after the prefix
+    the serializer's fields `f` and the inputs the lanes present from then on (`g`) satisfy the
+    hand-over hypothesis `FrameHyp g f bs`: the block is idle and empty, enabled with the FCS on,
+    the source lanes hand over `bs[0]` on cycle `t` and each next byte in time. Write `B = h1 + h2`
+    and `N = 12 + |bs|`. Then on every physical pin `p` routed from TX+ (logical output
+    `4·ovLane`); a pin routed from TX- carries the complement on the same cycles:
+    * on cycles `t`, `t + 1` the pin is the spec chip's (no serializer);
+    * frame byte `q < N` of `frameBytes bs` (7×`0x55`, `0xD5`, `bs`, the four bytes of
+      `crc32 bs`), bit `i` LSB first, is on the pin from cycle `t + 2 + q·8·B + i·B`: `~b` for
+      `h1` cycles, then `b` for `h2` cycles;
+    * then the pin is high for `3·h1 + 2·h2` cycles (TP_IDL);
+    * then it is the spec chip's pin again. -/
+theorem rtl_eth_frame (pre : List (BitVec 8 × BitVec 8)) (ins : Nat → BitVec 8 × BitVec 8)
+    (hrun : ∀ k, runMode (ins k).1) (t : Nat) (bs : List (BitVec 8))
+    (h : FrameHyp (fun j => ethInOf (chipRun ins (specAfterEth pre).chip (j + t)))
+      (unpackF (chipRunEth ins (specAfterEth pre) t).eth) bs)
+    (p : Nat) (hp : p < 16) :
+    let f := unpackF (chipRunEth ins (specAfterEth pre) t).eth
+    let ov := EthTx.ovLane (specAfterEth pre).eth
+    let sel := (selEntry (specRun {} pre).outSel64 p).toNat
+    let pin := fun c => BitVec.extractLsb' p 1 ((rtlOut ins (rtlAfterEth pre) (t + c)).bvs 8 "uio_out" ++
+        (rtlOut ins (rtlAfterEth pre) (t + c)).bvs 8 "uo_out")
+    let lanes := fun c => BitVec.extractLsb' p 1 (pinsOut (chipRun ins (specRun {} pre) (t + c)))
+    sel = 4 * ov.toNat →
+    (∀ c, c < 2 → pin c = lanes c) ∧
+    (∀ q, q < (frameBytes bs).length → ∀ i, i < 8 → ∀ k, k < Bc f.cfg →
+      pin (Tq f.cfg q + i * Bc f.cfg + k) =
+        lvl f.cfg (BitVec.extractLsb' i 1 ((frameBytes bs).getD q 0#8)) k) ∧
+    (∀ k, k < idlLen f.cfg → pin (Tq f.cfg (frameBytes bs).length + k) = 1#1) ∧
+    pin (Tq f.cfg (frameBytes bs).length + idlLen f.cfg) =
+      lanes (Tq f.cfg (frameBytes bs).length + idlLen f.cfg) := by
+  intro f ov sel pin lanes hsel
+  have hen : f.en = true := by simpa [EthF.en] using h.en
+  obtain ⟨e0, e1, e2, e3⟩ := frame_emission _ _ bs h
+  have D := fun c => rtl_eth_drive pre ins hrun t hen c p hp
+  refine ⟨fun c hc => (D c).2 (e0 c hc), fun q hq i hi k hk => ?_, fun k hk => ?_, (D _).2 e3⟩
+  · obtain ⟨l, a⟩ := e1 q hq i hi k hk
+    exact (((D (Tq f.cfg q + i * Bc f.cfg + k)).1 a).1 hsel).trans l
+  · obtain ⟨l, a⟩ := e2 k hk
+    exact (((D (Tq f.cfg (frameBytes bs).length + k)).1 a).1 hsel).trans l
 
 end Plumb.Proofs.RtlEth

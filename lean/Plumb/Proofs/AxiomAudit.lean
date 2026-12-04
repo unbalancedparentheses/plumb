@@ -152,6 +152,15 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.RtlEth.rtl_pin_free
 #print axioms Plumb.Proofs.RtlEth.rtl_eth_bit_cell
 #print axioms Plumb.Proofs.RtlEth.rtl_eth_bit_10M
+-- 10BASE-T whole-frame emission (EthTxFrame, RtlEthTx)
+#print axioms Plumb.Proofs.EthTx.crc32_check
+#print axioms Plumb.Proofs.EthTx.ethCrcStep_eq_crcStep32
+#print axioms Plumb.Proofs.EthTx.byte_run
+#print axioms Plumb.Proofs.EthTx.idl_all
+#print axioms Plumb.Proofs.EthTx.frame_emission
+#print axioms Plumb.Proofs.EthTx.SchedHyp.frame
+#print axioms Plumb.Proofs.RtlEth.rtl_eth_drive
+#print axioms Plumb.Proofs.RtlEth.rtl_eth_frame
 #print axioms Plumb.Proofs.RtlFirmware.rtl_uo_lane0_bit
 #print axioms Plumb.Proofs.Chip.chip_refines
 #print axioms Plumb.Proofs.Chip.chip_outputs_refine
