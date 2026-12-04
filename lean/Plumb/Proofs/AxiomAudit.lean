@@ -125,6 +125,8 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.RtlFirmware.rtl_uartTx_frame
 -- From power-on reset: host SPI load stream, boot, then the UART frame on the RTL pin
 #print axioms Plumb.Proofs.BootToPins.frame_step
+#print axioms Plumb.Proofs.BootToPins.load_program
+#print axioms Plumb.Proofs.BootToPins.rtl_load_program
 #print axioms Plumb.Proofs.BootToPins.uartTx_load
 #print axioms Plumb.Proofs.BootToPins.chip_uartTx_boot
 #print axioms Plumb.Proofs.BootToPins.chip_uartTx_from_reset

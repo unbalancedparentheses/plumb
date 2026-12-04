@@ -1,4 +1,4 @@
-.PHONY: all lean emit sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat formal synth-ihp verify-playground submission-check fpga-ulx3s fpga-tn20k clean
+.PHONY: mutants all lean emit sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat formal synth-ihp verify-playground submission-check fpga-ulx3s fpga-tn20k clean
 
 all: lean emit sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k yosys-sat gate-sim formal
 
@@ -37,6 +37,13 @@ test-icarus:
 
 fuzz-100k:
 	./test/run_fuzz_100k.sh 100000
+
+# Mutation testing: plant one bug at a time in src/*.sv and run the cocotb suite.
+# MUTANTS=N sets the sample size, JOBS the parallelism; results in build/mutants/.
+MUTANTS ?= 100
+JOBS ?= 8
+mutants: lean
+	python3 scripts/mutants.py run -n $(MUTANTS) -j $(JOBS)
 
 waveforms:
 	python3 scripts/render_waveforms.py

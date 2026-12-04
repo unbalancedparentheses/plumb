@@ -2,7 +2,7 @@
 
 **Target:** Jane Street Protocol Emulator ASIC Competition  
 **Deadline:** January 18, 2027 (winners announced early February 2027; March 2027 IHP CMOS5L shuttle; silicon expected ~Q1 2028)  
-**Last updated:** December 2, 2026
+**Last updated:** December 4, 2026
 
 ---
 
@@ -185,9 +185,40 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 
 ### Open problems
 1. **Real USB enumeration** is not implemented (addressing, descriptors, DATA0/DATA1). Plan: Plumb handles the wire, the Pico supplies descriptors through the FIFO.
-2. **Loading proved only for UART TX;** other programs start from a loaded chip. 16 of 21 programs (USB, Ethernet, CAN, 1-Wire, Manchester, MitM) are tested but not proved.
+2. **From loading to protocol behavior.** The generic SPI loading theorem in `BootToPins.lean` covers any sequence of 0–64 instruction words on any lane. From reset the selected memory matches the firmware ROM, including its zero-filled tail. A shorter reload preserves the old words beyond the new program. UART TX has the complete reset-to-pin waveform proof. Each additional protocol still needs its own boot, input, routing and waveform argument.
+3. **Lane symmetry and I2C.** Prove which lane renamings preserve execution when programs, FIFOs, host lane selections and pin routes move together. The event bus combines lanes by OR, while simultaneous codec requests have fixed lane priority. Start with codec-free I2C, route SDA and SCL to two bidirectional pads, and prove the shipped waveform on both `uio_out` and `uio_oe` and relate the ACK readback to the sampled SDA input.
+
+### Match and beat the field (Dec 4)
+A survey of 117 public entries (Escapement, MarcosAsh, soundgod10, mrnathanhumphrey, Wirelingo are the strongest) found that only Plumb proves what its protocols do, on the RTL itself. Everything the others have, we either match or answer with a Lean proof about the RTL. "Proved" below always means a Lean theorem that reaches the RTL through `ChipRefinement`.
+
+| They have | Who | Plumb's answer | Chip change |
+| --- | --- | --- | --- |
+| "No pin edge is ever late, whatever program runs" | Escapement | **Lane timing isolation for every program:** a lane's pc, pins and timing depend only on its own program, its routed inputs, its events and its host data, never on another lane's program; plus the exact-cycle theorem `∑(1 + d)` for every straight-line block. Pin edges are not merely on time, they are at cycles we can compute | No |
+| The chip refuses firmware whose timing it can't certify; a timing bug is an assembler error | MarcosAsh | **Verified timing checker** (`Plumb.Timing`): a Lean function from program and contract to a verdict, proved sound once for every program. Contracts state input assumptions too (transmitter rate, jitter), so it catches what deadline checkers cannot, such as the UART RX back-to-back bug. Wired into the assembler. Per-program proofs become `by decide` | No (host-side, not on-chip) |
+| Routed netlist proved equal to the RTL | Escapement, MarcosAsh, Wirelingo | Yosys equivalence between `src/` and the routed netlist of the Tiny Tapeout CI run (`layout-cb02e83`), not only the synthesized one | No |
+| Every check shown to fail on a broken design; planted-bug campaigns | mrnathanhumphrey, Wirelingo | `make mutants`; survivors become tests | No |
+| Held-out protocols drawn by public random beacon, sealed in advance | MarcosAsh, Escapement, soundgod10, Wirelingo | Blind trial: rules and candidate list hashed and committed before a drand round picks the protocols; fresh agents with no history write the firmware from the docs; checkers withheld; every result published | No |
+| 44 to 90 protocol programs | soundgod10, Escapement | Census against sigrok's decoder list, written by agents, each run on RTL and gate level, each decoded by sigrok | No |
+| sigrok decodes the chip's pins | soundgod10, Wirelingo | sigrok-cli decodes the waveforms of every protocol test, with a negative control | No |
+| Timed gate-level simulation (slow-corner SDF) | Wirelingo | Item 3 above | No |
+| Clock recovery at ±5% | mrnathanhumphrey | UART RX tolerance, proved (item 4) | No |
+| Verification page generated from CI | soundgod10 | Evidence page on GitHub Pages built from CI results | No |
+| One-command replay for judges | Wirelingo | `make replay` of one headline result | No |
+| 10BASE-T at line rate | soundgod10, MarcosAsh, Escapement, Wirelingo | Needs a hardware serializer. **Decision before the RTL freeze** | Yes |
+| USB device that enumerates | soundgod10; Wirelingo on FPGA | Pico supplies descriptors (Open problem 1) | No |
+| FPGA bench against real devices | Escapement, MarcosAsh, Wirelingo | Tang Nano 20K bring-up | No |
+
+**LambdaHDL improvements that none of them can match** (they use SystemVerilog or Hardcaml with SymbiYosys, whose results are tool verdicts, not theorems):
+1. **Dependency analysis with a soundness proof:** a verified function over the circuit graph that says which inputs each output and register can depend on. For Plumb it gives lane isolation at the RTL level structurally, and it is reusable for any LambdaHDL design.
+2. **Push-button induction inside Lean:** a tactic that proves an invariant of a LambdaHDL circuit by checking the reset state and one step with `bv_decide` (SAT, with the LRAT certificate checked by Lean's kernel). This does what SymbiYosys k-induction does, but the result is a Lean theorem that composes with the refinement proof, and it can quantify over the program memory like Escapement does.
+3. **Verified rewrites** (Codex's mux tree): equivalence-proved alternative implementations the emitter can choose between for area or delay.
 
 ### In progress
+- **Evidence that the tests and docs are strong enough** (Dec 4). None of these changes the chip; ideas taken from reviewing a competing entry (`josusanmartin/wirelingo`), which has them and lacks RTL-level proofs:
+  1. **Mutation testing** (`make mutants`): plant one bug at a time in `src/*.sv` (and later in firmware and the assembler), run the cocotb suite on Verilator, and report which bugs no test catches. Each survivor becomes a new test or a documented reason it cannot be caught. Reported as killed/total in the write-up.
+  2. **Blind protocol test**: write a spec for a protocol Plumb has never run, keep the checker out of the repo the implementer sees, and have a fresh agent (no conversation history) write the firmware from `docs/ISA.md`, the assembler and the simulator alone. Record the time taken, every gap it hit in the docs, and the hidden checker's result on RTL and gate level. Gaps found go into the docs.
+  3. **Timed gate-level simulation**: run the protocol tests on the routed netlist with slow-corner SDF delays, and report the worst pin-timing error per protocol (today's gate-level tests use no delays).
+  4. **UART RX clock tolerance** (found Dec 4): with frames sent back to back, the shipped `uart_rx` loses the second byte if the transmitter is even 1.3% fast (it is ready for the next start edge only at cycle 80, the end of the nominal frame; `uartRx_frame` assumes the line is high on cycles 78 and 79). Measured on the Lean model at four start phases: received at 8.0–8.5 clocks per bit, lost at 7.9. Sampling bit 7 outside the loop (9 words) widens this to 7.7–8.5 (3.9% fast to 5.9% slow) and publishes at cycle 69 instead of 77. To do: ship it, re-prove the three UART RX theorems, add a back-to-back test at ±3%, then prove the tolerance range itself (every start phase, every byte pair) in Lean. Afterwards, the same timing contract for the other receivers, and a composition rule (TX contract meets RX contract) starting with UART TX → UART RX.
 
 ### Next steps
 
@@ -195,11 +226,16 @@ Everything beyond that floor (USB proofs, Concrete compiler backend, 4 lanes vs.
 | --- | --- | --- | --- |
 | Federico | Buy the Barcelona hardware list; report the arrival date in Buenos Aires | — | This week |
 | Federico | Merge `proofs/close-gaps` into `main` (pull request open; the public README on `main` is still the old one) | No | Today |
-| Claude | I2C on lane 2 or 3 to the pins; boot proofs for the other programs; decide what to do about `uo_out[0]` being low for one cycle at lane start (put UART TX on a `uio` pin with output enable, or document it for the demo) | No | Days |
+| Claude | Apply the generic loading proof to a second reset-to-pin protocol, then use the lane symmetry result to lift I2C to the bidirectional pads. Decide how to handle the one-cycle UART TX startup low for the demo. | No | Days |
 | Claude + team | **New protocol after tapeout: SWD.** A Plumb SWD host (line reset, dormant-to-SWD wake-up and `TARGETSEL` for the RP2040/RP2350's multidrop SWD, request/turnaround/ACK/parity), proved in Lean, reading the `DPIDR` of a real Pico; stretch: write its RAM or flash it. Long sequences (the 128-bit selection alert) are streamed from the host through the FIFO. Video: new program, proof checks, load, works on hardware; the write-up records how long it took. Fallback: PS/2 | Partly (a Pico as target) | ~1 week |
 | Claude | USB enumeration with the Pico supplying descriptors | Partly | 1–2 weeks, risky |
 | Team | Bring-up on Tang Nano 20K: check header pins, USB electrical, SWD to a Pico | Yes | ~1 week |
 | Team | Record demo video | Yes | 2–3 days |
+| Claude | Mutation testing: `make mutants` over `src/*.sv`, survivors fixed or explained, count in the write-up | No | 2–3 days |
+| Claude | UART RX: ship the 9-word receiver, re-prove, back-to-back test at ±3%, then a Lean theorem for the tolerance range | No | 2–3 days |
+| Claude | Blind protocol test with a hidden checker; doc gaps it finds fixed | No | 2–3 days |
+| Claude | Slow-corner SDF gate-level simulation of the shipped protocols; worst timing error per protocol | No | 2–3 days |
+| Claude | Write-up: a per-protocol table of evidence level (proved / tested on RTL / gate level / timed gate level / FPGA), and a one-command replay of one headline result for judges | No | 1 day |
 | Team | Final write-up pass, make the repo public, submit | No | By Jan 18 |
 
 **Schedule:** if the hardware is in Buenos Aires by about Dec 20, bring-up fits in late December and the video in early January. If it arrives later than early January, drop USB enumeration, show USB packets decoded on the logic analyzer instead, and put the time into SWD and the video.
