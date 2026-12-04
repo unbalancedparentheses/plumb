@@ -1,9 +1,9 @@
-.PHONY: sigrok-check mutants all lean emit sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat formal synth-ihp verify-playground submission-check fpga-ulx3s fpga-tn20k clean
+.PHONY: sigrok-check mutants all lean emit sync-src smoke verify-asm timing-check check-sorry test test-icarus fuzz-100k waveforms gate-sim yosys-sat formal synth-ihp verify-playground submission-check fpga-ulx3s fpga-tn20k clean
 
-all: lean emit sync-src smoke verify-asm check-sorry test test-icarus fuzz-100k yosys-sat gate-sim formal
+all: lean emit sync-src smoke verify-asm timing-check check-sorry test test-icarus fuzz-100k yosys-sat gate-sim formal
 
 lean:
-	lake build Plumb plumb-emit plumb-golden plumb-smoke plumb-firmware
+	lake build Plumb plumb-emit plumb-golden plumb-smoke plumb-firmware plumb-timing
 
 emit: lean
 	lake exe plumb-emit
@@ -16,8 +16,14 @@ smoke:
 	lake exe plumb-smoke
 
 verify-asm:
-	lake build plumb-firmware
+	lake build plumb-firmware plumb-timing
 	python3 scripts/verify_asm_match.py
+
+# Verified timing checker (lean/Plumb/Timing/) on the contracts in firmware/timing/contracts.json.
+# A violated contract is an error; known bugs are listed there as expected failures.
+timing-check:
+	lake build plumb-timing
+	python3 scripts/timing_check.py
 
 check-sorry:
 	@mkdir -p build

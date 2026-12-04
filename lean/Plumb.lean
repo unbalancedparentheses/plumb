@@ -28,3 +28,11 @@ import Plumb.Proofs.StretchProofs
 import Plumb.Proofs.ExactTiming
 import Plumb.Proofs.LaneIsolation
 import Plumb.Proofs.RtlLaneIsolation
+import Plumb.Timing.Abstract
+import Plumb.Timing.Arith
+import Plumb.Timing.Check
+import Plumb.Timing.Fixtures
+import Plumb.Timing.RxSound
+import Plumb.Timing.TxSound
+import Plumb.Timing.Results
+import Plumb.Timing.Chip

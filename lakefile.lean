@@ -24,6 +24,10 @@ lean_exe «plumb-firmware» where
   srcDir := "lean"
   root := `Plumb.FirmwareMain
 
+lean_exe «plumb-timing» where
+  srcDir := "lean"
+  root := `Plumb.TimingMain
+
 lean_exe «plumb-smoke» where
   srcDir := "lean"
   root := `Plumb.SmokeMain

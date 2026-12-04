@@ -134,6 +134,47 @@ every lane but feeds none.
   data-dependent), `JMP`/`DJNZ` (control flow) and the waiting instructions (`WAITPIN`, and
   `WAITEVT` mode 0 waiting on other lanes).
 
+### 1.2 Verified timing checker (`lean/Plumb/Timing/`, `make timing-check`)
+
+The `ShippedFirmware` theorems are proved per program by stepping the lane model (`uartRx_frame` takes one `lane_step` per cycle of the frame). The timing checker replaces that, for timing contracts, by a function proved sound once for every program: a program's contract is established by running the checker, in the kernel (`decide +kernel`, no `native_decide`) for theorems, or compiled (`lake exe plumb-timing`) for the build.
+
+**What it computes.** `Plumb.Timing.Abstract.seg` runs one lane's program on an abstract state, cycle by cycle: `pc` and `delay` exact; registers, carry, output pins and enables either a constant, a piece of the byte read by the triggering `HOST_RX`, or unknown; inputs never known. It follows straight-line code, delays, `DJNZ` counted loops and jumps on known values, starting at the release of a wait (or a `HOST_RX` that finds a byte), and stops at the next wait or back at the loop head. Anything it cannot analyse makes it return `none` (`ALU`, `ADDI`, `WAITEVT`, `CODEC`, `HOST_IO` sub 3, a branch or `WAITR` on an unknown value, a wait in the middle of a segment): it rejects; it never approximates.
+
+**Contracts** (`Plumb.Timing.Check`):
+- *Receiver* (`RxContract`, `checkRx`): frames of START + `nData` data bits + `nStop` STOP cells on `pin`, from a transmitter whose bit period `P` is any rational in `[pLo, pHi]`, any start phase, frames back to back. The program must have the shape `WAITPIN_FALL pin` (head) → code → `WAITPIN_HI pin` → code → head. The checker computes the sample cycles `τ_k`, the cycle `W` of the `WAITPIN_HI`, and the `L` cycles from its release back to the head, and requires `(k+1)·pHi ≤ τ_k`, `τ_k + 1 ≤ (k+2)·pLo` (sample `k` inside data cell `k+1`), `nData·pHi ≤ W`, `W + L ≤ F·pLo` and `L ≤ nStop·pLo` (back at the head before the next START can be detected; `F = 1 + nData + nStop`). These are input-timing assumptions as well as deadlines: a deadline-only check would pass the old 8-word `uart_rx` that lost back-to-back frames.
+- *Transmitter* (`TxContract`, `checkTx`): from the loop head (a `HOST_RX`) with a byte in the FIFO, the pin must be exactly a UART frame of `bitLen` cycles per bit on every cycle (START edge at the computed `t0`, each later edge `bitLen` cycles after the previous one), driven throughout, with STOP held at least `nStop·bitLen` cycles before the lane is back at the head.
+
+**Soundness, for all programs.**
+
+| Theorem | Statement |
+| --- | --- |
+| `Abstract.astep_sound`, `Abstract.seg_sound` | For every program, if the abstract run succeeds, its `τ`-th abstract state describes `runF rom inp s τ` for every concrete state the start describes and every input (`FirstOk`: the first instruction's wait releases / `HOST_RX` finds the byte). |
+| `RxSound.checkRx_sound` | `checkRx rom c = true` → for every `P = a/b ∈ [pLo, pHi]`, phase `u/v ∈ [0,1)`, data, lane state at the head (`RxReady`: head, `delay = 0`, line seen high), and input whose line pin carries the frame (`frameBit` of `cellOf a b u v d`) up to cycle `D`, the first cycle of the next frame's START cell: sample `k` is an `INBIT` on the pin issued at the checker's cycle and the carry after it is data bit `k`; and `RxReady` holds again at `D`. `analyzeRx_sound` also proves the samples are the only `INBIT`s on the pin before `W`. |
+| `RxSound.rx_idle_step` | At the head with the line high, the lane stays at the head, armed; with `checkRx_sound` this chains frames back to back or with any idle gap. |
+| `TxSound.checkTx_sound` | `checkTx rom c = true` → from `TxReady` with byte `b` at the FIFO head, `getBit4 outPin pin = txWave c b t0 τ` and the pin is driven on every cycle `τ ≤ T`, and `TxReady` holds at `T ≥ t0 + F·bitLen`, where `(t0, T) = analyzeTx rom c`. Every other input arbitrary. |
+| `Chip.chip_checkRx_sound`, `Chip.rtl_checkRx_ready` | The receiver theorem for lane 0 of `chipRun` (via `chip_lane0_eq_runF`, line = `ui_in[pin]` through the identity input crossbar) and for the `PlumbCore` design's `lane0_st` register (via `Rel` / `rtl_lane0_eq`). |
+| `Chip.chip_checkTx_sound`, `Chip.rtl_checkTx_sound` | The transmitter theorem on the chip's `uo_out[pin]` and on the `PlumbCore` design's `uo_out` port (via `chip_uo_eq_runF`, `rtl_uo_eq`; FIFO 0 head = byte). |
+
+**Results by reflection** (`Plumb.Timing.Results`, each a `decide +kernel` evaluation of the checker plus the soundness theorem):
+
+| Program | Result |
+| --- | --- |
+| `uart_rx.pasm` (shipped, `uartRx`) | Loop 7 times, bit 7 sampled by `INBIT r0, 0, 0, 0, 0`: samples at `12 + 8k`, `WAITPIN_HI` at +71, head 2 cycles after it releases (`uartRx_schedule`). Passes for `P ∈ [23/3, 17/2] ≈ [7.67, 8.5]`, back to back (`uartRx_ok`, `uartRx_b2b_by_checker`); the range is tight for the checker (`uartRx_tight`: bit 7 at +68 needs `69/9 ≤ P ≤ 68/8`), matching the 7.7..8.5 measured on the golden model. On the counterexample input below it is at its head, armed, on cycle 79 (`uartRx_catches_next_start`). |
+| `uartRx8` / `firmware/timing/uart_rx_8word_old.pasm` (historical fixture: the receiver shipped before the back-to-back fix) | Samples at `12 + 8k`, `WAITPIN_HI` at +78 (`uartRx8_schedule`). Passes for `P ∈ [8, 8.5]` (`uartRx8_ok_8_85`, `uartRx8_back_to_back_slow`). **Fails for every range reaching below 8 cycles per bit** (`uartRx8_fails_any_fast`): back at the head at +80, but with `P = 7.9` the next START edge can be detected at +79. `uartRx8_misses_next_start` shows it on the lane model, not just as a checker verdict: `P = 7.9`, phase 0.9, two `0x55` frames back to back; on cycle 79 (the second START) the lane is not at its head, and on cycle 80 it is but the line is already low, so the edge is lost. |
+| `uart_tx.pasm` (shipped) | START at +4, every edge 8 cycles later, back at the head at +85 (`uartTx_schedule`, `uartTx_ok`). `uartTx_frame_by_checker` re-derives the waveform part of `uartTx_frame` from the checker with no symbolic stepping (and without `bv_decide`). |
+
+`make timing-check` (`scripts/timing_check.py`) assembles each program in `firmware/timing/contracts.json`, runs `plumb-timing` on it and prints the checker's diagnostic, e.g. for the old 8-word receiver with `plo=7.9`: `FAIL back-to-back: the lane is back at its wait head at +80 (WAITPIN_HI at +78 releasing at once, then 2 cycles), but the next frame's START edge can be detected as early as cycle +79 (F·Plo = 10·7.900 = 79.000, start phase near 1); needs P ≥ 8`, plus the exact range the schedule passes (`[8, 17/2]`). A violated contract is an error; the old receiver's fast-transmitter contract is listed as an expected failure (the regression example), which becomes an error if it starts passing. `make verify-asm` checks every `.pasm` in `firmware/timing/` is word for word its Lean definition in `Plumb.Timing.Fixtures` (`lake exe plumb-timing fixtures`), and that neither side is missing, just as it does for the shipped programs.
+
+**Axioms.** The lane-level theorems (`astep_sound`, `seg_sound`, `checkRx_sound`, `checkTx_sound`) and every result above depend only on `propext`, `Classical.choice`, `Quot.sound` (`make check-sorry`). The chip and RTL corollaries also inherit the `bv_decide` axioms of the existing chip refinement they compose with (`chip_lane0_eq_runF`, `chipLane0In_pin`, `chipOutputs_uo_lane0`, `Chip.Rel`), like every other `chip_`/`rtl_` theorem.
+
+**Limits (v0).**
+- Time is rational, not real: `P` and the phase range over rationals `a/b`, `u/v` (dense, but the theorems do not mention reals). The line is an ideal digital signal sampled at clock edges: no glitches, noise or synchroniser latency, and `P` is constant within a frame.
+- Receiver shape only: the head must be `WAITPIN_FALL` on the line pin and the program must re-synchronise with one `WAITPIN_HI` on the same pin before returning. A receiver that returns to the head without it, or waits on anything else, is rejected, not analysed.
+- The receiver theorem is about timing: each sample reads its data bit into the carry. It does not prove the byte assembled in the register or published by `HOST_TX` (that is `uartRx_frame`, per program), nor when it is published.
+- The transmitter contract is UART-shaped, LSB first; data shifted out MSB first (`OUTBIT` with `msb = 1`) is unknown to the abstraction, so such programs are rejected. The no-byte polling path is not analysed (`uartTx_idle` covers the shipped one).
+- Chip/RTL corollaries are for lane 0 with the identity crossbar, because `chip_lane0_eq_runF` exists only for lane 0.
+- `make timing-check` runs the compiled checker (trusting the Lean compiler); the theorems in `Results` are checked by the kernel. The diagnostic text is computed alongside the verdict and is not itself proved.
+
 ---
 
 ## 2. Lockstep simulation (18 cocotb tests: Verilator, Icarus, gate level, post-layout)
