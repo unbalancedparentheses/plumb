@@ -168,6 +168,20 @@ CHECKS += [
            r"READ:  0141 PHYAD: 01 REGAD: 02$"], "mdio", 20, annotations="mdio=decode:frame-error",
           forbid=[r"(?i)error|invalid|short|illegal"],
           note="MDC 2.5 MHz (20 cycles), 32-bit preamble, PHY drives read data 300 ns after MDC rises"),
+    Check("NES console reads a standard controller (CD4021 modelled)", "test_census_nes_gamepad",
+          {"clk": sig("uio1"), "miso": sig("uio2")}, "spi:clk=p.clk:miso=p.miso:cpol=1:cpha=0,nes_gamepad",
+          [r"^nes_gamepad-1: A \+ Start$", r"^nes_gamepad-1: North \+ West$",
+           r"^nes_gamepad-1: No button is pressed$"], "miso", 600, annotations="nes_gamepad",
+          forbid=[r"(?i)not connected"], note="LATCH 12 us, CLK 6 us low / 6 us high, 8 pulses"),
+    Check("TLC5620 DAC: four register writes, then LDAC", "test_census_tlc5620",
+          {"clk": sig("uio0"), "data": sig("uio1"), "load": sig("uio2"), "ldac": sig("uio3")},
+          "tlc5620:clk=p.clk:data=p.data:load=p.load:ldac=p.ldac",
+          [r"DAC value: 128$", r"Setting DACA register value to 1.65V", r"DAC value: 64$",
+           r"Setting DACB register value to 1.65V", r"DAC value: 255$", r"Setting DACC register value to 3.29V",
+           r"DAC value: 1$", r"Setting DACD register value to 0.03V",
+           r"Updating voltages: DACA=1.65V DACB=1.65V DACC=3.29V DACD=0.03V"], "data", 50,
+          annotations="tlc5620=value:reg-write:voltage-update:voltage-update-all:invalid-cmd",
+          forbid=[r"(?i)too short|invalid"], note="CLK 1 MHz (50 cycles), LOAD and LDAC pulses 500 ns"),
 ]
 
 
