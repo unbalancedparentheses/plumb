@@ -305,6 +305,27 @@ CHECKS += [
           note="CLK 125 cycles = 400 kHz; card modelled; stretches where the host reads a byte joined"),
 ]
 
+CHECKS += [
+    Check("Oregon Scientific v3 OOK, THWR800 temperature message", "test_census_oregon",
+          {"d": sig("uo0")}, "ook:data=p.d,ook_oregon",
+          [r"^ook_oregon-1: Oregon v3 Preamble$", r"^ook_oregon-1: SensorID: c844$", r"^ook_oregon-1: Ch: 1$",
+           r"^ook_oregon-1: THWR800 - Temp$", r"^ook_oregon-1: \+21\.7℃$",
+           r"^ook_oregon-1: Checksum OK Calc 37 Rx 37"], "d", 48828,
+          forbid=[r"(?i)error|not oregon|too short"], corrupt_offset=0,
+          note="Manchester 1024 bit/s (48,828-cycle cells), 24-bit preamble, v3 checksum by the host"),
+]
+
+CHECKS += [
+    Check("cJTAG (IEEE 1149.7): escape, activation, OScan1 IDCODE read", "test_census_cjtag",
+          {"tckc": sig("uio0"), "tmsc": sig("uio1")}, "cjtag:tckc=p.tckc:tmsc=p.tmsc",
+          [r"^cjtag-1: CJTAG_OAC$", r"^cjtag-1: CJTAG_EC$", r"^cjtag-1: CJTAG_CP$", r"^cjtag-1: OSCAN1$",
+           r"^cjtag-1: DR TDI: 1{32} \(0xffffffff\), 32 bits$",
+           r"^cjtag-1: DR TDO: 00011110010110100001101100110111 \(0x1e5a1b37\), 32 bits$",
+           r"^cjtag-1: UPDATE-DR$"], "tmsc", 10, join=True,
+          note="TCKC 10 cycles = 5 MHz, 3 TCKC per TCK in OScan1; target modelled; TCKC stopped low "
+               "where the host reads a byte (joined)"),
+]
+
 
 def run_segments(rows: List[Row]) -> List[List[Row]]:
     segs, cur = [], []
