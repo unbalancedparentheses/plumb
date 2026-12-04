@@ -170,6 +170,14 @@ CHECKS += [
     Check("ISO 14443A modified Miller, reader to card (REQA, 93 20)", "test_census_miller", {"d": sig("uo0")},
           "miller", [r"^miller-1: 0011 0010 0 ?$", r"^miller-1: 0110 0100 1100 0001 0000 ?$"], "d", 472,
           forbid=WARN + [r"ERROR"], note="106 kbit/s: bit 472 cycles = 9.44 us, pause 2.5 us"),
+    Check("PT2262 remote encoder, word 01f0ff1001f1", "test_census_rc_encode", {"d": sig("uo0")}, "rc_encode",
+          [r"^rc_encode-1: 0$", r"^rc_encode-1: 1$", r"^rc_encode-1: f$", r"^rc_encode-1: 0$", r"^rc_encode-1: f$", r"^rc_encode-1: f$", r"^rc_encode-1: 1$", r"^rc_encode-1: 0$", r"^rc_encode-1: 0$", r"^rc_encode-1: 1$", r"^rc_encode-1: f$", r"^rc_encode-1: 1$",
+           r"Sync"], "d", 2510, forbid=WARN + [r": U$"],
+          note="alpha 50.2 us: short pulse 4 alpha, long 12 alpha, sync 4 + 124 alpha"),
+    Check("S/PDIF transmitter, 6 stereo frames", "test_census_spdif", {"d": sig("uo0")}, "spdif",
+          [r"Audio 0xabcd00$", r"Audio 0x134500$", r"Audio 0x9cbe00$", r"Audio 0x145600$", r"Audio 0x8daf00$", r"Audio 0x156700$", r"Audio 0x7ea000$", r"Audio 0x167800$", r"Audio 0x6f9100$", r"Audio 0x178900$",
+           r"Audio samplingrate:  32.55 kHz"], "d", 12, forbid=WARN + [r"Unknown"], corrupt_offset=0,
+          note="UI 12 cycles = 240 ns, fs 32.552 kHz (+1.73 % from 32 kHz); sigrok syncs its clock on the first subframe"),
 ]
 
 
