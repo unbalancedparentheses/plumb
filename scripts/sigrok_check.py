@@ -194,6 +194,13 @@ CHECKS += [
            r": 0xa0 ", r": 0xa7 "], "owr", 3500, annotations="onewire_network",
           note="CRC-8 0x61 of F0 10 00, then memory bytes A0 A7; the network decoder restarts at "
                "each host readback, so its command names are not meaningful"),
+    Check("SAE J1850 VPW transmitter, two frames", "test_census_j1850_vpw", {"data": sig("uo0")},
+          "sae_j1850_vpw:data=p.data",
+          [r"1x SOF", r": 68$", r": 6a$", r": f1$", r": 09$", r": 02$", r": 77$", r"EOF",
+           r"1x SOF", r": 6c$", r": 10$", r": f1$", r": 22$", r": 11 5c$", r": b5$", r"EOF"], "data", 3200,
+          annotations="sae_j1850_vpw=sof:ifs:prio:dest:src:mode:data:csum:warn",
+          forbid=[r"(?i)unknown|short data|missing"],
+          note="10.4 kbit/s: SOF 200 us, symbols 64/128 us exactly; CRC byte from the host"),
 ]
 
 
