@@ -12,6 +12,11 @@
       "note": "shipped transmitter, every edge exactly 8 cycles apart"
     },
     {
+      "program": "firmware/programs/eth_10m_serializer_tx.pasm",
+      "kind": "hosttx", "head": 38, "bit": 5,
+      "note": "10BASE-T feeder: 60 HOST_TX bytes, each while the previous one is on the wire (h1=3, h2=2)"
+    },
+    {
       "program": "firmware/timing/uart_rx_8word_old.pasm",
       "kind": "rx", "pin": 0, "head": 0, "data": 8, "stop": 1, "plo": "8", "phi": "17/2",
       "note": "old 8-word receiver (regression fixture), transmitter on time or slow"

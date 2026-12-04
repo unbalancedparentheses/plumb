@@ -18,6 +18,7 @@ import Plumb.Proofs.ExactTiming
 import Plumb.Proofs.LaneIsolation
 import Plumb.Proofs.RtlLaneIsolation
 import Plumb.Proofs.RtlEthTx
+import Plumb.Proofs.EthFeeder
 import Plumb.Timing.Results
 import Plumb.Timing.Chip
 
@@ -161,6 +162,14 @@ safety theorems) so CI mechanically verifies ZERO theorems depend on `sorryAx`!
 #print axioms Plumb.Proofs.EthTx.SchedHyp.frame
 #print axioms Plumb.Proofs.RtlEth.rtl_eth_drive
 #print axioms Plumb.Proofs.RtlEth.rtl_eth_frame
+-- HOST_TX cadence checker and the shipped 10BASE-T feeder end to end (HostTx, EthFeeder)
+#print axioms Plumb.Timing.astepX_sound
+#print axioms Plumb.Timing.checkHostTx_sound
+#print axioms Plumb.Proofs.EthFeeder.feeder_hostTx
+#print axioms Plumb.Proofs.EthFeeder.chip_hostTx_push
+#print axioms Plumb.Proofs.EthFeeder.sched_implies_SchedHyp
+#print axioms Plumb.Proofs.EthFeeder.feeder_schedHyp
+#print axioms Plumb.Proofs.EthFeeder.rtl_eth_feeder_frame
 #print axioms Plumb.Proofs.RtlFirmware.rtl_uo_lane0_bit
 #print axioms Plumb.Proofs.Chip.chip_refines
 #print axioms Plumb.Proofs.Chip.chip_outputs_refine
