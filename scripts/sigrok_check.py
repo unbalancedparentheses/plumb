@@ -185,7 +185,7 @@ CHECKS += [
           note="PDI_CLK ~1 MHz (50..62-cycle cells), parity computed by the firmware; device replies decoded too"),
     Check("T5577 downlink: standard write to block 1", "test_census_t55xx", {"data": sig("uo0")},
           "t55xx:data=p.data", [r"Start gap", r"Opcode: 10$", r"Lock: 0$", r"Data: 148040$", r"Addr: 1$"],
-          "data", 9600, annotations="t55xx", forbid=WARN,
+          "data", 9600, annotations="t55xx", forbid=WARN, corrupt_offset=0,
           note="125 kHz carrier (400 cycles), start gap 40 Tc, write gaps 24.5 Tc, 0/1 = 23.5/55.5 Tc of field"),
 ]
 

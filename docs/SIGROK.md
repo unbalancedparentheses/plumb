@@ -11,7 +11,7 @@ Only the stretches where the lanes run are decoded. While a non-streaming host c
 progress the lanes pause and `uo_out` shows the readback byte (`docs/ISA.md`); a peer on those
 pins would see that byte, so sessions with a live peer should use streaming mode.
 
-## Results (December 4, 2026, branch `fw/real-world-timing`)
+## Results (December 4, 2026, branch `census/protocols`)
 
 | Check | Capture | sigrok decoder | Result | Note |
 |---|---|---|---|---|
@@ -23,12 +23,62 @@ pins would see that byte, so sessions with a live peer should use streaming mode
 | I2C master, 400 kHz (open drain, slave modelled) | `test_04b_i2c_fast_mode_400khz` | `i2c` | PASS | rate words patched: SCL period 125 cycles = 2.5 us (400 kHz) |
 | CAN 2.0A transmitter (wired-AND bus, receiver modelled) | `test_17_can20_open_drain_frame` | `can` | PASS | 100 cycles/bit at 50 MHz = 500 kbit/s; frame 1 ACKed by the receiver, frame 2 not |
 | SWD host: DPIDR read | `test_19_swd_host_reads_rp2040_dpidr` | `swd` | PASS |  |
-| USB low speed: DATA0 -> ACK, IN -> 8-byte HID report | `test_13_usb_ls_8byte_hid_keyboard_report` | `usb_signalling` | PASS | every packet, the chip's ACK and DATA1 included, with no SYNC, PID or CRC error |
-| USB low speed: enumeration (SETUP, DATA0 -> ACK, IN -> DATA1 twice) | `test_08_usb_ls_bidirectional_hid_enumeration` | `usb_signalling` | PASS |  |
+| USB low speed: DATA0 -> ACK, IN -> 8-byte HID report | `test_13_usb_ls_8byte_hid_keyboard_report` | `usb_signalling+usb_packet` | PASS | every packet, the chip's ACK and DATA1 included, with no SYNC, PID or CRC error |
+| USB low speed: enumeration (SETUP, DATA0 -> ACK, IN -> DATA1 twice) | `test_08_usb_ls_bidirectional_hid_enumeration` | `usb_signalling+usb_packet` | PASS |  |
 | WS2812B, two LEDs then one | `test_10_ws2812b_neopixel` | `rgb_led_ws281x` | PASS | 62 cycles/bit = 1.24 us, T0H 0.4 us, T1H 0.8 us, 24-bit GRB, reset 301 us |
-| 1-Wire master (open drain, slave modelled) | `test_11_onewire_single_pin_master` | `onewire_link` | PASS | standard speed: reset 500 us, 70 us slots, write-1 low 6 us, write-0 low 64 us |
+| 1-Wire master (open drain, slave modelled) | `test_11_onewire_single_pin_master` | `onewire_link+onewire_network` | PASS | standard speed: reset 500 us, 70 us slots, write-1 low 6 us, write-0 low 64 us |
+| DMX512 transmitter, two packets | `test_census_dmx512` | `uart+dmx512` | PASS | 250 kbit/s (200 cycles/bit), BREAK 176 us, MAB 16 us, BREAK to BREAK >= 1204 us |
+| MIDI OUT, four channel messages | `test_census_midi` | `uart+midi` | PASS | 31,250 baud exactly (1600 cycles/bit) |
+| LIN 2.x master, two frames | `test_census_lin` | `uart+lin` | PASS | 19,201 baud (2604 cycles/bit), break 13 Tbit, enhanced checksum computed by the firmware |
+| Modbus RTU master, two frames | `test_census_modbus_rtu` | `uart+modbus` | PASS | 8E1 at 19,201 baud, CRC-16 computed by the firmware with the codec |
+| Futaba S.BUS frame, 16 channels + failsafe | `test_census_sbus` | `uart+sbus_futaba` | PASS | inverted 8E2 at 100 kbaud exactly, parity computed by the firmware |
+| AVR PDI: STCS x2, LDCS x2 with device replies | `test_census_avr_pdi` | `avr_pdi` | PASS | PDI_CLK ~1 MHz (50..62-cycle cells), parity computed by the firmware; device replies decoded too |
+| T5577 downlink: standard write to block 1 | `test_census_t55xx` | `t55xx` | PASS | 125 kHz carrier (400 cycles), start gap 40 Tc, write gaps 24.5 Tc, 0/1 = 23.5/55.5 Tc of field |
+| Microwire host, 93C46 x16: EWEN, WRITE, status poll, READ | `test_census_microwire` | `microwire+eeprom93xx` | PASS | SK 1 MHz (50 cycles, 500 ns high / 500 ns low) |
+| MDIO clause 22 STA: write, two reads (PHY modelled) | `test_census_mdio` | `mdio` | PASS | MDC 2.5 MHz (20 cycles), 32-bit preamble, PHY drives read data 300 ns after MDC rises |
+| NES console reads a standard controller (CD4021 modelled) | `test_census_nes_gamepad` | `spi+nes_gamepad` | PASS | LATCH 12 us, CLK 6 us low / 6 us high, 8 pulses |
+| TLC5620 DAC: four register writes, then LDAC | `test_census_tlc5620` | `tlc5620` | PASS | CLK 1 MHz (50 cycles), LOAD and LDAC pulses 500 ns |
+| ST7735 TFT: COLMOD, CASET, RASET, RAMWR 4 pixels, DISPON | `test_census_st7735` | `st7735` | PASS | SCL 12.5 MHz (4 cycles per bit), D/CX per byte |
+| JTAG host: TAP reset, IR = IDCODE, 32-bit IDCODE read (TAP modelled) | `test_census_jtag` | `jtag` | PASS | TCK 5 MHz (10 cycles); IDCODE read 8 bits per DR scan, each scan Idle to Idle |
+| 3-wire SPI mode 3 (one SDIO line): read ID, write 2 registers, 2-byte read | `test_census_spi3w` | `spi` | PASS | SCK 5 MHz (10 cycles); SDIO carries both directions, decoded as one data line |
+| RC servo PWM, channel 0 (1.0 ms pulse, 50 Hz) | `test_census_servo_pwm` | `pwm` | PASS | frame 20.000 ms (1,000,000 cycles); width 1.000 ms + 4 us x v |
+| RC servo PWM, channel 2 (2.0 ms pulse, 50 Hz) | `test_census_servo_pwm` | `pwm` | PASS |  |
+| SLE 4442 card: reset + ATR, READ MAIN MEMORY at FC, outgoing data | `test_census_sle4442` | `sle44xx` | PASS | CLK 48.7 kHz (1,027 cycles per bit, high 10.26 us); START/STOP 5.14 us inside CLK high |
+| SEGA Maple bus: two host frames (device request, get condition) | `test_census_maple_bus` | `maple_bus` | PASS | 2 Mbit/s inside a byte (25 cycles per bit), pattern edges 250 ns apart |
+| CAN FD with bit-rate switch, 500 kbit/s / 2 Mbit/s (receiver modelled) | `test_census_canfd` | `can` | PASS | nominal 100 cycles, data 25 cycles, BRS 85, CRC delimiter 40 (sample point 80 %); sigrok does not check the CRC |
+| FlexRay 10 Mbit/s: two static frames (8 and 2 payload bytes) | `test_census_flexray` | `flexray` | PASS | 5 cycles per bit, TSS 15 bits, BSS per byte; sigrok checks the header and frame CRCs |
+| I2S transmitter, 16-bit stereo, six frames | `test_census_i2s` | `i2s` | PASS | SCK 35 cycles (1.4286 MHz), fs 44,642.86 Hz (+1.23 % from 44.1 kHz) |
+| TDM4 audio transmitter, four frames | `test_census_tdm_audio` | `tdm_audio` | PASS | BCLK 16 cycles (3.125 MHz), 4 x 16-bit slots, fs 48,828 Hz (+1.73 % from 48 kHz) |
+| XY2-100 transmitter, X axis, 16-bit position frames | `test_census_xy2_100` | `xy2-100` | PASS | CLOCK 25 cycles = 2.000 MHz, 100 kHz frames, parity computed on chip |
+| XY2-100 transmitter, Y axis, 16-bit position frames | `test_census_xy2_100` | `xy2-100` | PASS | CLOCK 25 cycles = 2.000 MHz, 100 kHz frames, parity computed on chip |
+| Digital caliper output, three frames | `test_census_caliper` | `caliper` | PASS | 13 us bits (650 cycles), 24-bit frames, mm and inch |
+| Game Boy link (SPI mode 3, 8192 Hz), chip SO | `test_census_gameboy_link` | `spi` | PASS | SC 6104 cycles = 8191.35 Hz (-0.008 %), no CS |
+| Game Boy link (SPI mode 3, 8192 Hz), partner SI | `test_census_gameboy_link` | `spi` | PASS |  |
+| SD card CMD line at 400 kHz: CMD0, CMD8 -> R7 twice | `test_census_sd_cmd` | `sdcard_sd` | PASS | CLK 125 cycles = 400 kHz; card modelled; stretches where the host reads a byte joined |
+| Oregon Scientific v3 OOK, THWR800 temperature message | `test_census_oregon` | `ook+ook_oregon` | PASS | Manchester 1024 bit/s (48,828-cycle cells), 24-bit preamble, v3 checksum by the host |
+| cJTAG (IEEE 1149.7): escape, activation, OScan1 IDCODE read | `test_census_cjtag` | `cjtag` | PASS | TCKC 10 cycles = 5 MHz, 3 TCKC per TCK in OScan1; target modelled; TCKC stopped low where the host reads a byte (joined) |
+| Qi (WPC) receiver packets: Signal Strength, Control Error | `test_census_qi` | `qi` | PASS | 2 kbit/s differential bi-phase (25,000-cycle bits, +/- 5 cycles), parity computed on chip |
+| EM4305 reader downlink: Login, Write Word | `test_census_em4305` | `em4305` | PASS | 125 kHz field (400 cycles), 32-FC bits, 0 = 16 FC field + 16 FC gap, 60-FC first field stop |
+| NEC IR transmitter (envelope, active low) | `test_census_ir_nec` | `ir_nec` | PASS | NEC: 9 ms / 4.5 ms leader, 562.5 us units, all exact to the cycle |
+| RC-5 IR transmitter (envelope, active low) | `test_census_ir_rc5` | `ir_rc5` | PASS | half bit 44,444 cycles = 888.88 us (RC-5 888.89 us) |
+| Sony SIRC IR transmitter (envelope, active low) | `test_census_ir_sirc` | `ir_sirc` | PASS | 2.4 ms header, 600 us unit, exact |
+| RC-6 mode 0 IR transmitter (envelope, active low) | `test_census_ir_rc6` | `ir_rc6` | PASS | t = 22,222 cycles = 444.44 us, double-width toggle bit |
+| ISO 14443A modified Miller, reader to card (REQA, 93 20) | `test_census_miller` | `miller` | PASS | 106 kbit/s: bit 472 cycles = 9.44 us, pause 2.5 us |
+| PT2262 remote encoder, word 01f0ff1001f1 | `test_census_rc_encode` | `rc_encode` | PASS | alpha 50.2 us: short pulse 4 alpha, long 12 alpha, sync 4 + 124 alpha |
+| Morse keyer, SOS at 1 ms per unit | `test_census_morse` | `morse` | PASS | unit patched from 60 ms (20 WPM) to 1 ms (1,200 WPM) for simulation length |
+| EM4100 tag emulator (field-clocked, RF/64) | `test_census_em4100` | `em4100` | PASS | bit = 64 field periods (512 us at 125 kHz), clocked by the modelled reader field |
+| S/PDIF transmitter, 6 stereo frames | `test_census_spdif` | `spdif` | PASS | UI 12 cycles = 240 ns, fs 32.552 kHz (+1.73 % from 32 kHz); sigrok syncs its clock on the first subframe |
+| Stepper STEP/DIR, 5 up, 3 down, 2 up | `test_census_stepper_motor` | `stepper_motor` | PASS | 10,000 steps/s, STEP high 5 us, DIR setup 5 us |
+| 4-bit Gray encoder, 20 up, 7 down, 3 up | `test_census_graycode` | `graycode` | PASS | one step per 20 us; every change is one line (the negative control flips two) |
+| Wiegand 26-bit (H10301, FC 123, card 4567) | `test_census_wiegand` | `wiegand` | PASS | open collector, pulses 50 us, interval 500 us |
+| PS/2 device: AA, host ED, FA, host 02, FA (open collector, host modelled) | `test_census_ps2` | `ps2` | PASS | device clock 12.5 kHz (40 us low / 40 us high); host-to-device bytes decoded too |
+| AM2302/DHT22 host (open drain, sensor modelled) | `test_census_am230x` | `am230x` | PASS | start signal 1.004 ms; bits sampled 40 us after the rising edge |
+| TI SDQ master: reset, CC F0 10 00 written (open drain, bq2023 modelled) | `test_census_sdq` | `sdq` | PASS | sigrok sdq at 1/t(SLOT) = 14,286 bit/s decodes the master's writes; its pulse-width rule reads every read slot as 1, so the reads are checked by onewire_link below |
+| TI SDQ master: reads (1-Wire compatible link) | `test_census_sdq` | `onewire_link+onewire_network` | PASS | CRC-8 0x61 of F0 10 00, then memory bytes A0 A7; the network decoder restarts at each host readback, so its command names are not meaningful |
+| SAE J1850 VPW transmitter, two frames | `test_census_j1850_vpw` | `sae_j1850_vpw` | PASS | 10.4 kbit/s: SOF 200 us, symbols 64/128 us exactly; CRC byte from the host |
+| STM8 SWIM host: entry, WOTF and ROTF of SWIM_CSR (open drain, STM8 modelled) | `test_census_swim` | `swim` | PASS | entry 4 x 999.78 us + 4 x 499.90 us; low-speed bits 2.76 us, 0 low 2.50 us, 1 low 0.26 us; the read byte is ACKed by the host |
 
-All 12 checks pass, each with its negative control failing as it should.
+All 62 checks pass, each with its negative control failing as it should. The first 12 cover the shipped programs; the other 50 cover the protocol census ([`CENSUS.md`](./CENSUS.md)), where the decoder column lists the whole stack.
 
 ## What the failures meant
 
