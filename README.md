@@ -19,6 +19,10 @@ The emitted Verilog is checked against the gate netlist with Yosys SAT,
 21 safety properties are proved with SymbiYosys, and every protocol is tested in lockstep with
 the Lean model down to the routed post-layout netlist. The layout passes DRC, LVS and the Tiny
 Tapeout precheck, and Tiny Tapeout's own CI is green. Nothing has run on real hardware yet.
+Every receiver (UART, Manchester, Ethernet, USB) is swept over transmitter frequency error and
+edge jitter, 1,000 random frames at the key points, in lockstep with the Lean model; the UART
+receiver's measured margin contains the range the timing checker proves
+([`docs/JITTER.md`](./docs/JITTER.md)).
 
 [`docs/WRITEUP.md`](./docs/WRITEUP.md) is the competition write-up. It explains the architecture
 and says exactly what is proved, what is checked by tools, and what is only tested.
@@ -47,12 +51,15 @@ nix develop
 #   1. Lean model, proofs (87 audited theorems, no sorry), SystemVerilog + FIRRTL emission
 #   2. Sync Tiny Tapeout src/ and lint with `verilator --lint-only -Wall`
 #   3. Assembler output matches the Lean reference programs; all 21 programs fit
-#   4. 24 cocotb tests in lockstep with Lean, on Verilator and Icarus
+#   4. 28 cocotb tests in lockstep with Lean, on Verilator and Icarus
 #   5. 101,064-cycle differential fuzzer, Verilator vs Lean
 #   6. 7 Yosys SAT equivalence checks (LambdaHDL output, src/, gate netlist)
 #   7. Gate-level simulation with randomized flip-flop power-up
 #   8. SymbiYosys PDR: 21 unbounded safety properties
 make all
+
+# Receive margin of every receiver: frequency error x jitter, in Lean lockstep (~1 h)
+make jitter-sweep
 
 # Synthesize to IHP 130nm standard cells, with typical and slow-corner timing
 make synth-ihp
@@ -92,6 +99,7 @@ against the Lean model and independent decoders; see the write-up for which are 
 - [docs/WRITEUP.md](./docs/WRITEUP.md) — Competition technical write-up with embedded SVG logic-analyzer waveforms, proof chain, and AI disclosure.
 - [docs/layout/](./docs/layout/) — **Routed IHP 130nm CMOS5L GDS Sign-Off:** real die-shot PNG (`gds_render.png`), post-layout `metrics.json` (0 DRC, 0 LVS, 0 antenna, `+1.913 ns` slow / `+6.771 ns` typ setup slack @ 50 MHz), cell breakdown, and Verilator lint log.
 - [docs/VERIFICATION.md](./docs/VERIFICATION.md) — Complete verification report (87+ audited Lean theorems, 21 cocotb tests incl. post-layout power-aware `GL_TEST`, 100k-cycle ISA coverage matrix, routed IHP 130nm CMOS5L GDS/STA/DRC/LVS/Precheck, Yosys SAT, SymbiYosys IC3/PDR, FPGA P&R).
+- [docs/JITTER.md](./docs/JITTER.md) — Receive margin under frequency error, jitter, duty-cycle distortion and glitches for every receiver, against the protocol specs, with plots.
 - [docs/info.md](./docs/info.md) — Tiny Tapeout datasheet & pinout table.
 - [docs/ISA.md](./docs/ISA.md) — Frozen Plumb ISA v1 specification (16 opcodes, 15 codec commands incl. IEEE 802.3 CRC-32, host SPI protocol).
 - [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — Tiny Tapeout `tt_um_plumb` pinout, LambdaHDL hierarchical modules, and IHP 130nm CMOS5L silicon area/timing budget.

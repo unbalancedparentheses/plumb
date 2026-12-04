@@ -330,13 +330,20 @@ lasts until reset, and is reported in every status readback.
 
 ### 4.3 What is tested
 
-- **Lockstep simulation.** 24 cocotb tests compare `(uo_out, uio_out, uio_oe)` to the compiled
+- **Lockstep simulation.** 28 cocotb tests compare `(uo_out, uio_out, uio_oe)` to the compiled
   Lean model on every cycle, and also check the wire with independent Python models and
   decoders (UART, SPI, an I2C slave that measures the bus timing, WS2812B against the datasheet,
   a 1-Wire slave timed in microseconds, a USB host, an Ethernet frame/FCS checker, a CAN receiver
   that ACKs). They pass on Verilator and Icarus. An earlier 18-test suite also passed on the
   synthesized netlist with randomized flip-flop power-up and on the routed IHP netlist with
   power pins (`GL_TEST`, 160,523 cycles, no divergence).
+- **Receive margin.** Every receiver is driven by a stimulus generator with frequency error,
+  per-edge jitter, duty-cycle distortion and glitches, frames back to back at the minimum legal
+  gap, 1,000 random frames at the key points, in lockstep (`make jitter-sweep`,
+  [`JITTER.md`](./JITTER.md)). It found two receivers that lost back-to-back frames
+  (`manchester_rx`, `usb_ls_rx` at the USB minimum inter-packet gap) and `usb_ls_rx` sampling
+  off centre, now fixed, and that the Manchester receivers, which do not recover the clock,
+  fall short of 802.3's jitter tolerance scaled to their bit rate.
 - **Outside decoders.** `make sigrok-check` records the pins of every test and decodes them
   with sigrok's protocol decoders; each check also corrupts one bit and must then fail
   ([`SIGROK.md`](./SIGROK.md)).
