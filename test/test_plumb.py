@@ -2450,3 +2450,578 @@ async def test_21_onchip_load_checker(dut):
                       "their addresses, lanes idle; override visible and effective")
     finally:
         h.close()
+
+
+# ---------------------------------------------------------------------------
+# Directed tests that close mutation-testing gaps (docs/MUTATION.md).
+#
+# The generated RTL instantiates a separate register-select mux for every operand of
+# every opcode variant, and the shipped programs use only a few (rd, rs) pairs per opcode.
+# Register contents also reach the pins only through a few instructions. These tests
+# drive each variant with every operand index and dump the register file to the pins.
+# The Lean lockstep then compares every bit on every cycle.
+# ---------------------------------------------------------------------------
+
+_E = plumb_asm.enc
+_REG_VALS = (0x5A, 0xC3, 0x96, 0x2D)  # distinct; bit 7 / bit 0 take all four combinations
+
+
+class _Prog:
+    """Straight-line lane program builder; `halt()` appends a self-loop."""
+
+    def __init__(self) -> None:
+        self.words: List[int] = []
+        self.cost = 0  # upper bound on cycles to reach the halt loop
+
+    def add(self, word: int, cost: int = 1) -> "_Prog":
+        self.words.append(word)
+        self.cost += cost
+        return self
+
+    def ldi_all(self, vals=_REG_VALS) -> "_Prog":
+        for r, v in enumerate(vals):
+            self.add(_E(0x1, r, 0, v))
+        return self
+
+    def carry_probe(self) -> "_Prog":
+        # JC over a NOP: the carry decides whether this takes one or two cycles,
+        # which shifts every later pin event.
+        self.add(_E(0x9, 3, 0, len(self.words) + 2), 2)
+        return self.add(_E(0x0))
+
+    def dump(self) -> "_Prog":
+        # WRITE_PINS rK: outPin <- rK[3:0], outOe <- rK[7:4] (both visible for lanes 2/3)
+        for r in range(4):
+            self.add(_E(0xF, r, 3, 0))
+        return self
+
+    def halt(self) -> List[int]:
+        assert len(self.words) < 64, len(self.words)
+        return self.words + [_E(0x9, 0, 0, len(self.words))]
+
+
+async def _run_lanes(h: "LockstepHarness", progs, cycles: int, inputs, pushes=(), en=None) -> List[Tuple[int, int, int]]:
+    """Load programs, push host RX bytes, soft-reset the lanes and run `cycles` cycles;
+    `inputs(t)` gives (ui_in, uio_in) with cfg_mode = 0. Returns the pins per cycle.
+    `en` (a lane mask) is sent after the load and the soft reset: the load-time checker
+    only enables a lane whose program passed and whose PC is inside it."""
+    for lane, words in progs.items():
+        for addr, word in enumerate(words):
+            await h.send_cmd(make_imem_cmd(lane, addr, word))
+    for lane, byte in pushes:
+        await h.send_cmd(make_host_rx_cmd(lane, byte))
+    await h.send_cmd(make_soft_reset_cmd())
+    if en is not None:
+        await h.send_cmd(make_lane_en_cmd(en))
+    pins = []
+    for t in range(cycles):
+        ui, uio = inputs(t)
+        pins.append(await h.step(1, ui & 0x1F, uio))
+    return pins
+
+
+def _random_inputs(rng):
+    return lambda t: (rng.randrange(0x20), rng.randrange(0x100))
+
+
+def _operand_units():
+    """Program fragments covering every register / pin select of every opcode variant.
+    Each unit loads distinct values into r0..r3, runs the instruction for a list of
+    (rd, rs) pairs, probes the carry and writes rd to the pins after each, and dumps
+    r0..r3 at the end.
+    Returns (name, word(rd, rs), pairs, probe, cost, repeat, random_inputs, values)."""
+    units = []
+
+    def full(name, word, probe=True, cost=1, repeat=1, rnd=False):
+        # binary variants: the generated RTL has a separate select mux for each
+        # (destination field, operand), so every (rd, rs) pair is needed
+        for rd in range(4):
+            units.append((f"{name} rd={rd}", word, [(rd, rs) for rs in range(4)], probe, cost, repeat, rnd,
+                          _REG_VALS))
+
+    def rd_only(name, word, probe=True, cost=1):
+        units.append((name, word, [(k, (k + 1) % 4) for k in range(4)], probe, cost, 1, False, _REG_VALS))
+
+    def branch(name, word, special):
+        # the branch depends on whether the selected register is `special`; put it in
+        # each position in turn, so any two registers differ in one unit
+        for z in range(4):
+            vals = tuple(special if r == z else v for r, v in enumerate(_REG_VALS))
+            units.append((f"{name} r{z}={special}", word, [(k, (k + 1) % 4) for k in range(4)], False, 1, 1,
+                          False, vals))
+
+    for sub, name in ((0x0, "MOV"), (0x3, "AND"), (0x4, "OR"), (0x5, "XOR")):
+        full(name, lambda rd, rs, s=sub: _E(0x2, rd, rs, s), probe=False)
+    for sub, name in ((0x1, "ADD"), (0x2, "SUB"), (0xD, "CMPEQ"), (0xE, "CMPLT")):
+        full(name, lambda rd, rs, s=sub: _E(0x2, rd, rs, s))
+    for mode in range(4):  # imm[1] = oeSel / peek, imm[0] = msb; pin = rs
+        full(f"OUTBIT mode={mode}", lambda rd, rs, m=mode: _E(0x6, rd, rs, m))
+        # INBIT twice: the inputs alternate 0x5 / 0x3 on uio_in[3:0], so any two pins
+        # differ in at least one of the two samples
+        full(f"INBIT mode={mode}", lambda rd, rs, m=mode: _E(0x7, rd, rs, m), repeat=2)
+    full("WAITPIN", lambda rd, rs: _E(0x8, rd, rs, 0), probe=False, cost=60, rnd=True)
+    for sub, name in ((0x6, "INC"), (0x7, "DEC"), (0x8, "SHL"), (0x9, "SHR"), (0xA, "SHLC"), (0xB, "SHRC"),
+                      (0xC, "NOT")):
+        rd_only(name, lambda rd, rs, s=sub: _E(0x2, rd, rs, s))
+    rd_only("SETC", lambda rd, rs: _E(0x2, rd, rs, 0xF | ((rd & 1) << 4)))
+    rd_only("ADDI", lambda rd, rs: _E(0x3, rd, 0, (0x3B + 0x51 * rd) & 0xFF))
+    branch("JNZ", lambda rd, rs: _E(0x9, 1, rd, 0xFF), 0)  # branch target patched in _emit_unit
+    branch("JZ", lambda rd, rs: _E(0x9, 2, rd, 0xFF), 0)
+    branch("DJNZ", lambda rd, rs: _E(0xA, rd, 0, 0xFF), 1)
+    rd_only("WAITR", lambda rd, rs: _E(0xB, rd, 0, 0), probe=False, cost=256)
+    rd_only("HOST_RX", lambda rd, rs: _E(0xF, rd, 1, 0))
+    rd_only("READ_PINS", lambda rd, rs: _E(0xF, rd, 2, 0), probe=False)
+    return units
+
+
+def _emit_unit(p: "_Prog", unit) -> None:
+    _, word, pairs, probe, cost, repeat, _, vals = unit
+    p.ldi_all(vals)
+    for rd, rs in pairs:
+        w = word(rd, rs)
+        for _ in range(repeat):
+            if (w >> 12) in (0x9, 0xA) and (w & 0xFF) == 0xFF:
+                # JNZ / JZ / DJNZ over a NOP: taken and not taken differ by one cycle
+                p.add((w & 0xFF00) | (len(p.words) + 2), 2).add(_E(0x0))
+            else:
+                p.add(w, cost)
+        if probe:
+            p.carry_probe()
+        if len({r for r, _ in pairs}) == 1:
+            # rd is fixed: show rd now (a later op on rd may hide a wrong result); a write
+            # to another register stays there until the final dump
+            p.add(_E(0xF, rd, 3, 0))
+        else:
+            # rd changes: a wrong write to register X would be overwritten when rd reaches X
+            p.dump()
+    p.dump()
+
+
+@cocotb.test()
+async def test_22_operand_select_matrix(dut):
+    """Every opcode variant that selects a register (rd, rs) or an input pin, with every
+    select value and three register files, plus HOST_TX of every rd read back over the
+    config port. The register file and the carry go to the pins after each step."""
+    import random
+
+    rng = random.Random(0x5E1EC7)
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    h = LockstepHarness(dut)
+    try:
+        await h.reset()
+        await h.send_cmd(make_lane_en_cmd(0b0100))  # lane 2: out+oe on uio[3:0], in from uio_in[3:0]
+        batches: List[list] = [[]]
+        units = []
+        for unit in _operand_units():
+            units.append(unit)
+            if unit[7] == _REG_VALS:
+                # Two more register files in which every pair of registers differs in every
+                # bit across the two, with zeros: a select that reads the wrong register
+                # cannot hide behind equal bits or a nonzero zero-test.
+                units += [unit[:7] + (vals,) for vals in ((0x00, 0x00, 0xFF, 0xFF), (0x00, 0xFF, 0x00, 0xFF))]
+        for unit in units:
+            trial = _Prog()
+            for u in batches[-1] + [unit]:
+                _emit_unit(trial, u)
+            if len(trial.words) > 62:
+                batches.append([])
+            batches[-1].append(unit)
+        for bi, batch in enumerate(batches):
+            p = _Prog()
+            for unit in batch:
+                _emit_unit(p, unit)
+            p.add(_E(0xF, bi % 4, 0, 0))  # HOST_TX r(bi % 4)
+            if any(u[6] for u in batch):
+                inputs = _random_inputs(rng)
+            else:
+                inputs = lambda t: (rng.randrange(0x20), (rng.randrange(0x10) << 4) | (0x5 if t % 2 else 0x3))
+            pushes = [(2, (0x31 + 0x17 * i + 5 * bi) & 0xFF) for i in range(4)]
+            await _run_lanes(h, {2: p.halt()}, p.cost + 8, inputs, pushes)
+            got = await h.read_host_tx(2)
+            dut._log.info(f"operand batch {bi}: {[u[0] for u in batch]} hostTx=0x{got:02x}")
+    finally:
+        h.close()
+
+
+def _codec(cmd: int, rd: int = 0) -> int:
+    return _E(0xE, rd, 0, cmd)
+
+
+def _setc(bit: int) -> int:
+    return _E(0x2, 0, 0, 0x0F | (bit << 4))
+
+
+@cocotb.test()
+async def test_23_codec_mode_matrix(dut):
+    """All 16 codec modes (CRC5/CRC16, NRZI, bit stuffing, Manchester and their
+    combinations), CRC-32, CRC_RAW, NRZI_DEC, STUFF_BIT and all poly/CRC byte ports.
+    Each FEED's output bit is shifted into r1 and the CRC bytes are dumped to the pins."""
+    import random
+
+    rng = random.Random(0xC0DEC)
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    h = LockstepHarness(dut)
+
+    def feed_case(p: _Prog, mode: int, data: int, reset_cmd: int = 0x0, feed_cmd: int = 0x4) -> None:
+        # r1 holds the data bits; SHRC moves the next bit into carry and the
+        # previous FEED's output bit into r1[7].
+        p.add(_E(0x1, 0, 0, mode)).add(_codec(0x3, 0)).add(_codec(reset_cmd))
+        p.add(_E(0x1, 1, 0, data)).add(_E(0x2, 1, 0, 0xB))
+        for _ in range(8):
+            p.add(_codec(feed_cmd)).add(_E(0x2, 1, 0, 0xB))
+        p.add(_codec(0x5, 0)).add(_codec(0x6, 2))
+        if reset_cmd == 0xE:
+            p.add(_codec(0xC, 3)).dump().add(_codec(0xD, 3))
+        p.dump()
+
+    cases = [lambda p, m=m: feed_case(p, m, (0xB4 ^ (m * 0x1D)) & 0xFF) for m in range(16)]
+    # CRC-32 (RESET_32 loads the IEEE poly) in plain and Manchester mode, CRC_RAW in 16/32 bit
+    cases.append(lambda p: feed_case(p, 0x0, 0xE7, reset_cmd=0xE))
+    cases.append(lambda p: feed_case(p, 0x8, 0x3C, reset_cmd=0xE))
+    cases.append(lambda p: feed_case(p, 0x1, 0x96, feed_cmd=0x9))
+    cases.append(lambda p: feed_case(p, 0x0, 0x69, reset_cmd=0xE, feed_cmd=0x9))
+
+    def nrzi_stuff_case(p: _Prog) -> None:
+        # NRZI_DEC and STUFF_BIT interleaved, each output bit shifted into r1
+        p.add(_E(0x1, 0, 0, 0x7)).add(_codec(0x3, 0)).add(_codec(0x0))
+        p.add(_E(0x1, 1, 0, 0x5C)).add(_E(0x2, 1, 0, 0xB))
+        for i in range(8):
+            p.add(_codec(0x7 if i % 3 else 0x8)).add(_E(0x2, 1, 0, 0xB))
+        p.dump()
+
+    def poly_case(p: _Prog) -> None:
+        # every poly byte port with a different rd, then CRC-16 and CRC-32 feeds
+        p.ldi_all((0x21, 0x84, 0x1D, 0xB7))
+        p.add(_codec(0x1, 0)).add(_codec(0x2, 1)).add(_codec(0xA, 2)).add(_codec(0xB, 3))
+        p.add(_E(0x1, 0, 0, 0x1)).add(_codec(0x3, 0)).add(_codec(0x0))
+        for bit in (1, 0, 1, 1, 0, 0, 1, 0):
+            p.add(_setc(bit)).add(_codec(0x4))
+        p.add(_codec(0x5, 0)).add(_codec(0x6, 1)).add(_codec(0xC, 2)).add(_codec(0xD, 3)).dump()
+
+    def read_port_case(cmds):
+        # every CRC read port into every rd: CRC-32 state first, then distinct register
+        # values so that a write to the wrong register shows in the dump
+        def case(p: _Prog) -> None:
+            p.add(_codec(0xE)).add(_E(0x1, 0, 0, 0x8)).add(_codec(0x3, 0))
+            for bit in (1, 1, 0, 1, 0, 0, 1, 1):
+                p.add(_setc(bit)).add(_codec(0x4))
+            for cmd in cmds:
+                for rd in range(4):
+                    p.ldi_all().add(_codec(cmd, rd)).dump()
+        return case
+
+    def mode_port_case(rds):
+        # CODEC_MODE from each rd (each register holds a different mode)
+        modes = (0x7, 0x8, 0x1, 0x5)
+
+        def case(p: _Prog) -> None:
+            p.ldi_all(modes)
+            for rd in rds:
+                p.add(_codec(0x3, rd)).add(_codec(0x0))
+                for bit in (1, 0, 1, 1):
+                    p.add(_setc(bit)).add(_codec(0x4)).carry_probe()
+                p.add(_codec(0x5, rd)).add(_E(0xF, rd, 3, 0)).add(_E(0x1, rd, 0, modes[rd]))
+        return case
+
+    cases += [nrzi_stuff_case, poly_case] + [read_port_case((cmd,)) for cmd in (0x5, 0x6, 0xC, 0xD)] + [
+        mode_port_case((0, 1)), mode_port_case((2, 3))]
+    try:
+        await h.reset()
+        await h.send_cmd(make_lane_en_cmd(0b0100))
+        p = _Prog()
+        for case in cases:
+            trial = _Prog()
+            trial.words = list(p.words)
+            case(trial)
+            if len(trial.words) > 62:
+                await _run_lanes(h, {2: p.halt()}, p.cost + 4, _random_inputs(rng))
+                p = _Prog()
+            case(p)
+        await _run_lanes(h, {2: p.halt()}, p.cost + 4, _random_inputs(rng))
+    finally:
+        h.close()
+
+
+@cocotb.test()
+async def test_24_host_rx_fifo_overflow(dut):
+    """The 4-deep host RX FIFO drops a 5th byte when full, at every write-pointer position."""
+    import random
+
+    rng = random.Random(0xF1F0)
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    h = LockstepHarness(dut)
+
+    def pop_prog(n: int) -> _Prog:
+        # HOST_RX r, probe carry (= valid), WRITE_PINS r: lane 2 shows r on uio_oe/uio_out[3:0]
+        p = _Prog()
+        for i in range(n):
+            p.add(_E(0xF, i % 4, 1, 0)).carry_probe().add(_E(0xF, i % 4, 3, 0))
+        return p
+
+    try:
+        await h.reset()
+        for r in range(4):
+            # move both FIFO pointers to r, then push 5 bytes into the 4 free slots
+            if r:
+                p = pop_prog(r)
+                await _run_lanes(h, {2: p.halt()}, p.cost + 2, _random_inputs(rng), [(2, 0x10 + i) for i in range(r)], en=0b0100)
+            data = [(0xA0 + 0x11 * r + 7 * i) & 0xFF for i in range(5)]
+            p = pop_prog(5)
+            pins = await _run_lanes(h, {2: p.halt()}, p.cost + 2, _random_inputs(rng), [(2, b) for b in data], en=0b0100)
+            shown = [((oe & 0xF) << 4) | (uio & 0xF) for _, uio, oe in pins]
+            seen = [v for i, v in enumerate(shown) if i == 0 or v != shown[i - 1]]
+            # the four stored bytes come out in order; the fifth was dropped (a pop on the
+            # empty FIFO returns the stale head, data[0])
+            assert [v for v in seen if v in data][:4] == data[:4], (r, [hex(v) for v in seen])
+            assert data[4] not in seen, (r, [hex(v) for v in seen])
+    finally:
+        h.close()
+
+
+@cocotb.test()
+async def test_25_codec_contention_shared_response(dut):
+    """Lane 0 FEEDs (or CRC_RAWs) while lane 1 issues CRC reads on the same cycles.
+    Lane 0 wins the arbitration and every lane sees its response, so lane 1 reads the
+    CRC bytes that the FEED just produced (the Lean spec and the RTL agree on this)."""
+    import random
+
+    rng = random.Random(0xA4B)
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    h = LockstepHarness(dut)
+
+    def case(l0: _Prog, l1: _Prog, mode: int, reset_cmd: int, feed_cmd: int, bits) -> None:
+        nop = _E(0x0)
+        for w in (_E(0x1, 0, 0, mode), _codec(0x3, 0), _codec(reset_cmd)):
+            l0.add(w)
+            l1.add(nop)
+        reads = (0x6, 0x5, 0xD, 0xC)  # CRC_HI, CRC_LO, CRC_B3, CRC_B2 into r0..r3
+        for i, bit in enumerate(bits):
+            l0.add(_setc(bit)).add(_codec(feed_cmd))
+            l1.add(nop).add(_codec(reads[i % 4], i % 4))
+            if i % 4 == 3:
+                for r in range(4):
+                    l0.add(nop)
+                    l1.add(_E(0xF, r, 3, 0))
+
+    def last_out_case(l0: _Prog, l1: _Prog, mode: int, bits) -> None:
+        # The codec keeps the last output bit (`lastOut`) and returns it as outBit for
+        # commands without an output of their own. Lane 0 FEEDs a bit, then reads CRC_LO
+        # while lane 1 issues CRC_RAW: lane 1's carry is lane 0's response, i.e. lastOut.
+        nop = _E(0x0)
+        for w in (_E(0x1, 0, 0, mode), _codec(0x3, 0), _codec(0x0)):
+            l0.add(w)
+            l1.add(nop)
+        for i, bit in enumerate(bits):
+            l0.add(_setc(bit)).add(_codec(0x4)).add(_codec(0x5, 0)).add(nop)
+            l1.add(nop).add(nop).add(_codec(0x9)).add(_E(0x2, 1, 0, 0xB))  # SHRC r1
+            if i % 4 == 3 or i == len(bits) - 1:
+                l0.add(nop)
+                l1.add(_E(0xF, 1, 3, 0))
+
+    cases = [
+        (0x1, 0x0, 0x4), (0x7, 0x0, 0x4), (0x8, 0x0, 0x4), (0xA, 0x0, 0x4), (0xB, 0x0, 0x4),
+        (0x8, 0xE, 0x4), (0x0, 0xE, 0x4), (0x1, 0x0, 0x9), (0x0, 0xE, 0x9),
+    ]
+    last_out_modes = (0x0, 0x1, 0x2, 0x4, 0x8, 0x9, 0xA, 0xC)
+    try:
+        await h.reset()
+        for i in range(4):  # lane 1 pins 4..7 -> uio 4..7, so its out and oe are visible
+            await h.send_cmd(make_out_xbar_cmd(12 + i, 4 + i))
+        await h.send_cmd(make_lane_en_cmd(0b0011))
+        for c in range(0, len(cases), 2):
+            l0, l1 = _Prog(), _Prog()
+            for mode, reset_cmd, feed_cmd in cases[c:c + 2]:
+                bits = [(0x2D5B >> (j + mode)) & 1 for j in range(8)]
+                case(l0, l1, mode, reset_cmd, feed_cmd, bits)
+            await _run_lanes(h, {0: l0.halt(), 1: l1.halt()}, l0.cost + 4, _random_inputs(rng))
+        for c in range(0, len(last_out_modes), 2):
+            l0, l1 = _Prog(), _Prog()
+            for mode in last_out_modes[c:c + 2]:
+                last_out_case(l0, l1, mode, [(0xB4 >> (j + mode)) & 1 for j in range(6)])
+            await _run_lanes(h, {0: l0.halt(), 1: l1.halt()}, l0.cost + 4, _random_inputs(rng))
+    finally:
+        h.close()
+
+
+@cocotb.test()
+async def test_26_eth_serializer_back_to_back_frames(dut):
+    """Two frames through the 10BASE-T serializer, the second one's first byte handed over
+    during the first one's inter-frame gap. The serializer then starts the second frame on
+    the cycle the gap ends, and must still restart its CRC: each frame is decoded from the
+    pins and its FCS checked."""
+    import zlib
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())  # 50 MHz
+    h = LockstepHarness(dut)
+    prog = plumb_asm.assemble("""
+      LDI r0, 0xA5
+      HOST_TX r0          ; frame 1: preamble/SFD, A5, FCS, TP_IDL, then a 96-bit-time gap
+      NOP 255
+      NOP 255
+      NOP 190             ; about 700 cycles later the first frame is in its gap
+      LDI r0, 0x3C
+      HOST_TX r0          ; frame 2 waits in the holding register until the gap ends
+    done:
+      JMP done
+    """)
+    try:
+        await h.reset()
+        for addr, word in enumerate(prog):
+            await h.send_cmd(make_imem_cmd(0, addr, word))
+        await h.send_cmd(make_out_xbar_cmd(8, 0))
+        await h.send_cmd(make_out_xbar_cmd(9, 1))
+        await h.send_cmd(make_eth_tx_cmd(True, fcs=True, src_mask=0b0001, ov_lane=0, h1=3, h2=2))
+        await h.send_cmd(make_lane_en_cmd(0x1))
+        trace = []
+        for _ in range(2400):
+            _, uio_o, uio_oe = await h.step(1, 0x00, 0x00)
+            trace.append((uio_o & 1, (uio_o >> 1) & 1, int((uio_oe & 3) == 3)))
+        # split the capture into driven stretches, one per frame
+        frames, start = [], None
+        for i, (_, _, oe) in enumerate(trace + [(0, 0, 0)]):
+            if oe and start is None:
+                start = i
+            elif not oe and start is not None:
+                frames.append((start, i))
+                start = None
+        assert len(frames) == 2, f"expected two frames, saw {frames}"
+        for (lo, hi), data in zip(frames, (b"\xa5", b"\x3c")):
+            seg = [(0, 1, 0)] + trace[lo:hi] + [(0, 0, 0)]
+            bits, _, _, _ = manchester_decode_edges(seg, 5)
+            raw = bytes(sum(bits[i * 8 + b] << b for b in range(8)) for i in range(len(bits) // 8))
+            assert raw[:8] == b"\x55" * 7 + b"\xd5", f"bad preamble/SFD {raw[:8].hex()}"
+            assert raw[8:-4] == data, f"payload {raw[8:-4].hex()}"
+            fcs = zlib.crc32(raw[8:-4]).to_bytes(4, "little")
+            assert raw[-4:] == fcs, f"FCS {raw[-4:].hex()} != {fcs.hex()}"
+        gap = frames[1][0] - frames[0][1]
+        dut._log.info(f"PASS test_26: frames at cycles {frames}, gap {gap} cycles")
+    finally:
+        h.close()
+
+
+def _eth_feeder(data: bytes, period: int, first_gap: int) -> List[int]:
+    """Lane program: HOST_TX the bytes of `data`, the second one `first_gap` cycles after the
+    first and the rest `period` cycles apart, then halt. NOP n takes n + 1 cycles."""
+    words: List[int] = []
+
+    def wait(n: int) -> None:
+        while n > 0:
+            k = min(n, 256)
+            words.append(_E(0x0, 0, 0, k - 1))
+            n -= k
+
+    for i, b in enumerate(data):
+        words.append(_E(0x1, 0, 0, b))
+        words.append(_E(0xF, 0, 0, 0))  # HOST_TX r0
+        if i + 1 < len(data):
+            wait((first_gap if i == 0 else period) - 2)
+    words.append(_E(0x9, 0, 0, len(words)))
+    return words
+
+
+@cocotb.test()
+async def test_27_eth_serializer_config_matrix(dut):
+    """The serializer under configurations the 10 Mbit/s demo does not use: FCS off, other
+    override lanes and source lanes, two sources in the same cycle (the lowest lane wins),
+    other half-bit lengths, and configuration traffic in the middle of a frame (the block
+    freezes in configuration mode, a 0x9 write keeps the frame state, soft reset and en = 0
+    end the frame), a byte handed over while the FCS is on the wire (it starts the next
+    frame after the gap), and a lane that hands over a byte every three cycles. The Lean lockstep checks every pin on every cycle."""
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+    h = LockstepHarness(dut)
+    # (fcs, src lanes, override lane, h1, h2, bytes, mid-frame command or None)
+    cases = [
+        (False, (1,), 1, 2, 2, b"\x81\x7e\x00", None),
+        (True, (2,), 2, 1, 2, b"\xc3\x3c\xff\x10", None),
+        (True, (2, 3), 3, 3, 3, b"\x5a\x01", None),
+        (True, (3,), 0, 2, 1, b"\x99\x66\x0f", None),
+        (True, (0,), 0, 1, 1, b"\xe7\x18", "soft_reset"),
+        (True, (1,), 1, 2, 2, b"\x24\x42\x99", "reconfig"),
+        (True, (0,), 1, 2, 2, b"\x24\x42", "disable"),
+        (True, (1,), 0, 2, 2, b"\x24", "other_source"),
+        (True, (0,), 0, 2, 2, b"\x24\x42", "late"),
+        (True, (0,), 0, 2, 2, b"\x30" * 12, "flood"),
+    ]
+    # Every opcode except HOST_TX, looping on a source lane: none of them may hand the
+    # serializer a byte (each lane's hostTxVld is set by HOST_TX alone).
+    no_tx = [_E(0x1, 1, 0, 3), _E(0x1, 0, 0, 0xA5), _E(0x0, 0, 0, 1), _E(0x2, 2, 0, 0x01), _E(0x2, 2, 1, 0x06),
+             _E(0x3, 3, 0, 0x11), _E(0x4, 0, 0, 0x05), _E(0x5, 0, 0, 0x03), _E(0x6, 0, 1, 0x00),
+             _E(0x6, 0, 2, 0x02), _E(0x7, 2, 1, 0x00), _E(0x9, 0, 0, 12), _E(0xA, 1, 0, 13), _E(0xB, 1, 0, 0),
+             _E(0xC, 0, 0, 0x01), _E(0xD, 1, 0, 0x0F), _E(0xD, 2, 0, 0x0F), _E(0xE, 0, 0, 0x03),
+             _E(0xE, 0, 0, 0x04), _E(0xE, 3, 0, 0x05), _E(0xF, 0, 1, 0), _E(0xF, 0, 2, 0), _E(0xF, 0, 3, 0),
+             _E(0xC, 0, 0, 0x0F), _E(0xD, 3, 0, 0x0F), _E(0xD, 0, 0, 0x0F), _E(0x9, 0, 0, 0)]
+    try:
+        await h.reset()
+        for addr, word in enumerate(no_tx):
+            await h.send_cmd(make_imem_cmd(0, addr, word))
+        await h.send_cmd(make_out_xbar_cmd(8, 0))
+        await h.send_cmd(make_out_xbar_cmd(9, 1))
+        await h.send_cmd(make_eth_tx_cmd(True, fcs=True, src_mask=0b0001, ov_lane=0, h1=1, h2=1))
+        await h.send_cmd(make_lane_en_cmd(0b0001))
+        for _ in range(600):  # the lockstep fails on the first cycle a frame would start
+            await h.step(1, 0x00, 0x00)
+        for fcs, srcs, ov, h1, h2, data, mid in cases:
+            await h.reset()
+            period = 8 * (h1 + h2)
+            mask = sum(1 << s for s in srcs)
+            for s in srcs:
+                # "late": the second byte arrives while the FCS of a one-byte frame is on the wire
+                first = (64 + 8 + 12 if mid == "late" else 64) * (h1 + h2) + 2
+                words = _eth_feeder(data, period, first)
+                if mid == "flood":  # HOST_TX every 3 cycles: some land on the cycle a byte is consumed
+                    words = [_E(0x1, 0, 0, data[0]), _E(0xF, 0, 0, 0), _E(0x2, 0, 0, 0x06), _E(0x9, 0, 0, 1)]
+                for addr, word in enumerate(words):
+                    await h.send_cmd(make_imem_cmd(s, addr, word))
+            if ov < 2:  # make the override lane's TX pair and its output enables visible on uio[1:0]
+                await h.send_cmd(make_out_xbar_cmd(8, 4 * ov))
+                await h.send_cmd(make_out_xbar_cmd(9, 4 * ov + 1))
+            src_mask = 0b0100 if mid == "other_source" else mask  # lane 2 sends nothing
+            await h.send_cmd(make_eth_tx_cmd(True, fcs=fcs, src_mask=src_mask, ov_lane=ov, h1=h1, h2=h2))
+            await h.send_cmd(make_lane_en_cmd(mask | (1 << ov)))
+            frame = (64 + 8 * len(data) + (32 if fcs else 0)) * (h1 + h2) + 8 * (h1 + h2)
+            run1 = frame // 2 if mid and mid not in ("late", "flood") else 2 * frame + 100 * (h1 + h2)
+            for _ in range(run1):
+                await h.step(1, 0x00, 0x00)
+            if mid == "soft_reset":
+                await h.send_cmd(make_soft_reset_cmd())
+            elif mid == "reconfig":
+                await h.send_cmd(make_eth_tx_cmd(True, fcs=not fcs, src_mask=mask, ov_lane=ov, h1=h2, h2=h1))
+            elif mid == "disable":
+                await h.send_cmd(make_eth_tx_cmd(False, fcs=fcs, src_mask=mask, ov_lane=ov, h1=h1, h2=h2))
+            if mid and mid not in ("late", "flood"):
+                for _ in range(frame + 100 * (h1 + h2)):
+                    await h.step(1, 0x00, 0x00)
+    finally:
+        h.close()
+
+
+@cocotb.test()
+async def test_28_disabled_lanes_stay_idle(dut):
+    """HOST_RX on each lane's empty FIFO right after reset (it reads the cleared head slot).
+    Then every lane holds a program that drives its pins and the codec, and only some lanes
+    are enabled: a disabled lane must not run, drive pins or win the codec."""
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    h = LockstepHarness(dut)
+    prog = [_E(0x1, 0, 0, 0x5A), _E(0x5, 0, 0, 0x0F), _E(0x2, 0, 0, 0x06), _E(0xF, 0, 3, 0),
+            _E(0x1, 1, 0, 0x01), _E(0xE, 1, 0, 0x03), _E(0x9, 1, 0, 2), _E(0x9, 0, 0, 2)]
+    # HOST_RX on an empty FIFO returns the head slot, which reset clears to 0
+    rx = [_E(0xF, 0, 1, 0), _E(0xF, 0, 0, 0), _E(0xF, 0, 3, 0), _E(0x9, 0, 0, 3)]
+    try:
+        await h.reset()
+        for lane in range(4):
+            for addr, word in enumerate(rx):
+                await h.send_cmd(make_imem_cmd(lane, addr, word))
+        await h.send_cmd(make_lane_en_cmd(0b1111))
+        for _ in range(10):
+            await h.step(1, 0x00, 0x00)
+        for lane in range(4):
+            await h.read_host_tx(lane)
+        for lane in range(4):
+            for addr, word in enumerate(prog):
+                await h.send_cmd(make_imem_cmd(lane, addr, word))
+        for mask in (0b0000, 0b0001, 0b0010, 0b0100, 0b1000, 0b0101, 0b1010, 0b1110):
+            await h.send_cmd(make_lane_en_cmd(mask))
+            await h.send_cmd(make_soft_reset_cmd())
+            for _ in range(40):
+                await h.step(1, 0x00, 0x00)
+    finally:
+        h.close()
