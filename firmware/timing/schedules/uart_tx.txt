@@ -1,0 +1,20 @@
+edge schedule from reset: extra heads [], FIFO assumed non-empty at HOST_RX pcs []; +N = cycles after the segment's stop instruction released, gap = cycles since the previous pin write or the segment start
+  95 abstract states; the lane issues a stop instruction at least every 85 cycles (clock_bounded)
+    segment from pc 3 (HOST_RX): 10 pin writes
+      +3  pc 7 SETPIN (4001)  gap 3  -> out [0,0,0,0] oe [1,0,0,0]
+      +11  pc 9 OUTBIT (6018)  gap 8  -> out [b0,0,0,0] oe [1,0,0,0]
+      +19  pc 9 OUTBIT (6018)  gap 8  -> out [b1,0,0,0] oe [1,0,0,0]
+      +27  pc 9 OUTBIT (6018)  gap 8  -> out [b2,0,0,0] oe [1,0,0,0]
+      +35  pc 9 OUTBIT (6018)  gap 8  -> out [b3,0,0,0] oe [1,0,0,0]
+      +43  pc 9 OUTBIT (6018)  gap 8  -> out [b4,0,0,0] oe [1,0,0,0]
+      +51  pc 9 OUTBIT (6018)  gap 8  -> out [b5,0,0,0] oe [1,0,0,0]
+      +59  pc 9 OUTBIT (6018)  gap 8  -> out [b6,0,0,0] oe [1,0,0,0]
+      +67  pc 9 OUTBIT (6018)  gap 8  -> out [b7,0,0,0] oe [1,0,0,0]
+      +75  pc 11 SETPIN (4011)  gap 8  -> out [1,0,0,0] oe [1,0,0,0]
+      end +3: at stop pc 3 (HOST_RX)
+      end +85: at stop pc 3 (HOST_RX)
+    segment from reset: 2 pin writes
+      +0  pc 0 SETPIN (4011)  gap 0  -> out [1,0,0,0] oe [0,0,0,0]
+      +1  pc 1 SETOE (5011)  gap 1  -> out [1,0,0,0] oe [1,0,0,0]
+      end +6: at stop pc 3 (HOST_RX)
+PASS (checkProgram = true; sound by Plumb.Timing.cert_from_reset / sched_edge)

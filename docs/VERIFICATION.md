@@ -195,9 +195,8 @@ every lane but feeds none.
 
 **What remains open.**
 - Configuration-mode cycles in the middle of a run, as described above.
-- A timing theorem for blocks containing `WAITR` (its delay is a register value, so it is exact but
-  data-dependent), `JMP`/`DJNZ` (control flow) and the waiting instructions (`WAITPIN`, and
-  `WAITEVT` mode 0 waiting on other lanes).
+- Control flow (`JMP`/`DJNZ`, `WAITR`, the waits) is covered by §1.4, through a verified checker
+  rather than a closed-form sum: for every program the checker accepts, not for every program.
 
 ### 1.2 Verified timing checker (`lean/Plumb/Timing/`, `make timing-check`)
 
@@ -283,6 +282,172 @@ still equals the spec's `ckFeed` state (`chip_refines`), but the memory may no l
 words in load order, so the statement is the spec-level one. lambda-hdl now ships a verified
 `foldChecker` combinator; this checker does not use it (the lakefile pins an earlier lambda-hdl,
 and `ckFeed` is already the fold the proofs use), so moving to it is follow-up work.
+### 1.4 Edge schedules with control flow (`lean/Plumb/Timing/Sched*.lean`, `make timing-check`)
+
+§1.1 gives exact timing for straight-line blocks and §1.2 for two fixed contract shapes. This
+subsection covers **whole programs with control flow**: `DJNZ` loops with a counter set by `LDI`,
+jumps on known and unknown values (both sides are followed), `WAITR` on a known register, the ALU,
+`ADDI`, `CODEC`, `WAITEVT`, all `HOST_IO` forms, and the external waits.
+
+**Segments.** A *stop* instruction is one whose release the lane does not control: `WAITPIN`,
+`WAITEVT` mode 0, `HOST_RX` (whether the FIFO holds a byte), `JMP` to itself (a halt), and any
+address the contract lists as a *head*. A head adds no assumption; it only restarts the segment
+clock, to cut a loop whose trip count depends on data. A *pin write* is `SETPIN`, `SETOE`,
+`OUTBIT` or `HOST_IO` sub 3; `pins_hold` proves these are the only instructions that change
+`outPin`/`outOe`. The *monitor* (`monRun`) is a function of the concrete run. It holds the address
+of the last stop the lane issued (the segment), the cycles since that issue (the *offset*; a
+stalled wait issues every cycle, so offset 0 is the cycle it released), and the cycles since the
+last stop or pin write (the *gap*).
+
+**Certificate and checker** (`Plumb.Timing.Sched`). A certificate is a finite graph of abstract
+states (`AState` from `Abstract`: `pc`/`delay` exact, registers, carry and pins constant, a bit of
+the last `HOST_RX` byte, or unknown). Each node carries its segment, an offset interval
+`[lo, hi]`, a gap interval `[glo, ghi]` and successor indices. `checkCert` checks every node
+locally. Every abstract successor (`asucc`: both sides of a branch on an unknown value, stall and
+release of a wait, byte and empty for `HOST_RX`) must be covered by a listed successor. The
+intervals must advance exactly as the monitor does. A loop that never passes a stop would need
+`hi` to grow for ever, so no certificate exists: data-dependent loops are rejected, not
+approximated. `checkProgram` adds that node 0 covers the reset state. A node may also stand for
+a run of consecutive pending-delay cycles (`Node.run`, at most the delay, so no instruction issues
+inside it), which keeps a long `NOP` loop to one node per iteration. The certificate is built
+by an unverified exploration (`SchedBuild.buildCert`: joins states with the same segment, `pc`,
+`delay` and registers, then labels the intervals in topological order), and only the checker is
+trusted.
+
+| Theorem | Statement |
+| --- | --- |
+| `asucc_sound` | One step: for every abstract state, concrete state it describes and input, some abstract successor describes the next concrete state. |
+| `cert_sound` | `checkCert rom sp cert = true` → for **every** input sequence (pins, event bus, host FIFO, codec response), on **every** cycle `τ`, the lane's state is described by a node whose segment is the monitor's and whose intervals contain the monitor's offset and gap. |
+| `sched_edge` | Under the same hypotheses: if `outPin` or `outOe` changes between `τ` and `τ + 1`, the lane issued a pin write at `τ`, at a node at that address whose `[lo, hi]` contains the write's offset in its segment and whose `[glo, ghi]` contains the gap since the previous write. When `lo = hi` the edge's cycle is exact. |
+| `clock_bounded` | The lane issues a stop at least every `maxHi cert` cycles: no unbounded loop between waits. |
+| `cert_from_reset` | `checkProgram rom sp cert = true` → all three, from the lane's reset state. |
+| `chip_cert_sound`, `chip_sched_edge` | The same for **any lane `i`** of `chipRun` in run mode, on the physical pins the output crossbar routes from lane `i` (value, and `uio_oe` for `uio` pins). The other three lanes' programs and states are arbitrary (`lane_trajectory`, `pin_from_lane`). |
+| `rtl_cert_sound`, `rtl_sched_edge` | The same on the `PlumbCore` design after any prefix from reset: the RTL register `lane{i}_st`, and `{uio_out, uo_out}` bit `p` / `uio_oe` (`rtl_lane_reg`, `rtl_pins`). `rtl_sched_edge` assumes the 10BASE-T serializer is disabled after the prefix (`ethOffAfter`, as in `RtlLaneIsolation`): during a serializer frame the serializer, not the lane, drives that lane's TX pins. |
+| `cert_soundG`, `sched_edgeG`, `cert_from_resetG` | The same for a certificate in any representation (`CertOk`, `ProgramOk`: a node list and a successor lookup); the chip and RTL theorems take this form. |
+| `Certs.<Program>.check`, `.ok` | For each of the 23 shipped programs: `checkProgramC (romOf words) spec cert = true`, **evaluated by the kernel** (`decide +kernel`), and the resulting `ProgramOk`. |
+
+The only hypothesis on the environment is `ValidAssum` (`ChipValid` on the chip): the FIFO holds
+a byte whenever the lane issues `HOST_RX` at an address the contract lists in `valid`. It is
+vacuous for `valid = []`, which every shipped contract uses. Every `HOST_RX` is then a stop, and
+both outcomes are analysed.
+
+**Shipped programs** (`firmware/timing/contracts.json`, kind `sched`). `make timing-check` runs the
+compiled `plumb-timing sched` on each of the 23 shipped programs in `firmware/programs/` (the
+census and blind-trial programs are covered below). That builds the
+certificate, runs `checkProgram`, and prints the schedule read off the checked certificate: per
+segment, each pin write's offset, gap and abstract pins after it. The output must match
+`firmware/timing/schedules/<program>.txt` byte for byte (`scripts/timing_check.py --update`
+regenerates it). **All 23 pass**: 66 segments and 3,452 scheduled pin writes, 3,282 of them at an
+exact offset. `eth_10m_serializer_tx` has no pin writes of its own: it feeds the 10BASE-T
+serializer through `HOST_TX`, and the serializer, not the lane, drives the TX pins (the
+certificate still bounds its loops: a stop at least every 2,704 cycles). The rest are intervals, where paths of different lengths reach the same abstract
+state: one cycle in `onewire_master` (the presence-pulse branch), and from one cycle up to
+several 33-cycle bit times in `usb_ls_hid`, `usb_ls_tx` and `usb_ls_hid8_tx`. Examples:
+`uart_tx` issues the START write at +3 after its `HOST_RX` (the pin changes at +4), then a write
+every 8 cycles. `ws2812_tx` issues each bit's high write at +3 + 62k and its low write 20 or 40
+cycles later. `usb_ls_tx` drives SYNC on an exact 33-cycle grid from the `WAITEVT` release.
+
+Nineteen programs pass from reset with no heads. Four need heads; without them the checker
+rejects them, and each is listed in `contracts.json` as an expected failure with its reason:
+
+| Program | Heads | Why it fails without them |
+| --- | --- | --- |
+| `can_20_tx` | 11 | The bit loop runs `N` times with `N` read from the host, plus data-dependent stuff bits; nothing bounds the time from the `HOST_RX` at pc 2 to the next stop. With the head, each bit is a segment (100 cycles, exact). |
+| `usb_ls_rx` | 17 | The SE0 wait is a `READ_PINS`/`JNZ` poll loop, not `WAITPIN`, so it can spin for ever. |
+| `usb_ls_tx` | 37, 52 | The byte-stage counter `r2` comes out of `CODEC_CRC_LO` (unknown to the analysis), and whether the codec requests a stuff bit (`r3` after `CODEC_FEED`) is not modelled, so two loops have unknown trip counts. With heads: per-byte and per-stuff-bit segments. |
+| `usb_ls_hid8_tx` | 28, 57 | Same as `usb_ls_tx` (stage counter from `CODEC_CRC_LO` / `HOST_RX`; stuff bits). |
+
+**Census and blind-trial programs: not covered.** `firmware/programs/` also holds the 48 census
+programs (`docs/CENSUS.md`) and 11 `blind_*` trial programs. They have no `sched` contract, golden
+schedule or kernel certificate: they are tested-only additions, and this subsection's claim is
+about the shipped set. Run without heads, the compiled analysis accepts 17 census programs
+(`am230x_host`, `caliper_tx`, `dmx512_tx`, `em4100_tag`, `flexray_tx`, `gameboy_link`, `i2s_tx`,
+`j1850_vpw_tx`, `mdio_host`, `midi_tx`, `nes_gamepad`, `sbus_tx`, `sdq_master`, `st7735_lcd`,
+`tdm_tx`, `tlc5620_dac`, `xy2_100_tx`) and 3 blind ones (`blind_ir_irmp`, `blind_lpc`,
+`blind_usb_power_delivery`). It rejects 14 census and 3 blind programs for a data-dependent loop
+with no wait in it (`avr_pdi`, `canfd_tx`, `em4305_reader`, `graycode`, `maple_host`,
+`microwire_host`, `miller_tx`, `ps2_device`, `sent_tx`, `sle4442_reader`, `spdif_tx`,
+`spi3w_master`, `stepper_motor`, `t55xx_writer`; `blind_lpc_clk`, `blind_usb_power_delivery_rx`,
+`blind_usb_power_delivery_sop`), which would need heads chosen per program. The other 17 census
+and 5 blind programs exceed the 200,000-state exploration cap (`cjtag_oscan1`, `hdq_master`, the
+four IR transmitters, `jtag_host`, `lin_master_tx`, `modbus_rtu_tx`, `morse_tx`, `oregon_v3_tx`,
+`qi_rx_packet`, `rc_encode_tx`, `sd_cmd_host`, `servo_pwm`, `swim_host`, `wiegand_tx`;
+`blind_cec`, `blind_dali`, `blind_ir_irmp_mod`, `blind_pjdl`, `blind_usb_power_delivery_phy`):
+the analysis keeps one abstract state per combination of known register values, and these
+programs have too many. Adding
+the accepted ones is a contract and a golden file each, plus their kernel time; it is follow-up
+work, not done here.
+
+No shipped contract assumes anything about the FIFO (`valid = []`). An assumption such as "the
+FIFO is never empty at pc 16" (`valid=16` for `ws2812_tx`) would merge the per-byte segments into
+one longer schedule. It would be a hypothesis of the theorem, not something proved.
+
+**The claim, precisely.** For every program `rom` and every contract `sp` for which `checkProgram`
+accepts a certificate, the following holds on the chip model and on the `PlumbCore` RTL. In every
+run-mode execution of lane `i` from reset (RTL: after any configuration prefix, with the lane's
+state described by node 0), for every input sequence and whatever programs the other three lanes
+run, every change of a physical output pin routed from lane `i` happens one cycle after a pin
+write issued at a segment offset inside the interval the certificate gives for that write. The
+offset counts cycles from the last stop the lane issued. That is "every edge is on its proved
+schedule, relative to the last external event", not "no edge is ever late" in absolute time:
+when a segment starts depends on the outside world (a pin, another lane, the host), by design.
+
+What this does **not** say:
+- Not for every program. Programs the checker rejects get no theorem (it says why, e.g.
+  "data-dependent loop through pcs [17, 18, 19, 20]"), and a head weakens the schedule to
+  per-iteration segments.
+- Not across configuration-mode cycles (the host may rewrite instruction memory or soft-reset
+  lanes), as in §1.1.
+- Digital and cycle-level only: no analog effects, pad delay, skew between pins or clock jitter.
+- The printed schedules (`firmware/timing/schedules/`) come from the compiled `plumb-timing`, and
+  the printing is not proved. The verdict itself does not depend on compiled code (next paragraph).
+
+**Kernel-checked verdicts** (`lean/Plumb/Timing/SchedKernel.lean`, `lean/Plumb/Timing/Certs/`).
+`make timing-check` is the fast path: the compiled checker. For a theorem that trusts no compiled
+code, `scripts/gen_sched_certs.py` writes each shipped program's certificate as Lean data (one
+natural number per node, in chunks of 64 so the kernel's list lookup stays short) and proves
+`checkProgramC … = true` by `decide +kernel`. A large certificate is split into parts of 8
+chunks, each its own module, so `lake` checks them in parallel (`checkProgramC_of_parts`).
+`make timing-kernel` (part of `make all`, not of CI's `make lean`) builds all of them and prints
+their axioms (`Plumb.Timing.CertsAudit`). It checks at most `JOBS` modules at once (default 4,
+`scripts/timing_kernel.py`, at nice 15): all 88 modules took 11 minutes wall at `JOBS=4`. `make
+timing-check` checks the generated modules are up to date with the programs (`gen_sched_certs.py
+--check`). All 23 pass; none was too slow to include. Kernel time per program (sum over its parts,
+and the longest part, which bounds the wall time). These were measured with every module of every
+program building at once, so they are contended and overstate the uncontended time (they add up to
+about 2.3 CPU-hours); the three marked * were measured alone, one thread:
+
+| Program | Nodes | Parts | Kernel time, total (longest part) |
+| --- | ---: | ---: | ---: |
+| `ManchesterRx`* | 33 | 1 | 1 s (1 s) |
+| `UartRx` | 36 | 1 | 3 s (3 s) |
+| `UartTx` | 42 | 1 | 3 s (3 s) |
+| `SpiMaster` | 59 | 1 | 6 s (6 s) |
+| `I2cMaster` | 118 | 1 | 10 s (10 s) |
+| `UsbLsRx`* | 156 | 1 | 3 s (3 s) |
+| `UsbLsHid` | 177 | 1 | 11 s (11 s) |
+| `Eth10basetS0` | 182 | 1 | 15 s (15 s) |
+| `ManchesterTx` | 186 | 1 | 14 s (14 s) |
+| `Eth10basetS1` | 281 | 1 | 49 s (49 s) |
+| `Eth10mSerializerTx`* | 293 | 1 | 14 s (14 s) |
+| `Ws2812Tx` | 449 | 1 | 90 s (90 s) |
+| `Eth10basetRxBridge` | 452 | 1 | 99 s (99 s) |
+| `SwdHost` | 496 | 1 | 51 s (51 s) |
+| `Eth10basetStreamFcs` | 712 | 2 | 149 s (107 s) |
+| `Eth10basetFcs` | 961 | 2 | 207 s (137 s) |
+| `UsbLsTx` | 979 | 2 | 162 s (82 s) |
+| `UsbLsHid8Tx` | 1,066 | 3 | 199 s (110 s) |
+| `Can20Tx` | 1,167 | 3 | 338 s (224 s) |
+| `Eth10basetStreamTx` | 1,769 | 4 | 312 s (99 s) |
+| `MitmInjector` | 2,052 | 5 | 848 s (236 s) |
+| `OnewireMaster` | 4,527 | 9 | 2607 s (447 s) |
+| `Eth10basetTx` | 12,999 | 26 | 2992 s (270 s) |
+
+**Axioms.** Every theorem in this subsection, lane, chip and RTL, uses only `propext`,
+`Classical.choice`, `Quot.sound` (`AxiomAudit.lean`, `make check-sorry`), and every
+`Certs.<Program>.ok` only `propext`, `Quot.sound` (`CertsAudit.lean`, `make timing-kernel`). The
+RTL corollaries reach the RTL through `chip_refines`, which is now kernel-only, so they no longer
+depend on `Lean.ofReduceBool`. `decide +kernel` adds no axiom.
 
 ---
 

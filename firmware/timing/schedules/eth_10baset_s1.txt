@@ -1,0 +1,7 @@
+edge schedule from reset: extra heads [], FIFO assumed non-empty at HOST_RX pcs []; +N = cycles after the segment's stop instruction released, gap = cycles since the previous pin write or the segment start
+  21817 abstract states; the lane issues a stop instruction at least every 21815 cycles (clock_bounded)
+    segment from pc 63 (JMP): 0 pin writes
+      end +1: at stop pc 63 (JMP)
+    segment from reset: 0 pin writes
+      end +21815: at stop pc 63 (JMP)
+PASS (checkProgram = true; sound by Plumb.Timing.cert_from_reset / sched_edge)

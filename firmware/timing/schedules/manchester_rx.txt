@@ -1,0 +1,5 @@
+edge schedule from reset: extra heads [], FIFO assumed non-empty at HOST_RX pcs []; +N = cycles after the segment's stop instruction released, gap = cycles since the previous pin write or the segment start
+  180 abstract states; the lane issues a stop instruction at least every 147 cycles (clock_bounded)
+    segment from pc 0 (WAITPIN): 0 pin writes
+      end +1..147: at stop pc 0 (WAITPIN)
+PASS (checkProgram = true; sound by Plumb.Timing.cert_from_reset / sched_edge)
