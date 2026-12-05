@@ -6,6 +6,7 @@ import Plumb.Timing.Certs.Eth10basetS1
 import Plumb.Timing.Certs.Eth10basetStreamFcs
 import Plumb.Timing.Certs.Eth10basetStreamTx
 import Plumb.Timing.Certs.Eth10basetTx
+import Plumb.Timing.Certs.Eth10mSerializerTx
 import Plumb.Timing.Certs.I2cMaster
 import Plumb.Timing.Certs.ManchesterRx
 import Plumb.Timing.Certs.ManchesterTx

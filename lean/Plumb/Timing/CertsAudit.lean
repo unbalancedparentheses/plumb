@@ -10,6 +10,7 @@ import Plumb.Timing.Certs
 #print axioms Plumb.Timing.Certs.Eth10basetStreamFcs.ok
 #print axioms Plumb.Timing.Certs.Eth10basetStreamTx.ok
 #print axioms Plumb.Timing.Certs.Eth10basetTx.ok
+#print axioms Plumb.Timing.Certs.Eth10mSerializerTx.ok
 #print axioms Plumb.Timing.Certs.I2cMaster.ok
 #print axioms Plumb.Timing.Certs.ManchesterRx.ok
 #print axioms Plumb.Timing.Certs.ManchesterTx.ok

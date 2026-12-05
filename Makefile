@@ -27,10 +27,12 @@ timing-check:
 	python3 scripts/gen_sched_certs.py --check
 
 # Kernel-checked edge-schedule certificates of every shipped program (lean/Plumb/Timing/Certs/,
-# `decide +kernel`, no compiled code trusted). Heavy: about 2.3 CPU-hours, run in parallel by lake.
+# `decide +kernel`, no compiled code trusted). Heavy: about 2.3 CPU-hours; at most JOBS modules
+# are checked at once (`make timing-kernel JOBS=8`), at nice 15.
+JOBS ?= 4
 timing-kernel:
 	@mkdir -p build
-	lake build Plumb.Timing.CertsAudit 2>&1 | tee build/certs_audit.txt | grep -E "depends on axioms|error"
+	LEAN_NUM_THREADS=$(JOBS) nice -n 15 python3 scripts/timing_kernel.py --jobs $(JOBS) 2>&1 | tee build/certs_audit.txt | grep -E "depends on axioms|error|building"
 	@if grep -qE 'sorryAx|ofReduceBool|error' build/certs_audit.txt; then \
 		echo "ERROR: a certificate failed or depends on more than the standard axioms"; exit 1; \
 	else \

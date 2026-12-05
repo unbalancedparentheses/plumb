@@ -75,6 +75,12 @@
       "note": "edge schedule from reset, every segment between stop instructions bounded"
     },
     {
+      "program": "firmware/programs/eth_10m_serializer_tx.pasm",
+      "kind": "sched",
+      "golden": "firmware/timing/schedules/eth_10m_serializer_tx.txt",
+      "note": "edge schedule from reset, every segment between stop instructions bounded"
+    },
+    {
       "program": "firmware/programs/i2c_master.pasm",
       "kind": "sched",
       "golden": "firmware/timing/schedules/i2c_master.txt",
