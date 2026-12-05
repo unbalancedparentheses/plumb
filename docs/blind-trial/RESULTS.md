@@ -45,9 +45,10 @@ resource conflict, and one broken decoder.
   timing; `DJNZ` on 0 runs 256 times; test counts that disagree between documents; `make test`
   not building `plumb-golden`; and the 10 ns test clock against the 20 ns chip cycle.
 - **Strict mode came later.** The on-chip load checker (PR #54) was merged after the trial.
-  `blind_pjdl.pasm` fills all 64 words without ending in an unconditional `JMP`, so the chip now
-  refuses it unless the debug override is set; the program is kept as written and
-  `make verify-asm` reports it as a note. The other blind-trial programs pass the checker.
+  `blind_pjdl.pasm` and `blind_dali.pasm` fill all 64 words without ending in an unconditional
+  `JMP`, so the chip now refuses them unless the debug override is set; the programs are kept as
+  written and `make verify-asm` reports them as notes. The other nine blind-trial programs pass
+  the checker.
 
 ## Procedure notes
 
